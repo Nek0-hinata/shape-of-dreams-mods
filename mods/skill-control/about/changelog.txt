@@ -1,126 +1,24 @@
-0.4.14：修复工坊安装后 F7 面板与 ESC 战斗洞察入口可能失效的问题，增加界面加载重试；合并游戏 1.4 兼容、8 种新增精粹效果和动态实测。独立效果覆盖 94/103 个条目、260 个公式。33 项界面检查、423 项回归检查通过。更新后请等待 Steam 下载完成并重启游戏。
+v1.0.0
+======
 
-0.4.14: Fixed a Workshop loading issue affecting the F7 panel and ESC Combat Insight entry; added UI retries. Includes game 1.4 compatibility, eight new essence previews and live results. Independent coverage: 94/103 entries and 260 formulas. 33 UI checks and 423 regression checks passed. Wait for Steam to finish downloading, then restart the game.
+[中文]
+- 全新零资源包原生战斗工作台，界面更流畅，直接复用游戏字体与技能/精粹图标。
+- 新增「升级顾问」梦尘性价比排序（%/100 尘）与「零成本换槽优化建议」。
+- 新增地面 / 商店精粹悬停提示：自动推荐 #1 最佳镶嵌槽位与 #2 备选槽位。
+- 新增构筑诊断雷达栏（主缩放轴与负向拖后腿乘区提醒）与房间 / Boss 遭遇战历史。
+- 强化祭坛弹窗直接显示真实梦尘消耗、整套 DPS 提升、本槽提升与全身排名。
+- 校准精度全面升级：升级单个记忆或精粹不再清空其他槽位的实战样本，不再被溢出血量虚高数据干扰，更准确反映暴击、护甲与精粹连锁。
+- 内置全部 13 种《梦之形》官方语言，自动跟随游戏语言，支持设置页实时切换及外置 JSON 热重载。
+- 优化多人联机同步：补齐 Boss 伤害、客户端 30 秒趋势曲线与双轨校准数据，单人游玩零额外序列化开销。
+- 新增设置页自定义快捷键录制，并防止在输入框打字时误触 F6 / F7。
 
-
-Game 1.4 compatibility additions (0.4.14, 2026-10-10)
-
-- 支持新版 8 种精粹独立效果，目录增至 94/103 项、260 个公式；轻盈/滑动及粉碎加入受限连锁计算。
-- 粉碎读取转换后元素、施放来源与冷却；超对称读取转化前生命上限，客户端缺失状态不按 1 计算。
-- 21 类挂钩验证通过，423 项回归通过；烹饪/轻盈在品质 20、100、200 直接与原生函数对照。
-- Added eight new essence previews, Lightweight/Slippery loadout factors and cast-aware Shatter reactions. Registered equipment resets and made combat hooks resilient to parameter renames.
-- See docs/game-1.4-compatibility.md for test environment and remaining limits.
-Version 0.4.13 (local candidate)
-
-- 规则接口实际驱动事件分发、元素转换顺序与子攻击继承，现有连锁适配规则增至 26 条。
-- 新增逆转升级联动：硫磺后转换，继承数值的弹射避免重复转换/增幅。木炭概率分支独立计算，追加攻击命中时判断燃烧。
-- 单目标与双目标升级预览均采用概率期望；明确护盾预测未计角色增幅。仍不代表 86 种任意组合完整模拟。
-- Compiled rule contracts now drive dispatch, conversion order and child inheritance. Inversion joins reaction upgrades; Charcoal uses per-branch state and impact-time Burn checks.
-- Current/upgraded single- and two-target results use probability averaging. Barrier predictions explicitly exclude traveler modifiers. 354 automated checks passed; native evidence is retained in the development repository.
-
-Version 0.4.12 (local candidate)
-
-- 新增原生动态实测：当前记忆和整套配装的实际伤害、有效回血、过量治疗及授予护盾。无需逐组合公式；与条件预测分开显示。
-- 换装、等级/品质及房间变化清除旧记录，保留最近 60 秒内最新 512 条。实测不是单次施放、独立精粹贡献或升级预测。
-- Added native live outcomes for damage, effective healing, overheal and shields, independent of prediction rules. Equipped tooltip results reset on loadout/room changes and retain up to 512 outcomes from the last 60 seconds.
-- Local host only. Does not extend arbitrary-combination upgrade prediction coverage or infer effects that have not triggered.
-- 322 automated checks and 59 native observer comparisons passed, including healing-to-shield chains, Ricochet/Pain ordering, Inversion and cross-slot attribution.
-
-Version 0.4.11 (local candidate)
-
-- Added cast IDs and Talc first-hit-per-victim state, armed at eligible cast time.
-- Added per-target armor inputs and opt-in event traces for native differential tests.
-- 302 automated checks and 22 isolated native combat comparisons passed. This is incremental combination coverage.
-
-0.4.10
-修复弹射/苦痛双目标联动、过载施放归属、跨目标易伤和溢出治疗转盾；新增 3 种攻击起点，未支持项常显。已完成两轮原生战斗夹具和 280 项检查。
-Fixed two-target Ricochet/Pain, Overload cast ancestry, per-victim vulnerability and overheal barriers. Added three projectile seeds and visible exclusions. Two native combat fixture runs and 280 checks passed.
-
-Version 0.4.9
-
-- Removed invented Cold scenarios caused by Glass/Core in unrelated slots. Memory seed elements come from the memory's actual tags; ambiguous mixed or support-only tags withhold a synthetic hit.
-- Projectile essences show their own projectile's damage/proc seed instead of unrelated 100-damage elemental examples.
-- The evaluator records participating rule instances. Tooltips separate actual same-slot and cross-slot participants; inactive global listeners are omitted.
-- Burn/control alternatives appear only when current or upgraded outcomes differ, without claiming that the target currently has those states.
-- Detailed exclusions use the game's existing Show Details binding. Required target conditions and pending-storage explanations remain visible in the summary.
-- Recorded the hover-lock and underlined explanation-card design for a later release, without changing native tooltip/input lifecycle in this version.
-
-Version 0.4.8
-
-- In-game inspection caught Scorched counting fractional fireballs. Its preview now uses native midpoint-to-even rounding and solo/multiplayer projectile caps with merged excess strength.
-- Unequipped essence tooltips now reach the independent calculator and explain when slot synergies become available.
-- Memory tooltips show a compact essence summary; detailed normalized reactions remain in essence tooltips. Identical current and upgraded scenario outcomes merge; invalid or differing results stay separate.
-- Extra-attack seeds are identified separately from unmodeled effects. Shortened repeated caveats while retaining scenario limits.
-- Corrected console registration to the exact-method overload, avoiding inherited Unity methods being registered as commands.
-- Persistent HUD requires an actual game manager as well as an active network session, keeping the character lobby unobstructed.
-- 231 automated regression checks pass. In-game item generation, reversible ice-build equipment, Fire/Cold tooltip display and restored-run ledger display were checked. Complete chain-to-combat numerical validation and a live multiplayer session remain unverified.
-
-Version 0.4.7
-
-- Added deterministic event-based conditional reaction previews with separate trigger ancestry and amount-modifier provenance, cooldown state, proc coefficients and a strict event budget.
-- Expanded Fire/Cold and other interactions: stack-dependent Fever/Eternal Flame, target control and Contempt, Charcoal/Accuracy extra hits, Rigidity-to-Glass healing, Clemency/Blossom conversions, and Glacial Core pending damage storage.
-- Added five extra-attack seed scenarios and cross-slot Burn attribute upgrade rebasing. Core storage, effective healing and landed damage remain separate.
-- Corrected Eternal Flame's curse requirement description, Boolean/enum effect-field resolution and Snow's fixed proc coefficient.
-- Scenarios explicitly state their fixed target states and exclusions. Automatic Burn stacking/DoT, subsequent batched Core shots and unmodeled processors are not reported as complete combat totals.
-Version 0.4.6
-
-- Added all 12 remaining cooldown/charge and defense/movement essences: 86 catalog entries and 228 independent effects in total.
-- Added live-cooldown rebasing with multiplicative essence bonuses, exact charge thresholds, health-dependent Direness and conditional Paranoia/Panic windows.
-- Modeled Flow cooldown propagation and Opportunity-to-Dodge-to-Flow routing with remaining-time caps and charge-aware refill time.
-- Added named loadout damage/healing amplifiers and propagation of supported Might/Perfect stat upgrades to other essence formulas and identifiable skill hits.
-- Added armor/movement scenarios retaining other live effects, with expiring matching statuses replaced only once. Flexibility now separates immediate armor mitigation from deferred Pure damage.
-- Unsupported chains and unavailable synchronized state stay explicitly bounded; previews do not mutate gameplay state or treat event rates as continuous DPS.
-
-Version 0.4.5
-
-- Fixed RawData lookups using shortened localization keys instead of full runtime type names, affecting both skill and essence previews.
-- Expanded independent effects to 74 essences and 199 formulas, including damage, amplification, healing, barriers, conversions, attack speed and critical chance.
-- Added projectile/status-prefab field resolution, safe arithmetic and quality-aware getter formulas. Healing and multi-stage memories no longer block essence calculations.
-- Corrected Shatter replacement branches, Talc modifier order, Frost maximum-health scaling, Twilight stack totals, Wound's replacement explosion, cross-slot Apathy and per-instance reaction chains.
-- Distinguished base healing, over-time totals, conversion rates and excess-healing behavior; Glacial Core includes excess healing in damage conversion.
-- Removed speculative essence cycle DPS. Combined damage scenarios name exactly which effects and conditions they include; missing data never becomes a zero contribution.
-
-Version 0.4.4
-
-- Fixed explicit-level preview calculations being overridden by the game's temporary tooltip level.
-- Count-only upgrades retain unchanged base damage. Damage multipliers, stored charges, target caps and repeated variables no longer inflate cycle estimates.
-- Ambiguous skill components (ranges or separate stages) are displayed separately without inventing a combined cycle total. Historical run averages are no longer substituted for current skill damage.
-- Equipped previews use the skill owner's stats. Essence interaction classification uses canonical English data independently of the display language; outgoing penalties no longer depend on translated prose.
-- Inversion upgrades now project their cooldown penalty alongside damage gains. Unknown cooldown changes suppress upgraded DPS estimates.
-- Nested damage traces require matching actors and victims; completed or unrelated contexts are not borrowed. Immunity is checked after damage processors, excludes invalid targets and exceptions, and retains armor prevention.
-- Player filters and HUD rankings aggregate all locally available rows before display limits. Negative gains, sampled level gains, scope-average DPS and insufficient HUD space have clearer labels.
-- Reused tooltips replace or remove prior synergy sections without duplicating text.
-
-Version 0.4.3
-
-- Added an optional current-build synergy section to live skill and essence tooltips.
-- Skill details show base cycle damage, same-slot build output, synergy contribution, conditional output, splash scenarios, and theoretical DPS.
-- Essence details also isolate the selected essence's current contribution while retaining the localized names of other included essences.
-- Upgrade impact previews and everyday build-synergy previews now have independent settings toggles.
-- Both preview modes share the same one-layer interaction model and never mutate the live build or save data.
-
-Version 0.4.2
-
-- Essence upgrades now project the complete bound-skill build instead of stopping at coefficient percentages.
-- Added same-slot essence interactions for direct damage, source-damage ratios, max-health damage, damage amplification, and damage reduction.
-- Separates stable output from an all-conditions scenario and lists the localized same-slot essences included in the estimate.
-- Pain Essence is modeled as true splash behavior: it skips the original target and is shown as a two-target scenario with one nearby enemy.
-- Added one-layer reaction-chain boundaries so proc damage is never recursively compounded into impossible totals.
-
-Version 0.4.1
-
-- Replaced repeated Upgrade Well descriptions with current-build damage estimates.
-- Skill upgrades now show per-hit damage, known multi-hit totals, and cooldown-adjusted cycle DPS gains.
-- Essence upgrades now show coefficient gains and per-proc damage using the currently bound skill when available.
-- Moved multiplayer aggregation to clients: the host sends compact authoritative deltas instead of full three-scope tables every interval.
-- Full snapshots are now limited to join, reset, and 30-second calibration points, with sequence-gap recovery.
-- Added persistent session diagnostics for warnings, errors, sync payload sizes, and main-thread serialization time.
-
-Version 0.4.0
-
-- Added a localized, live Upgrade Well preview beside the native purchase prompt.
-- Skills compare current and next-level description values and cooldown.
-- Essences compare current and purchased quality using the game's own scaling renderer.
-- Preview calculations use the current player's stats without mutating gameplay or save state.
-- Conditional proc counts, target counts, and random outcomes are labeled as unprojected.
-- Kept upgrade preview out of the standalone combat-statistics window.
+[English]
+- Rebuilt procedural native UI (zero AssetBundle) with pooled cards and game-native fonts/icons.
+- Added Dream Dust ROI sorting (%/100 dust) and 0-cost Socket Swap suggestions in the Advisor tab.
+- Added Best Socket recommendations (#1 and #2) directly on unequipped ground and shop essence tooltips.
+- Added Build Diagnostic bar (primary scaling axis & negative modifier alerts) and room/boss encounter history.
+- Upgrade Well tooltips now show real Dream Dust cost, Build DPS %, slot %, ROI, and overall rank (#1/N).
+- Smarter per-slot calibration: leveling one memory or essence keeps other slots' combat data intact, and overkill-free tracking keeps numbers accurate across crits, armor, and chains.
+- Full support for all 13 official game languages with auto-detection, live switching in Settings, and external JSON override hot reload.
+- Upgraded multiplayer sync (boss damage, client 30s sparkline, dual-track epochs) with zero overhead in solo play.
+- Added live hotkey capture in Settings and input-field guards so typing never triggers F6 / F7.
