@@ -1,0 +1,573 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using ShapeOfDreamsSaveManager.Core;
+
+namespace ShapeOfDreamsSaveManager.Tests
+{
+    internal static class DreamtraceCoreTests
+    {
+        private static int _passed;
+        private static readonly List<string> _failures = new List<string>();
+        private static string _fixturePath = "";
+
+        private static int Main(string[] args)
+        {
+            if (args != null && args.Length > 0 && !string.IsNullOrEmpty(args[0]))
+            {
+                _fixturePath = args[0];
+            }
+
+            Run("I18n_EmbeddedParityAndValues", TestI18nParityAndValues);
+            Run("I18n_TagKindFormatAndDynamicSwitch", TestI18nFormattingAndSwitch);
+            Run("ArchiveCodec_GZipRoundTripAndRealFixture", TestArchiveCodecRoundTripAndFixture);
+            Run("ArchiveCodec_Sha256VerifyAndTamperReject", TestArchiveCodecIntegrity);
+            Run("ArchiveCodec_AtomicWriteAndSafeFileName", TestArchiveCodecAtomicAndTraversal);
+            Run("BackgroundWriteQueue_FifoOrderAndIsolation", TestBackgroundWriteQueue);
+            Run("ArchiveStore_PersistenceAndAsyncEnqueue", TestArchiveStorePersistence);
+            Run("ArchiveStore_AutoSaveRotationPerRun", TestArchiveStoreAutoSaveRotation);
+            Run("ArchiveStore_BackupLimitAndGuards", TestArchiveStoreBackupsAndGuards);
+            Run("ArchiveStore_RenameProtectClearExportImportRebuild", TestArchiveStoreOperations);
+            Run("SnapshotValidator_StageEntryAndMidRun", TestSnapshotValidatorStageAndMidRun);
+            Run("SnapshotValidator_RosterAndVerifyPlayers", TestSnapshotValidatorRosterAndVerify);
+            Run("LobbyRejoinTracker_AllReadyAndWaiting", TestLobbyRejoinReadyAndWaiting);
+            Run("LobbyRejoinTracker_TimeoutsAndEdgeCases", TestLobbyRejoinTimeoutsAndEdgeCases);
+
+            Console.WriteLine("Passed: " + _passed + ", Failed: " + _failures.Count);
+            if (_failures.Count > 0)
+            {
+                for (int i = 0; i < _failures.Count; i++)
+                {
+                    Console.WriteLine("FAIL: " + _failures[i]);
+                }
+                return 1;
+            }
+            return 0;
+        }
+
+        private static void Run(string name, Action body)
+        {
+            try
+            {
+                body();
+                _passed++;
+                Console.WriteLine("PASS: " + name);
+            }
+            catch (Exception ex)
+            {
+                _failures.Add(name + " -> " + ex.Message);
+            }
+        }
+
+        private static void AssertTrue(bool condition, string message)
+        {
+            if (!condition) throw new Exception(message);
+        }
+
+        private static void AssertEqual(object expected, object actual, string message)
+        {
+            if (!object.Equals(expected, actual))
+            {
+                throw new Exception(message + " (expected: " + (expected ?? "<null>") + ", actual: " + (actual ?? "<null>") + ")");
+            }
+        }
+
+        private static void AssertThrows(Action action, string message)
+        {
+            bool threw = false;
+            try { action(); }
+            catch { threw = true; }
+            if (!threw) throw new Exception(message);
+        }
+
+        private static string CreateTempDir(string tag)
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "dreamtrace_tests_" + tag + "_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            return dir;
+        }
+
+        private static void CleanupDir(string dir)
+        {
+            try
+            {
+                if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir)) Directory.Delete(dir, true);
+            }
+            catch { }
+        }
+
+        private static ArchiveEnvelope MakeEnvelope(string runId, string name, SaveReason reason, SlotKind kind, string createdUtc, bool isProtected)
+        {
+            SlotRecord rec = new SlotRecord();
+            rec.Name = name;
+            rec.RunId = runId;
+            rec.Reason = reason;
+            rec.Kind = kind;
+            rec.Tag = reason == SaveReason.Stage ? "Auto" : (reason == SaveReason.Quick ? "Quick" : "Manual");
+            rec.CreatedUtc = createdUtc;
+            rec.IsProtected = isProtected;
+            rec.ProfileGuid = "prof-1";
+            rec.ZoneIndex = 0;
+            rec.NodeIndex = 1;
+            rec.ZoneName = "Zone_Forest";
+            rec.DifficultyName = "Diff_Normal";
+            rec.HasCurrentRoomData = (kind == SlotKind.MidRun);
+
+            ArchiveEnvelope env = new ArchiveEnvelope();
+            env.Record = rec;
+            env.ContinueDataJson = "{\"runId\":\"" + runId + "\",\"name\":\"" + name + "\"}";
+            env.RunAchievementsJson = "[{\"runId\":\"" + runId + "\",\"id\":\"ach_1\"}]";
+            env.ContinueEpoch = 10;
+            env.ContinueStampUnix = 1700000000;
+            return env;
+        }
+
+        private static void TestI18nParityAndValues()
+        {
+            Dictionary<string, string> zh = I18n.GetTableCopy("zh-CN");
+            Dictionary<string, string> en = I18n.GetTableCopy("en-US");
+            AssertTrue(zh.Count > 50, "zh-CN table should contain embedded keys.");
+            AssertTrue(en.Count > 50, "en-US table should contain embedded keys.");
+
+            List<string> missingInEn = new List<string>();
+            List<string> missingInZh = new List<string>();
+            foreach (KeyValuePair<string, string> pair in zh)
+            {
+                AssertTrue(!string.IsNullOrWhiteSpace(pair.Value), "zh-CN empty value for key: " + pair.Key);
+                if (!en.ContainsKey(pair.Key)) missingInEn.Add(pair.Key);
+            }
+            foreach (KeyValuePair<string, string> pair in en)
+            {
+                AssertTrue(!string.IsNullOrWhiteSpace(pair.Value), "en-US empty value for key: " + pair.Key);
+                if (!zh.ContainsKey(pair.Key)) missingInZh.Add(pair.Key);
+            }
+
+            AssertTrue(missingInEn.Count == 0, "Missing in en-US: " + string.Join(", ", missingInEn.ToArray()));
+            AssertTrue(missingInZh.Count == 0, "Missing in zh-CN: " + string.Join(", ", missingInZh.ToArray()));
+        }
+
+        private static void TestI18nFormattingAndSwitch()
+        {
+            string currentLang = "zh-CN";
+            I18n.LanguageProvider = delegate { return currentLang; };
+            try
+            {
+                LocalizedText localized = I18n.FromKey("ui.title");
+                string zhVal = localized.Value;
+                currentLang = "en-US";
+                string enVal = localized.Value;
+                AssertTrue(!string.IsNullOrEmpty(zhVal) && !string.IsNullOrEmpty(enVal), "LocalizedText values should not be empty.");
+                AssertTrue(!string.Equals(zhVal, enVal, StringComparison.Ordinal), "LocalizedText should switch across zh-CN and en-US.");
+
+                AssertEqual("MyCustomTag", I18n.TagDisplay("MyCustomTag"), "Custom tag should render verbatim.");
+                AssertEqual(I18n.T("tag.coop"), I18n.TagDisplay("co-op"), "co-op tag should map to tag.coop.");
+                AssertEqual(I18n.T("tag.manual"), I18n.TagDisplay("Manual"), "Built-in tag should localize.");
+
+                AssertEqual(I18n.T("ui.kind.stageentry"), I18n.KindDisplay(SlotKind.StageEntry), "KindDisplay StageEntry mismatch.");
+                AssertEqual(I18n.T("ui.kind.backup"), I18n.KindDisplay(SlotKind.Backup), "KindDisplay Backup mismatch.");
+                AssertEqual("01:02:03", I18n.FormatDuration(3723), "FormatDuration mismatch.");
+                AssertEqual("02:05", I18n.FormatCountdown(125.2f), "FormatCountdown mismatch.");
+
+                currentLang = "zh-CN";
+                AssertTrue(I18n.FormatDate("2026-05-01T12:30:45Z").Contains("2026-05-01"), "zh-CN date should use yyyy-MM-dd format.");
+
+                currentLang = "en-US";
+                AssertTrue(I18n.FormatDate("2026-05-01T12:30:45Z").Contains("2026"), "en-US date should contain year.");
+            }
+            finally
+            {
+                I18n.LanguageProvider = null;
+            }
+        }
+
+        private static void TestArchiveCodecRoundTripAndFixture()
+        {
+            string sample = "{\"hello\":\"世界\",\"arr\":[1,2,3],\"repeat\":\"" + new string('A', 2000) + "\"}";
+            byte[] gz = ArchiveCodec.CompressUtf8(sample);
+            AssertEqual(sample, ArchiveCodec.DecompressUtf8(gz), "GZip UTF-8 round-trip failed.");
+
+            if (!string.IsNullOrEmpty(_fixturePath) && File.Exists(_fixturePath))
+            {
+                byte[] raw = File.ReadAllBytes(_fixturePath);
+                byte[] compressed = ArchiveCodec.CompressBytes(raw);
+                double ratio = raw.Length / (double)Math.Max(1, compressed.Length);
+                Console.WriteLine("  Fixture compression: " + raw.Length + " -> " + compressed.Length + " bytes (" + ratio.ToString("0.0") + "x)");
+                AssertTrue(ratio > 8.0, "Real fixture compression ratio should exceed 8x, got " + ratio.ToString("0.0"));
+            }
+        }
+
+        private static void TestArchiveCodecIntegrity()
+        {
+            string dir = CreateTempDir("codec");
+            try
+            {
+                string path = Path.Combine(dir, "sample.dtz");
+                ArchiveEnvelope env = MakeEnvelope("run-1", "Boss", SaveReason.Manual, SlotKind.MidRun, "2026-01-01T00:00:00Z", false);
+                string sha;
+                long rawBytes;
+                long gzBytes;
+                ArchiveCodec.WriteArchive(path, env, out sha, out rawBytes, out gzBytes);
+
+                AssertTrue(!string.IsNullOrEmpty(sha) && sha.Length == 64, "SHA-256 hex length should be 64.");
+                AssertTrue(rawBytes > 0 && gzBytes > 0, "Byte counts must be positive.");
+
+                ArchiveEnvelope loaded = ArchiveCodec.ReadArchive(path, sha);
+                AssertEqual(env.ContinueDataJson, loaded.ContinueDataJson, "Archive ContinueDataJson round-trip failed.");
+                AssertEqual(sha, loaded.Record.PayloadSha256, "Loaded SHA-256 should match.");
+
+                byte[] bytes = File.ReadAllBytes(path);
+                bytes[bytes.Length - 1] = (byte)(bytes[bytes.Length - 1] ^ 0xFF);
+                File.WriteAllBytes(path, bytes);
+                AssertThrows(delegate { ArchiveCodec.ReadArchive(path, sha); }, "Tampered archive should be rejected.");
+            }
+            finally
+            {
+                CleanupDir(dir);
+            }
+        }
+
+        private static void TestArchiveCodecAtomicAndTraversal()
+        {
+            string dir = CreateTempDir("atomic");
+            try
+            {
+                string path = Path.Combine(dir, "state.json");
+                ArchiveCodec.WriteAtomicText(path, "first");
+                AssertEqual("first", File.ReadAllText(path, Encoding.UTF8), "Initial atomic write failed.");
+
+                ArchiveCodec.WriteAtomicText(path, "second-overwrite");
+                AssertEqual("second-overwrite", File.ReadAllText(path, Encoding.UTF8), "Atomic overwrite failed.");
+
+                AssertEqual(0, Directory.GetFiles(dir, "*.tmp").Length, "Atomic write left temporary files behind.");
+
+                ArchiveCodec.ValidateSafeFileName("sav_20260101_000000_000.dtz");
+                AssertThrows(delegate { ArchiveCodec.ValidateSafeFileName("../evil.dtz"); }, "Should reject parent traversal.");
+                AssertThrows(delegate { ArchiveCodec.ValidateSafeFileName("sub/evil.dtz"); }, "Should reject forward slash.");
+                AssertThrows(delegate { ArchiveCodec.ValidateSafeFileName("sub\\evil.dtz"); }, "Should reject backslash.");
+                AssertThrows(delegate { ArchiveCodec.ValidateSafeFileName("C:evil.dtz"); }, "Should reject colon.");
+                AssertThrows(delegate { ArchiveCodec.ValidateSafeFileName(""); }, "Should reject empty filename.");
+            }
+            finally
+            {
+                CleanupDir(dir);
+            }
+        }
+
+        private static void TestBackgroundWriteQueue()
+        {
+            List<int> order = new List<int>();
+            List<string> errors = new List<string>();
+            object gate = new object();
+
+            using (BackgroundWriteQueue queue = new BackgroundWriteQueue("TestQueue"))
+            {
+                for (int i = 0; i < 50; i++)
+                {
+                    int captured = i;
+                    queue.Enqueue(
+                        delegate
+                        {
+                            if (captured == 17) throw new InvalidOperationException("boom-17");
+                            lock (gate) { order.Add(captured); }
+                        },
+                        delegate(Exception ex)
+                        {
+                            lock (gate) { errors.Add(ex.Message); }
+                        });
+                }
+                AssertTrue(queue.Flush(5000), "Flush timed out.");
+                AssertEqual(0, queue.PendingCount, "PendingCount should be 0 after Flush.");
+            }
+
+            AssertEqual(49, order.Count, "Expected 49 completed jobs after 1 failing job.");
+            AssertEqual(1, errors.Count, "Expected exactly 1 error callback.");
+            AssertEqual("boom-17", errors[0], "Unexpected error message.");
+            for (int i = 0; i < order.Count; i++)
+            {
+                int expected = i < 17 ? i : i + 1;
+                AssertEqual(expected, order[i], "FIFO order violated at index " + i);
+            }
+        }
+
+        private static void TestArchiveStorePersistence()
+        {
+            string dir = CreateTempDir("store_persist");
+            try
+            {
+                string savedId;
+                using (ArchiveStore store = new ArchiveStore(null))
+                {
+                    store.BindDirectory(dir);
+                    ArchiveEnvelope env = MakeEnvelope("run-alpha", "Manual 1", SaveReason.Manual, SlotKind.MidRun, "2026-01-01T10:00:00Z", false);
+                    SlotRecord completed = null;
+                    Exception failed = null;
+                    store.EnqueueArchive(env, delegate(SlotRecord r) { completed = r; }, delegate(Exception ex) { failed = ex; });
+                    AssertTrue(store.FlushPending(5000), "EnqueueArchive flush timed out.");
+                    AssertTrue(failed == null, "EnqueueArchive failed: " + (failed == null ? "" : failed.Message));
+                    AssertTrue(completed != null, "Completed callback should receive SlotRecord.");
+                    savedId = completed.Id;
+                }
+
+                string indexPath = Path.Combine(dir, ArchiveStore.RootFolderName, "index.json");
+                AssertTrue(File.Exists(indexPath), "index.json must exist after write.");
+
+                using (ArchiveStore reopened = new ArchiveStore(null))
+                {
+                    reopened.BindDirectory(dir);
+                    AssertEqual(1, reopened.SlotCount, "Reopened store should load saved slot from index.json.");
+                    SlotRecord loaded = reopened.FindSlot(savedId);
+                    AssertTrue(loaded != null, "Should find saved slot by ID.");
+                    AssertTrue(reopened.ReadArchive(loaded).ContinueDataJson.Contains("run-alpha"), "Reloaded archive content mismatch.");
+                }
+            }
+            finally
+            {
+                CleanupDir(dir);
+            }
+        }
+
+        private static void TestArchiveStoreAutoSaveRotation()
+        {
+            string dir = CreateTempDir("store_rotate");
+            try
+            {
+                using (ArchiveStore store = new ArchiveStore(null))
+                {
+                    store.BindDirectory(dir);
+                    ManagerConfig cfg = store.ConfigSnapshot;
+                    cfg.AutoSaveLimitPerRun = 2;
+                    store.SaveConfig(cfg);
+
+                    store.EnqueueArchive(MakeEnvelope("run-A", "A-Prot", SaveReason.Stage, SlotKind.StageEntry, "2026-01-01T00:00:01Z", true), null, null);
+                    store.EnqueueArchive(MakeEnvelope("run-A", "A-Man", SaveReason.Manual, SlotKind.MidRun, "2026-01-01T00:00:02Z", false), null, null);
+                    store.EnqueueArchive(MakeEnvelope("run-B", "B-Auto", SaveReason.Stage, SlotKind.StageEntry, "2026-01-01T00:00:03Z", false), null, null);
+                    store.EnqueueArchive(MakeEnvelope("run-A", "A-Auto-1", SaveReason.Stage, SlotKind.StageEntry, "2026-01-01T00:00:10Z", false), null, null);
+                    store.EnqueueArchive(MakeEnvelope("run-A", "A-Auto-2", SaveReason.Timer, SlotKind.MidRun, "2026-01-01T00:00:11Z", false), null, null);
+                    store.EnqueueArchive(MakeEnvelope("run-A", "A-Auto-3", SaveReason.Stage, SlotKind.StageEntry, "2026-01-01T00:00:12Z", false), null, null);
+                    store.EnqueueArchive(MakeEnvelope("run-A", "A-Auto-4", SaveReason.Timer, SlotKind.MidRun, "2026-01-01T00:00:13Z", false), null, null);
+                    AssertTrue(store.FlushPending(5000), "Rotation flush timed out.");
+
+                    List<SlotRecord> slots = store.GetSlotsSnapshot();
+                    HashSet<string> names = new HashSet<string>(StringComparer.Ordinal);
+                    for (int i = 0; i < slots.Count; i++) names.Add(slots[i].Name);
+
+                    AssertTrue(names.Contains("A-Prot"), "Protected auto-save must survive.");
+                    AssertTrue(names.Contains("A-Man"), "Manual save must survive.");
+                    AssertTrue(names.Contains("B-Auto"), "Other run's auto-save must survive.");
+                    AssertTrue(names.Contains("A-Auto-3") && names.Contains("A-Auto-4"), "Newest 2 unprotected auto-saves must survive.");
+                    AssertTrue(!names.Contains("A-Auto-1") && !names.Contains("A-Auto-2"), "Older unprotected auto-saves must be pruned.");
+                    AssertEqual(5, slots.Count, "Unexpected total slot count after rotation.");
+                }
+            }
+            finally
+            {
+                CleanupDir(dir);
+            }
+        }
+
+        private static void TestArchiveStoreBackupsAndGuards()
+        {
+            string dir = CreateTempDir("store_bak");
+            try
+            {
+                using (ArchiveStore store = new ArchiveStore(null))
+                {
+                    store.BindDirectory(dir);
+                    ManagerConfig cfg = store.ConfigSnapshot;
+                    cfg.BackupLimit = 2;
+                    store.SaveConfig(cfg);
+
+                    SlotRecord b1 = store.SaveBackupSync(MakeEnvelope("run-1", "Bak1", SaveReason.PreRestoreBackup, SlotKind.Backup, "2026-01-01T00:00:01Z", false));
+                    SlotRecord b2 = store.SaveBackupSync(MakeEnvelope("run-1", "Bak2", SaveReason.PreRestoreBackup, SlotKind.Backup, "2026-01-01T00:00:02Z", false));
+                    SlotRecord b3 = store.SaveBackupSync(MakeEnvelope("run-1", "Bak3", SaveReason.PreRestoreBackup, SlotKind.Backup, "2026-01-01T00:00:03Z", false));
+
+                    AssertEqual(2, store.BackupCount, "Backup count should be capped at 2.");
+                    AssertEqual(b3.Id, store.LastRestoreBackupId, "LastRestoreBackupId should point to latest backup.");
+                    AssertTrue(store.FindSlot(b1.Id) == null, "Oldest backup should be pruned.");
+                    AssertTrue(store.FindSlot(b2.Id) != null && store.FindSlot(b3.Id) != null, "Newest backups should remain.");
+
+                    AssertThrows(delegate { store.DeleteSlot(b3.Id); }, "Backup cannot be deleted directly.");
+                    AssertThrows(delegate { store.ToggleProtection(b3.Id); }, "Backup protection cannot be toggled.");
+
+                    SlotRecord manual = store.StoreImportedSync(MakeEnvelope("run-1", "Man", SaveReason.Manual, SlotKind.MidRun, "2026-01-01T00:00:04Z", true), null);
+                    AssertThrows(delegate { store.DeleteSlot(manual.Id); }, "Protected slot cannot be deleted directly.");
+                }
+            }
+            finally
+            {
+                CleanupDir(dir);
+            }
+        }
+
+        private static void TestArchiveStoreOperations()
+        {
+            string dir = CreateTempDir("store_ops");
+            try
+            {
+                using (ArchiveStore store = new ArchiveStore(null))
+                {
+                    store.BindDirectory(dir);
+                    SlotRecord manual = store.StoreImportedSync(MakeEnvelope("run-x", "Original", SaveReason.Manual, SlotKind.MidRun, "2026-01-01T00:00:01Z", false), null);
+                    store.StoreImportedSync(MakeEnvelope("run-x", "AutoUnprot", SaveReason.Stage, SlotKind.StageEntry, "2026-01-01T00:00:02Z", false), null);
+                    store.StoreImportedSync(MakeEnvelope("run-x", "AutoProt", SaveReason.Stage, SlotKind.StageEntry, "2026-01-01T00:00:03Z", true), null);
+
+                    SlotRecord renamed = store.RenameSlot(manual.Id, "Renamed Boss", "Boss");
+                    AssertEqual("Renamed Boss", renamed.Name, "RenameSlot name mismatch.");
+                    AssertEqual("Boss", renamed.Tag, "RenameSlot tag mismatch.");
+
+                    SlotRecord protectedNow = store.ToggleProtection(manual.Id);
+                    AssertTrue(protectedNow.IsProtected, "ToggleProtection should enable protection.");
+                    AssertTrue(!store.ToggleProtection(manual.Id).IsProtected, "ToggleProtection should disable protection.");
+
+                    string exported = store.ExportSlot(manual.Id, null);
+                    AssertTrue(File.Exists(exported), "Exported .dtz file should exist.");
+
+                    SlotRecord reimported = store.ImportArchiveFile(exported);
+                    AssertTrue(reimported != null && reimported.Id != manual.Id, "Imported archive should get a fresh slot ID.");
+                    AssertEqual("Renamed Boss", reimported.Name, "Imported archive should preserve name.");
+
+                    AssertEqual(1, store.ClearAutoSaves("run-x"), "ClearAutoSaves should delete only unprotected auto-save.");
+
+                    store.DeleteSlot(manual.Id);
+                    AssertTrue(store.FindSlot(manual.Id) == null, "DeleteSlot should remove unprotected manual slot.");
+
+                    string indexPath = Path.Combine(dir, ArchiveStore.RootFolderName, "index.json");
+                    File.WriteAllText(indexPath, "{corrupt json");
+                    store.RebuildIndexFromDisk();
+                    SlotRecord rebuilt = store.FindSlot(reimported.Id);
+                    AssertTrue(rebuilt != null, "RebuildIndexFromDisk should recover archive from disk.");
+                    AssertEqual("Renamed Boss", rebuilt.Name, "Rebuilt index should preserve synced rename.");
+                }
+            }
+            finally
+            {
+                CleanupDir(dir);
+            }
+        }
+
+        private static SnapshotView MakeSnapshot(string runId, int zoneIndex, int nodeIndex, bool targetRoomPresent, bool targetRoomTokenValid)
+        {
+            SnapshotView view = new SnapshotView();
+            view.RunId = runId;
+            view.ZoneIndex = zoneIndex;
+            view.NodeIndex = nodeIndex;
+            view.HasLoadNodeSettings = true;
+            view.AdvanceTurn = true;
+            view.IsLoadingFromSave = false;
+            view.HasZoneManager = true;
+            view.HasPlayGameManager = true;
+            view.VisitedRoomCount = nodeIndex + 1;
+            view.TargetRoomPresent = targetRoomPresent;
+            view.TargetRoomTokenValid = targetRoomTokenValid;
+
+            PlayerSnapshotView p1 = new PlayerSnapshotView();
+            p1.PlayerGuid = "p1";
+            p1.HeroType = "Hero_Lacerta";
+            p1.IsKnockedOut = false;
+            p1.HasPlayerData = true;
+            p1.HasHeroData = true;
+            p1.HasSkills = true;
+            p1.HasGems = true;
+            p1.HasStatusEffects = true;
+            p1.Currencies["DewPlayer::gold"] = "100";
+            p1.Currencies["DewPlayer::dreamDust"] = "25";
+            p1.ItemKeys.Add("St_Q_HandCannon");
+            p1.ProgressValues["Hero::level"] = "4";
+            view.Players.Add(p1);
+            return view;
+        }
+
+        private static void TestSnapshotValidatorStageAndMidRun()
+        {
+            string[] expected = new[] { "p1" };
+
+            SnapshotView stageOk = MakeSnapshot("run-1", 0, 2, false, true);
+            SnapshotValidator.ValidateStageEntry(stageOk, expected, "run-1", 0, 2);
+
+            SnapshotView badLoad = MakeSnapshot("run-1", 0, 2, false, true);
+            badLoad.IsLoadingFromSave = true;
+            AssertThrows(delegate { SnapshotValidator.ValidateStageEntry(badLoad, expected, "run-1", 0, 2); }, "Must reject IsLoadingFromSave=true.");
+
+            SnapshotView badAdvance = MakeSnapshot("run-1", 0, 2, false, true);
+            badAdvance.AdvanceTurn = false;
+            AssertThrows(delegate { SnapshotValidator.ValidateStageEntry(badAdvance, expected, "run-1", 0, 2); }, "Must reject AdvanceTurn=false.");
+
+            AssertThrows(delegate { SnapshotValidator.ValidateStageEntry(stageOk, expected, "run-2", 0, 2); }, "Must reject wrong RunId.");
+            AssertThrows(delegate { SnapshotValidator.ValidateStageEntry(stageOk, expected, "run-1", 1, 2); }, "Must reject wrong ZoneIndex.");
+            AssertThrows(delegate { SnapshotValidator.ValidateStageEntry(stageOk, expected, "run-1", 0, 1); }, "Must reject wrong NodeIndex.");
+
+            SnapshotView badToken = MakeSnapshot("run-1", 0, 2, false, false);
+            AssertThrows(delegate { SnapshotValidator.ValidateStageEntry(badToken, expected, "run-1", 0, 2); }, "Must reject invalid room token.");
+
+            SnapshotView midOk = MakeSnapshot("run-1", 0, 2, true, true);
+            SnapshotValidator.ValidateMidRun(midOk, expected);
+            AssertThrows(delegate { SnapshotValidator.ValidateMidRun(stageOk, expected); }, "MidRun must reject missing target room.");
+        }
+
+        private static void TestSnapshotValidatorRosterAndVerify()
+        {
+            SnapshotValidator.ValidateRosterMatch(new[] { "p1", "p2" }, new[] { "p2", "p1" }, false);
+            AssertThrows(delegate { SnapshotValidator.ValidateRosterMatch(new[] { "p1", "p2" }, new[] { "p1" }, false); }, "Exact roster must reject subset.");
+
+            SnapshotValidator.ValidateRosterMatch(new[] { "p1", "p2" }, new[] { "p1" }, true);
+            AssertThrows(delegate { SnapshotValidator.ValidateRosterMatch(new[] { "p1", "p2" }, new[] { "p1", "p3" }, true); }, "Partial roster must reject unknown player.");
+
+            SnapshotView expected = MakeSnapshot("run-1", 0, 2, true, true);
+            SnapshotView actual = MakeSnapshot("run-1", 0, 2, true, true);
+            SnapshotValidator.VerifyRestoredPlayers(expected, actual, new[] { "p1" });
+
+            SnapshotView diffGold = MakeSnapshot("run-1", 0, 2, true, true);
+            diffGold.Players[0].Currencies["DewPlayer::gold"] = "999";
+            AssertThrows(delegate { SnapshotValidator.VerifyRestoredPlayers(expected, diffGold, new[] { "p1" }); }, "Must reject changed gold.");
+
+            SnapshotView diffItem = MakeSnapshot("run-1", 0, 2, true, true);
+            diffItem.Players[0].ItemKeys.Add("Gem_Extra");
+            AssertThrows(delegate { SnapshotValidator.VerifyRestoredPlayers(expected, diffItem, new[] { "p1" }); }, "Must reject changed inventory.");
+
+            SnapshotView diffLevel = MakeSnapshot("run-1", 0, 2, true, true);
+            diffLevel.Players[0].ProgressValues["Hero::level"] = "9";
+            AssertThrows(delegate { SnapshotValidator.VerifyRestoredPlayers(expected, diffLevel, new[] { "p1" }); }, "Must reject changed level.");
+
+            SnapshotView diffKo = MakeSnapshot("run-1", 0, 2, true, true);
+            diffKo.Players[0].IsKnockedOut = true;
+            AssertThrows(delegate { SnapshotValidator.VerifyRestoredPlayers(expected, diffKo, new[] { "p1" }); }, "Must reject changed knocked-out state.");
+        }
+
+        private static void TestLobbyRejoinReadyAndWaiting()
+        {
+            LobbyRejoinTracker tracker = new LobbyRejoinTracker(new[] { "p1", "p2", "p1", "" }, false, 25f, 100f);
+            AssertEqual(2, tracker.ExpectedCount, "Expected GUIDs should be deduplicated and ignore empty entries.");
+
+            RejoinStatus initial = tracker.Evaluate(new[] { "p1", "p1", "stranger" }, 105f);
+            AssertEqual(RejoinDecision.Waiting, initial.Decision, "Should wait while p2 is missing before timeout.");
+            AssertEqual(1, initial.ReadyCount, "Duplicate and unknown ready GUIDs must not inflate count.");
+            AssertEqual(1, initial.MissingGuids.Count, "Should report exactly 1 missing GUID.");
+            AssertEqual("p2", initial.MissingGuids[0], "Missing GUID mismatch.");
+
+            RejoinStatus allReady = tracker.Evaluate(new[] { "p2", "p1" }, 110f);
+            AssertEqual(RejoinDecision.AllReady, allReady.Decision, "Should report AllReady when all expected peers rejoin.");
+            AssertEqual(2, allReady.ReadyCount, "ReadyCount mismatch.");
+            AssertEqual(0, allReady.MissingGuids.Count, "MissingGuids should be empty when AllReady.");
+        }
+
+        private static void TestLobbyRejoinTimeoutsAndEdgeCases()
+        {
+            LobbyRejoinTracker strict = new LobbyRejoinTracker(new[] { "p1", "p2" }, false, 25f, 10f);
+            RejoinStatus strictTimeout = strict.Evaluate(new[] { "p1" }, 35f);
+            AssertEqual(RejoinDecision.TimedOutNeedsHostDecision, strictTimeout.Decision, "Strict mode should ask host on timeout.");
+
+            LobbyRejoinTracker partial = new LobbyRejoinTracker(new[] { "p1", "p2" }, true, 25f, 10f);
+            RejoinStatus partialTimeout = partial.Evaluate(new[] { "p1" }, 35f);
+            AssertEqual(RejoinDecision.TimedOutPartialReady, partialTimeout.Decision, "Partial mode should auto-launch with ready subset on timeout.");
+
+            RejoinStatus partialNone = partial.Evaluate(new string[0], 35f);
+            AssertEqual(RejoinDecision.TimedOutNeedsHostDecision, partialNone.Decision, "Partial mode with 0 ready players must ask host.");
+
+            LobbyRejoinTracker empty = new LobbyRejoinTracker(new string[0], false, 25f, 0f);
+            AssertEqual(RejoinDecision.AllReady, empty.Evaluate(new string[0], 0f).Decision, "Empty expected roster should be AllReady immediately.");
+
+            AssertEqual(SessionRecoveryState.Idle, (SessionRecoveryState)0, "SessionRecoveryState.Idle should be default 0.");
+        }
+    }
+}

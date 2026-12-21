@@ -31,4 +31,4 @@
 - 临时、测试与发布暂存目录：`build-temp/`、`qa/`、`qa-*/`、`workshop/`、`release/`、`ui-project/`。
 - 日志与临时文件：`*.log`、`*.tmp`、`*.bak`。
 
-运行时确实依赖的最小资源包（例如 `mods/save-manager/assets/savemanager_ui`）需在 `.gitignore` 中保留并在 `.gitattributes` 中标记为 `binary`。
+所有 Mod 均采用零 AssetBundle 原生 UI，不提交 `assets/` 目录。

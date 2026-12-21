@@ -6,4 +6,3 @@
 *.csproj text eol=lf
 *.sln text eol=lf
 *.png binary
-mods/save-manager/assets/savemanager_ui binary

@@ -27,7 +27,5 @@ mods/*/qa/
 mods/*/workshop/
 mods/*/ui-project/
 
-# skill-control is zero-AssetBundle; save-manager keeps assets/savemanager_ui
-mods/skill-control/assets/
-mods/save-manager/assets/*.manifest
-mods/save-manager/assets/assets
+# Both mods are zero-AssetBundle native UI
+mods/*/assets/

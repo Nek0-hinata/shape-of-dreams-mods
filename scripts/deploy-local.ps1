@@ -68,14 +68,5 @@ foreach ($name in $Selected) {
     }
     Copy-Item -LiteralPath $metaPath -Destination (Join-Path $destDir "metadata.json") -Force
 
-    if ($name -eq "save-manager") {
-        $bundleSrc = Join-Path $srcDir "assets\savemanager_ui"
-        if (Test-Path -LiteralPath $bundleSrc) {
-            $destAssets = Join-Path $destDir "assets"
-            New-Item -ItemType Directory -Force -Path $destAssets | Out-Null
-            Copy-Item -LiteralPath $bundleSrc -Destination (Join-Path $destAssets "savemanager_ui") -Force
-        }
-    }
-
     Write-Host "Deployed $name v$($meta.modVer) -> $destDir"
 }
