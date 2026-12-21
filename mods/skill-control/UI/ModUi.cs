@@ -19,7 +19,7 @@ namespace ShapeOfDreamsSkillControl
         private PauseMenuIntegration _pauseMenu;
         private BackHandler _backHandler;
 
-        private bool _lastChinese;
+        private string _lastLanguage;
         private long _lastRenderedRevision = -1;
         private float _nextClockRefresh;
         private bool _cursorCaptured;
@@ -27,10 +27,15 @@ namespace ShapeOfDreamsSkillControl
         private CursorLockMode _cursorLockBefore;
         private bool _disposed;
 
+        public bool IsCapturingHotkey
+        {
+            get { return _window != null && _window.IsCapturingHotkey; }
+        }
+
         public ModUi(ShapeOfDreamsSkillControl mod)
         {
             _mod = mod;
-            _lastChinese = Loc.IsChinese();
+            _lastLanguage = Loc.CurrentLanguage();
         }
 
         public bool Initialize()
@@ -60,20 +65,26 @@ namespace ShapeOfDreamsSkillControl
             if (_window != null) _window.Toggle();
         }
 
+        public void ForceLocalizationRefresh()
+        {
+            if (_disposed || _canvas == null || _hud == null || _window == null) return;
+            _lastLanguage = Loc.CurrentLanguage();
+            UiIconCache.Clear();
+            UiFactory.RefreshFonts(_canvas.gameObject);
+            _hud.RefreshLocalization();
+            _window.RefreshLocalization();
+            if (_pauseMenu != null) _pauseMenu.RefreshLocalization();
+            _lastRenderedRevision = -1;
+        }
+
         public void Update()
         {
             if (_disposed || _canvas == null || _hud == null || _window == null) return;
 
-            bool zh = Loc.IsChinese();
-            if (zh != _lastChinese)
+            string lang = Loc.CurrentLanguage();
+            if (!string.Equals(lang, _lastLanguage, StringComparison.OrdinalIgnoreCase))
             {
-                _lastChinese = zh;
-                UiIconCache.Clear();
-                UiFactory.RefreshFonts(_canvas.gameObject);
-                _hud.RefreshLocalization();
-                _window.RefreshLocalization();
-                if (_pauseMenu != null) _pauseMenu.RefreshLocalization();
-                _lastRenderedRevision = -1;
+                ForceLocalizationRefresh();
             }
 
             if (_pauseMenu != null) _pauseMenu.Update();

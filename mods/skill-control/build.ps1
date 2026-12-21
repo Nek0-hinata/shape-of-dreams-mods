@@ -39,6 +39,12 @@ if (-not (Test-Path $Managed)) {
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 Remove-Item -LiteralPath (Join-Path $OutDir "ShapeOfDreamsSkillControl.pdb") -ErrorAction SilentlyContinue
 
+$CatalogPath = Join-Path $PSScriptRoot "localization\catalog.json"
+$ResourceArgs = @()
+if (Test-Path -LiteralPath $CatalogPath) {
+    $ResourceArgs += "/resource:$CatalogPath,ShapeOfDreamsSkillControl.Localization.json"
+}
+
 & $Csc `
     /noconfig `
     /nostdlib+ `
@@ -47,6 +53,7 @@ Remove-Item -LiteralPath (Join-Path $OutDir "ShapeOfDreamsSkillControl.pdb") -Er
     /debug- `
     /codepage:65001 `
     /out:$OutDll `
+    $ResourceArgs `
     /reference:"$Managed\mscorlib.dll" `
     /reference:"$Managed\netstandard.dll" `
     /reference:"$Managed\System.dll" `

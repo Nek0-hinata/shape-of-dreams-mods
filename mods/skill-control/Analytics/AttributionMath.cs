@@ -13,12 +13,11 @@ namespace ShapeOfDreamsSkillControl
     /// <summary>
     /// Exact, order-independent attribution engine for DamageData processor pipelines:
     ///   D_pre = max(0, entryOriginal + sum(F_j)) * prod(M_i)
-    ///   D_eff = D_pre * resolveRatio   (NO arbitrary upper clamp — negative armor works!)
+    ///   D_eff = D_pre * resolveRatio   (no arbitrary upper clamp — negative armor works!)
     ///
-    /// Computes two complementary metrics:
-    ///   1. CounterfactualDelta: exact damage lost/gained if this single processor were removed.
-    ///   2. ShapleyDelta: exact additive partition via log-weight Shapley allocation so that
-    ///      sum(ShapleyDelta) == D_eff - entryOriginal * resolveRatio under ANY permutation.
+    /// - CounterfactualDelta uses closed-form exact removal difference (zero flat*mult double counting).
+    /// - ShapleyDelta yields exact additive partition under ANY permutation.
+    /// - Zeroing steps (M_i == 0) properly receive negative impact even when preDefense == 0.
     /// </summary>
     public static class AttributionMath
     {
@@ -29,33 +28,22 @@ namespace ShapeOfDreamsSkillControl
             IList<ProcessorStep> steps,
             StepAttribution[] output)
         {
-            if (steps == null || output == null || steps.Count == 0)
-            {
-                return;
-            }
+            if (steps == null || output == null || steps.Count == 0) return;
             int count = steps.Count;
             if (output.Length < count)
             {
                 throw new ArgumentException("Output array is shorter than step count.");
             }
 
-            if (entryOriginal < 0f || float.IsNaN(entryOriginal) || float.IsInfinity(entryOriginal))
-            {
-                entryOriginal = 0f;
-            }
-            if (preDefense < 0f || float.IsNaN(preDefense) || float.IsInfinity(preDefense))
-            {
-                preDefense = 0f;
-            }
-            if (effectiveDamage < 0f || float.IsNaN(effectiveDamage) || float.IsInfinity(effectiveDamage))
-            {
-                effectiveDamage = 0f;
-            }
+            if (entryOriginal < 0f || float.IsNaN(entryOriginal) || float.IsInfinity(entryOriginal)) entryOriginal = 0f;
+            if (preDefense < 0f || float.IsNaN(preDefense) || float.IsInfinity(preDefense)) preDefense = 0f;
+            if (effectiveDamage < 0f || float.IsNaN(effectiveDamage) || float.IsInfinity(effectiveDamage)) effectiveDamage = 0f;
 
-            float resolveRatio = preDefense > 0.000001f ? effectiveDamage / preDefense : 0f;
+            double resolveRatio = preDefense > 0.000001 ? effectiveDamage / preDefense : 0.0;
 
             double sumFlats = 0.0;
             double totalMult = 1.0;
+            double nonZeroProd = 1.0;
             int zeroCount = 0;
             int multCount = 0;
 
@@ -70,6 +58,10 @@ namespace ShapeOfDreamsSkillControl
                 {
                     zeroCount++;
                 }
+                else
+                {
+                    nonZeroProd *= m;
+                }
                 if (Math.Abs(m - 1.0) > 0.000001)
                 {
                     multCount++;
@@ -77,9 +69,15 @@ namespace ShapeOfDreamsSkillControl
             }
 
             double afterFlatPre = Math.Max(0.0, entryOriginal + sumFlats);
+            double modelPre = afterFlatPre * totalMult;
+            // For zeroing steps where preDefense == 0, evaluate prevented damage on pre-zero scale.
+            double cfScale = preDefense > 0.000001 ? resolveRatio : (zeroCount > 0 ? 1.0 : 0.0);
+
             double flatTotalDeltaPre = afterFlatPre - entryOriginal;
             double flatGainResolved = flatTotalDeltaPre * resolveRatio;
-            double multGainResolved = (afterFlatPre * totalMult - afterFlatPre) * resolveRatio;
+            double multGainResolved = zeroCount > 0
+                ? (-afterFlatPre * nonZeroProd * cfScale)
+                : ((afterFlatPre * totalMult - afterFlatPre) * resolveRatio);
 
             double[] logWeights = new double[count];
             double sumLogWeights = 0.0;
@@ -87,8 +85,7 @@ namespace ShapeOfDreamsSkillControl
             {
                 for (int i = 0; i < count; i++)
                 {
-                    double m = ComputeSafeMultiplier(steps[i]);
-                    double w = Math.Log(m);
+                    double w = Math.Log(ComputeSafeMultiplier(steps[i]));
                     logWeights[i] = w;
                     sumLogWeights += w;
                 }
@@ -101,27 +98,23 @@ namespace ShapeOfDreamsSkillControl
                 double flat = IsFinite(s.FlatDelta) ? s.FlatDelta : 0.0;
                 double m = ComputeSafeMultiplier(s);
 
-                // 1. Counterfactual removal impact.
-                double cfFlat = flat * totalMult * resolveRatio;
-                double cfMult;
+                // 1. Exact closed-form counterfactual removal impact (handles simultaneous flat + mult!).
+                double withoutFlatPre = Math.Max(0.0, entryOriginal + sumFlats - flat);
+                double otherMult;
                 if (m <= 0.000001)
                 {
-                    // Removing a zeroing step restores the damage (assuming no other zeroing step).
-                    double otherMult = 1.0;
-                    for (int j = 0; j < count; j++)
-                    {
-                        if (j != i) otherMult *= ComputeSafeMultiplier(steps[j]);
-                    }
-                    cfMult = -afterFlatPre * otherMult * resolveRatio;
+                    otherMult = zeroCount == 1 ? nonZeroProd : 0.0;
                 }
                 else
                 {
-                    cfMult = effectiveDamage * (1.0 - 1.0 / m);
+                    otherMult = totalMult / m;
                 }
+                double withoutStepPre = withoutFlatPre * otherMult;
+                double cf = (modelPre - withoutStepPre) * cfScale;
 
                 // 2. Order-independent Shapley additive partition.
                 double shFlat = 0.0;
-                if (Math.Abs(sumFlats) > 0.000001)
+                if (Math.Abs(sumFlats) > 0.000001 && zeroCount == 0)
                 {
                     shFlat = flatGainResolved * (flat / sumFlats);
                 }
@@ -131,7 +124,7 @@ namespace ShapeOfDreamsSkillControl
                 {
                     if (m <= 0.000001)
                     {
-                        shMult = (-afterFlatPre * resolveRatio) / zeroCount;
+                        shMult = (-afterFlatPre * nonZeroProd * cfScale) / zeroCount;
                     }
                 }
                 else if (multCount > 0)
@@ -142,20 +135,20 @@ namespace ShapeOfDreamsSkillControl
                     }
                     else
                     {
-                        // Multipliers cancel to ~1.0 (e.g., x2.0 and x0.5): allocate symmetrically around 0.
+                        // Multipliers cancel to ~1.0 (e.g. x2.0 and x0.5): allocate symmetrically around 0.
                         shMult = afterFlatPre * resolveRatio * logWeights[i];
                     }
                 }
                 rawShapleyMultSum += shMult;
 
                 StepAttribution attr = new StepAttribution();
-                attr.CounterfactualDelta = SanitizeFloat(cfFlat + cfMult);
+                attr.CounterfactualDelta = SanitizeFloat(cf);
                 attr.ShapleyDelta = SanitizeFloat(shFlat + shMult);
                 attr.EffectiveMultiplier = SanitizeFloat(m);
                 output[i] = attr;
             }
 
-            // Re-center tiny cancellation residual across active multiplicative steps so sum is exact.
+            // Re-center tiny floating-point cancellation residual across active multiplicative steps.
             if (zeroCount == 0 && multCount > 0)
             {
                 double residual = multGainResolved - rawShapleyMultSum;
@@ -182,10 +175,7 @@ namespace ShapeOfDreamsSkillControl
             double amp = IsFinite(s.AmpFactor) && s.AmpFactor >= 0f ? s.AmpFactor : 1.0;
             double red = IsFinite(s.RedFactor) && s.RedFactor >= 0f ? s.RedFactor : 1.0;
             double m = raw * amp * red;
-            if (double.IsNaN(m) || double.IsInfinity(m) || m < 0.0)
-            {
-                return 1.0;
-            }
+            if (double.IsNaN(m) || double.IsInfinity(m) || m < 0.0) return 1.0;
             return m;
         }
 
@@ -196,10 +186,7 @@ namespace ShapeOfDreamsSkillControl
 
         private static float SanitizeFloat(double v)
         {
-            if (double.IsNaN(v) || double.IsInfinity(v))
-            {
-                return 0f;
-            }
+            if (double.IsNaN(v) || double.IsInfinity(v)) return 0f;
             return (float)v;
         }
     }

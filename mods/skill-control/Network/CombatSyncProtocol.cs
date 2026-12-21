@@ -8,26 +8,22 @@ namespace ShapeOfDreamsSkillControl
 {
     public sealed class CombatSyncRequest
     {
-        public int protocol = 5;
+        public int protocol = 6;
         public byte kind; // 1 = FullSnapshot, 2 = PlayerEpoch
         public long lastSequence;
     }
 
     public sealed class CombatSyncPacket
     {
-        public int protocol = 5;
+        public int protocol = 6;
         public byte kind; // 1 = Snapshot, 2 = Delta, 3 = Epoch
         public long sequence;
         public string data;
     }
 
-    /// <summary>
-    /// Compact binary + Deflate wire codec for CombatLedger scopes and PlayerEpoch snapshots.
-    /// Avoids verbose JSON key overhead and destructive row truncation.
-    /// </summary>
     public static class CombatSyncProtocol
     {
-        public const int ProtocolVersion = 5;
+        public const int ProtocolVersion = 6;
         public const byte ReqFullSnapshot = 1;
         public const byte ReqPlayerEpoch = 2;
         public const byte PacketSnapshot = 1;
@@ -42,10 +38,7 @@ namespace ShapeOfDreamsSkillControl
                 {
                     int n = scopes == null ? 0 : scopes.Length;
                     w.Write((byte)n);
-                    for (int i = 0; i < n; i++)
-                    {
-                        WriteScope(w, scopes[i]);
-                    }
+                    for (int i = 0; i < n; i++) WriteScope(w, scopes[i]);
                 }
                 return CompressToBase64(raw.ToArray());
             }
@@ -59,10 +52,7 @@ namespace ShapeOfDreamsSkillControl
             {
                 int n = r.ReadByte();
                 ScopeSnapshot[] result = new ScopeSnapshot[n];
-                for (int i = 0; i < n; i++)
-                {
-                    result[i] = ReadScope(r);
-                }
+                for (int i = 0; i < n; i++) result[i] = ReadScope(r);
                 return result;
             }
         }
@@ -78,6 +68,7 @@ namespace ShapeOfDreamsSkillControl
                     w.Write(epoch.EpochVersion);
                     w.Write(epoch.ActiveCombatSeconds);
                     w.Write(epoch.TotalBuildDamage);
+                    w.Write(epoch.TotalBuildPostArmorDamage);
                     w.Write(epoch.TotalBuildHealing);
                     w.Write(epoch.TotalBuildShield);
                     w.Write(epoch.MaxHealthBeforeOverride);
@@ -92,6 +83,9 @@ namespace ShapeOfDreamsSkillControl
                         w.Write(s.DirectDamage);
                         w.Write(s.RatioChainDamage);
                         w.Write(s.IndependentProcDamage);
+                        w.Write(s.PostArmorDirect);
+                        w.Write(s.PostArmorRatioChain);
+                        w.Write(s.PostArmorIndependent);
                         w.Write(s.PreDefenseDirect);
                         w.Write(s.EffectiveHealing);
                         w.Write(s.Overhealing);
@@ -100,16 +94,20 @@ namespace ShapeOfDreamsSkillControl
                         w.Write(s.TotalHits);
                         w.Write(s.Crits);
                         w.Write(s.ScalingSamples);
-                        w.Write(s.SumBaseCoeff);
-                        w.Write(s.SumLvlCoeff);
-                        w.Write(s.SumAdCoeff);
-                        w.Write(s.SumApCoeff);
-                        w.Write(s.SumArmorCoeff);
-                        w.Write(s.SumAddedHpCoeff);
-                        w.Write(s.SumCritPctCoeff);
-                        w.Write(s.SumExtraMult);
-                        w.Write(s.LastLevelingMode);
-                        w.Write(s.SumAddedMultPerLevel);
+                        w.Write(s.SumBaseW);
+                        w.Write(s.SumLvlW);
+                        w.Write(s.SumAdW);
+                        w.Write(s.SumApW);
+                        w.Write(s.SumArmorW);
+                        w.Write(s.SumAddedHpW);
+                        w.Write(s.SumCritPctW);
+                        w.Write(s.SumBaseWL);
+                        w.Write(s.SumLvlWL);
+                        w.Write(s.SumAdWL);
+                        w.Write(s.SumApWL);
+                        w.Write(s.SumArmorWL);
+                        w.Write(s.SumAddedHpWL);
+                        w.Write(s.SumCritPctWL);
                     }
 
                     w.Write(epoch.Gems.Count);
@@ -122,7 +120,10 @@ namespace ShapeOfDreamsSkillControl
                         w.Write(g.GemInstanceId);
                         w.Write(g.DirectProcDamage);
                         w.Write(g.DirectProcChainDamage);
+                        w.Write(g.PostArmorDirectProcDamage);
+                        w.Write(g.PostArmorDirectProcChainDamage);
                         w.Write(g.AffectedHitDamage);
+                        w.Write(g.PostArmorAffectedHitDamage);
                         w.Write(g.AffectedHits);
                         w.Write(g.LogMultiplierSum);
                         w.Write(g.EffectiveHealing);
@@ -144,6 +145,13 @@ namespace ShapeOfDreamsSkillControl
                         WriteStr(w, kv.Key);
                         w.Write(kv.Value);
                     }
+
+                    w.Write(epoch.SlotCanReceiveCdr.Count);
+                    foreach (KeyValuePair<int, bool> kv in epoch.SlotCanReceiveCdr)
+                    {
+                        w.Write(kv.Key);
+                        w.Write(kv.Value);
+                    }
                 }
                 return CompressToBase64(raw.ToArray());
             }
@@ -161,6 +169,7 @@ namespace ShapeOfDreamsSkillControl
                 e.EpochVersion = r.ReadInt32();
                 e.ActiveCombatSeconds = r.ReadSingle();
                 e.TotalBuildDamage = r.ReadSingle();
+                e.TotalBuildPostArmorDamage = r.ReadSingle();
                 e.TotalBuildHealing = r.ReadSingle();
                 e.TotalBuildShield = r.ReadSingle();
                 e.MaxHealthBeforeOverride = r.ReadSingle();
@@ -175,6 +184,9 @@ namespace ShapeOfDreamsSkillControl
                     s.DirectDamage = r.ReadSingle();
                     s.RatioChainDamage = r.ReadSingle();
                     s.IndependentProcDamage = r.ReadSingle();
+                    s.PostArmorDirect = r.ReadSingle();
+                    s.PostArmorRatioChain = r.ReadSingle();
+                    s.PostArmorIndependent = r.ReadSingle();
                     s.PreDefenseDirect = r.ReadSingle();
                     s.EffectiveHealing = r.ReadSingle();
                     s.Overhealing = r.ReadSingle();
@@ -183,16 +195,20 @@ namespace ShapeOfDreamsSkillControl
                     s.TotalHits = r.ReadInt32();
                     s.Crits = r.ReadInt32();
                     s.ScalingSamples = r.ReadInt32();
-                    s.SumBaseCoeff = r.ReadDouble();
-                    s.SumLvlCoeff = r.ReadDouble();
-                    s.SumAdCoeff = r.ReadDouble();
-                    s.SumApCoeff = r.ReadDouble();
-                    s.SumArmorCoeff = r.ReadDouble();
-                    s.SumAddedHpCoeff = r.ReadDouble();
-                    s.SumCritPctCoeff = r.ReadDouble();
-                    s.SumExtraMult = r.ReadDouble();
-                    s.LastLevelingMode = r.ReadInt32();
-                    s.SumAddedMultPerLevel = r.ReadDouble();
+                    s.SumBaseW = r.ReadDouble();
+                    s.SumLvlW = r.ReadDouble();
+                    s.SumAdW = r.ReadDouble();
+                    s.SumApW = r.ReadDouble();
+                    s.SumArmorW = r.ReadDouble();
+                    s.SumAddedHpW = r.ReadDouble();
+                    s.SumCritPctW = r.ReadDouble();
+                    s.SumBaseWL = r.ReadDouble();
+                    s.SumLvlWL = r.ReadDouble();
+                    s.SumAdWL = r.ReadDouble();
+                    s.SumApWL = r.ReadDouble();
+                    s.SumArmorWL = r.ReadDouble();
+                    s.SumAddedHpWL = r.ReadDouble();
+                    s.SumCritPctWL = r.ReadDouble();
                     e.Slots[s.Slot] = s;
                 }
 
@@ -206,7 +222,10 @@ namespace ShapeOfDreamsSkillControl
                     g.GemInstanceId = r.ReadInt32();
                     g.DirectProcDamage = r.ReadSingle();
                     g.DirectProcChainDamage = r.ReadSingle();
+                    g.PostArmorDirectProcDamage = r.ReadSingle();
+                    g.PostArmorDirectProcChainDamage = r.ReadSingle();
                     g.AffectedHitDamage = r.ReadSingle();
+                    g.PostArmorAffectedHitDamage = r.ReadSingle();
                     g.AffectedHits = r.ReadInt32();
                     g.LogMultiplierSum = r.ReadDouble();
                     g.EffectiveHealing = r.ReadSingle();
@@ -229,6 +248,13 @@ namespace ShapeOfDreamsSkillControl
                     string k = ReadStr(r);
                     e.ServerRuntimeValues[k] = r.ReadSingle();
                 }
+
+                int cdrCount = r.ReadInt32();
+                for (int i = 0; i < cdrCount; i++)
+                {
+                    int k = r.ReadInt32();
+                    e.SlotCanReceiveCdr[k] = r.ReadBoolean();
+                }
                 return e;
             }
         }
@@ -244,6 +270,7 @@ namespace ShapeOfDreamsSkillControl
             ScopeSummary sum = s.Summary ?? new ScopeSummary();
             w.Write(ScopeKeys.ToCode(sum.Scope));
             w.Write(sum.EffectiveDamage);
+            w.Write(sum.BossDamage);
             w.Write(sum.HealthDamage);
             w.Write(sum.ShieldDamage);
             w.Write(sum.OverkillDamage);
@@ -263,6 +290,10 @@ namespace ShapeOfDreamsSkillControl
             w.Write(sum.ActiveCombatSeconds);
             w.Write(sum.ScopeSeconds);
             w.Write(sum.WindowDps);
+
+            int tn = s.TimelineBuckets == null ? 0 : Math.Min(30, s.TimelineBuckets.Length);
+            w.Write((byte)tn);
+            for (int i = 0; i < tn; i++) w.Write(s.TimelineBuckets[i]);
 
             int dn = s.Damage == null ? 0 : s.Damage.Count;
             w.Write(dn);
@@ -288,6 +319,7 @@ namespace ShapeOfDreamsSkillControl
             ScopeSummary sum = new ScopeSummary();
             sum.Scope = ScopeKeys.FromCode(r.ReadByte());
             sum.EffectiveDamage = r.ReadSingle();
+            sum.BossDamage = r.ReadSingle();
             sum.HealthDamage = r.ReadSingle();
             sum.ShieldDamage = r.ReadSingle();
             sum.OverkillDamage = r.ReadSingle();
@@ -308,6 +340,13 @@ namespace ShapeOfDreamsSkillControl
             sum.ScopeSeconds = r.ReadSingle();
             sum.WindowDps = r.ReadSingle();
             s.Summary = sum;
+
+            int tn = r.ReadByte();
+            if (tn > 0)
+            {
+                s.TimelineBuckets = new float[tn];
+                for (int i = 0; i < tn; i++) s.TimelineBuckets[i] = r.ReadSingle();
+            }
 
             int dn = r.ReadInt32();
             for (int i = 0; i < dn; i++) s.Damage.Add(ReadDamageRow(r));
@@ -528,6 +567,10 @@ namespace ShapeOfDreamsSkillControl
             WriteStr(w, p.Key);
             WriteStr(w, p.PlayerKey);
             WriteStr(w, p.PlayerName);
+            WriteStr(w, p.SkillKey);
+            w.Write(p.SkillConfigIndex);
+            WriteStr(w, p.SecondaryKey);
+            w.Write(p.IsTakenRow);
             WriteStr(w, p.SourceName);
             WriteStr(w, p.TechnicalName);
             w.Write(p.EffectiveHeal);
@@ -551,6 +594,10 @@ namespace ShapeOfDreamsSkillControl
             p.Key = ReadStr(r);
             p.PlayerKey = ReadStr(r);
             p.PlayerName = ReadStr(r);
+            p.SkillKey = ReadStr(r);
+            p.SkillConfigIndex = r.ReadInt32();
+            p.SecondaryKey = ReadStr(r);
+            p.IsTakenRow = r.ReadBoolean();
             p.SourceName = ReadStr(r);
             p.TechnicalName = ReadStr(r);
             p.EffectiveHeal = r.ReadSingle();
@@ -569,15 +616,8 @@ namespace ShapeOfDreamsSkillControl
             return p;
         }
 
-        private static void WriteStr(BinaryWriter w, string s)
-        {
-            w.Write(s ?? string.Empty);
-        }
-
-        private static string ReadStr(BinaryReader r)
-        {
-            return r.ReadString();
-        }
+        private static void WriteStr(BinaryWriter w, string s) { w.Write(s ?? string.Empty); }
+        private static string ReadStr(BinaryReader r) { return r.ReadString(); }
 
         private static string CompressToBase64(byte[] input)
         {
@@ -604,10 +644,7 @@ namespace ShapeOfDreamsSkillControl
                 while ((read = ds.Read(buffer, 0, buffer.Length)) > 0)
                 {
                     output.Write(buffer, 0, read);
-                    if (output.Length > 4 * 1024 * 1024)
-                    {
-                        throw new InvalidDataException("Sync payload exceeds safety limit.");
-                    }
+                    if (output.Length > 4 * 1024 * 1024) throw new InvalidDataException("Sync payload exceeds safety limit.");
                 }
                 return output.ToArray();
             }

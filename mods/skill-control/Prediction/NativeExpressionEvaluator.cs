@@ -7,10 +7,6 @@ using DewInternal;
 
 namespace ShapeOfDreamsSkillControl
 {
-    /// <summary>
-    /// Strict C# 5.0 recursive-descent arithmetic evaluator. Replaces System.Data.DataTable.Compute
-    /// (not referenced by the mod build) and eliminates all dynamic code evaluation.
-    /// </summary>
     public static class ExpressionMath
     {
         public static bool TryEvaluate(string expression, out float value)
@@ -21,19 +17,13 @@ namespace ShapeOfDreamsSkillControl
         public static bool TryEvaluate(string expression, Func<string, float?> resolver, out float value)
         {
             value = 0f;
-            if (string.IsNullOrWhiteSpace(expression) || expression.Length > 512)
-            {
-                return false;
-            }
+            if (string.IsNullOrWhiteSpace(expression) || expression.Length > 512) return false;
             try
             {
                 Parser p = new Parser(expression, resolver);
                 float r = p.ParseSum();
                 p.SkipSpaces();
-                if (p.Pos != expression.Length || float.IsNaN(r) || float.IsInfinity(r))
-                {
-                    return false;
-                }
+                if (p.Pos != expression.Length || float.IsNaN(r) || float.IsInfinity(r)) return false;
                 value = r;
                 return true;
             }
@@ -146,16 +136,10 @@ namespace ShapeOfDreamsSkillControl
                 }
                 if (Pos == start) throw new FormatException();
                 string token = _s.Substring(start, Pos - start);
-                if (isNum)
-                {
-                    return float.Parse(token, NumberStyles.Float, CultureInfo.InvariantCulture);
-                }
+                if (isNum) return float.Parse(token, NumberStyles.Float, CultureInfo.InvariantCulture);
                 if (_resolve == null) throw new FormatException();
                 float? val = _resolve(token);
-                if (!val.HasValue || float.IsNaN(val.Value) || float.IsInfinity(val.Value))
-                {
-                    throw new FormatException();
-                }
+                if (!val.HasValue || float.IsNaN(val.Value) || float.IsInfinity(val.Value)) throw new FormatException();
                 return val.Value;
             }
         }
@@ -176,18 +160,38 @@ namespace ShapeOfDreamsSkillControl
         }
     }
 
-    /// <summary>
-    /// Evaluates formulas straight from DewLocalization's in-memory ExpressionData AST
-    /// and precompiled fieldInfos — ZERO external RawData/*.json disk reads.
-    /// </summary>
     internal static class NativeExpressionEvaluator
     {
         private static readonly Dictionary<string, object> ResourceCache =
             new Dictionary<string, object>(StringComparer.Ordinal);
 
+        private static readonly Dictionary<Type, FieldInfo[]> ScalingFieldCache =
+            new Dictionary<Type, FieldInfo[]>();
+
         public static void ClearResourceCache()
         {
             ResourceCache.Clear();
+        }
+
+        public static FieldInfo[] EnumerateTypeScalingFields(Type type)
+        {
+            if (type == null) return new FieldInfo[0];
+            FieldInfo[] cached;
+            if (ScalingFieldCache.TryGetValue(type, out cached)) return cached;
+            List<FieldInfo> list = new List<FieldInfo>();
+            Type cur = type;
+            while (cur != null && cur != typeof(object))
+            {
+                FieldInfo[] fs = cur.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+                for (int i = 0; i < fs.Length; i++)
+                {
+                    if (fs[i].FieldType == typeof(ScalingValue)) list.Add(fs[i]);
+                }
+                cur = cur.BaseType;
+            }
+            cached = list.ToArray();
+            ScalingFieldCache[type] = cached;
+            return cached;
         }
 
         public static List<EvaluatedDescExpr> ReadSkillExpressions(
@@ -247,26 +251,30 @@ namespace ShapeOfDreamsSkillControl
             for (int i = 0; i < nodes.Count; i++)
             {
                 LocaleNode node = nodes[i];
-                if (node == null || node.type != LocaleNodeType.Expression || node.expressionData == null)
-                {
-                    continue;
-                }
+                if (node == null || node.type != LocaleNodeType.Expression || node.expressionData == null) continue;
                 ExpressionData exp = node.expressionData;
                 float curVal;
                 float nextVal;
-                if (!TryEvaluateExpression(exp, contextObject, curLevel, curStats, starStrength, out curVal))
-                {
-                    continue;
-                }
-                if (!TryEvaluateExpression(exp, contextObject, nextLevel, nextStats, starStrength, out nextVal))
-                {
-                    continue;
-                }
+                if (!TryEvaluateExpression(exp, contextObject, curLevel, curStats, starStrength, out curVal)) continue;
+                if (!TryEvaluateExpression(exp, contextObject, nextLevel, nextStats, starStrength, out nextVal)) continue;
+
                 string fmt = exp.format ?? string.Empty;
-                bool isPercent = fmt.StartsWith("P", StringComparison.OrdinalIgnoreCase)
-                    || fmt.IndexOf('%') >= 0;
-                if (isPercent && (fmt.IndexOf("'%'", StringComparison.Ordinal) >= 0
-                    || fmt.IndexOf("\\%", StringComparison.Ordinal) >= 0))
+                bool isPercent = fmt.StartsWith("P", StringComparison.OrdinalIgnoreCase) || fmt.IndexOf('%') >= 0;
+                bool scaledByHundred = isPercent && (fmt.IndexOf("'%'", StringComparison.Ordinal) >= 0 || fmt.IndexOf("\\%", StringComparison.Ordinal) >= 0);
+
+                // Detect trailing standalone "%" text node (e.g. "{value}%" in localized templates)
+                if (!isPercent && i + 1 < nodes.Count && nodes[i + 1] != null && nodes[i + 1].type == LocaleNodeType.Text)
+                {
+                    string nextTxt = nodes[i + 1].textData ?? string.Empty;
+                    string trimmed = nextTxt.TrimStart();
+                    if (trimmed.StartsWith("%", StringComparison.Ordinal))
+                    {
+                        isPercent = true;
+                        scaledByHundred = true;
+                    }
+                }
+
+                if (scaledByHundred)
                 {
                     curVal /= 100f;
                     nextVal /= 100f;
@@ -293,20 +301,11 @@ namespace ShapeOfDreamsSkillControl
             out float result)
         {
             result = 0f;
-            if (exp == null || exp.nodes == null || exp.nodes.Count == 0)
-            {
-                return false;
-            }
+            if (exp == null || exp.nodes == null || exp.nodes.Count == 0) return false;
 
             IReadOnlyDictionary<string, DewFieldInfo> fieldInfos;
-            try
-            {
-                fieldInfos = DewLocalization.buildData.fieldInfos;
-            }
-            catch
-            {
-                return false;
-            }
+            try { fieldInfos = DewLocalization.buildData.fieldInfos; }
+            catch { return false; }
             if (fieldInfos == null) return false;
 
             level = Math.Max(1, level);
@@ -330,16 +329,10 @@ namespace ShapeOfDreamsSkillControl
                 }
 
                 object rawVal;
-                if (!TryInvokeFieldInfo(child.value, info, contextObject, level, out rawVal))
-                {
-                    return false;
-                }
+                if (!TryInvokeFieldInfo(child.value, info, contextObject, level, out rawVal)) return false;
 
                 float num;
-                if (!TryConvertValue(rawVal, level, stats, bonusHp, starStrength, out num))
-                {
-                    return false;
-                }
+                if (!TryConvertValue(rawVal, level, stats, bonusHp, starStrength, out num)) return false;
                 expr.Append(num.ToString("R", CultureInfo.InvariantCulture));
             }
 
@@ -372,7 +365,6 @@ namespace ShapeOfDreamsSkillControl
                 typeName = contextObject.GetType().Name;
             }
 
-            // 1. Try precompiled DewLocalization.buildData.fieldInfos first.
             string fullKey = string.IsNullOrEmpty(typeName) ? path : (typeName + "::" + path);
             try
             {
@@ -392,10 +384,8 @@ namespace ShapeOfDreamsSkillControl
             {
             }
 
-            // 2. Fallback to cached instance/prefab field reflection.
             object target = contextObject;
-            if (!string.IsNullOrEmpty(typeName)
-                && (target == null || target.GetType().Name != typeName))
+            if (!string.IsNullOrEmpty(typeName) && (target == null || target.GetType().Name != typeName))
             {
                 target = GetResourcePrefab(typeName);
             }
@@ -428,23 +418,13 @@ namespace ShapeOfDreamsSkillControl
         {
             if (string.IsNullOrEmpty(shortTypeName)) return null;
             object cached;
-            if (ResourceCache.TryGetValue(shortTypeName, out cached))
-            {
-                return cached;
-            }
+            if (ResourceCache.TryGetValue(shortTypeName, out cached)) return cached;
             object found = null;
             try
             {
                 UnityEngine.Object res = DewResources.GetByShortTypeName(shortTypeName, ResourceLoadSettings.Light);
                 Type t = Dew.GetTypeFromShortName(shortTypeName);
-                if (res != null && t != null)
-                {
-                    found = DewResources.Convert(res, t);
-                }
-                else
-                {
-                    found = res;
-                }
+                found = (res != null && t != null) ? DewResources.Convert(res, t) : res;
             }
             catch
             {
@@ -454,12 +434,13 @@ namespace ShapeOfDreamsSkillControl
             return found;
         }
 
-        private static bool TryInvokeFieldInfo(
-            string key,
-            DewFieldInfo info,
-            object contextObject,
-            int level,
-            out object result)
+        internal static bool TryConvertScaling(object raw, int level, FinalStats stats, out float result)
+        {
+            float bonusHp = Math.Max(0f, stats.maxHealth - stats.maxHealthWithoutBonus);
+            return TryConvertValue(raw, Math.Max(1, level), stats, bonusHp, 1f, out result);
+        }
+
+        private static bool TryInvokeFieldInfo(string key, DewFieldInfo info, object contextObject, int level, out object result)
         {
             result = null;
             object target = null;
@@ -490,10 +471,7 @@ namespace ShapeOfDreamsSkillControl
                 Func<object, object>[] getters = info.valueGetters;
                 if (getters != null)
                 {
-                    for (int i = 0; i < getters.Length; i++)
-                    {
-                        cur = getters[i](cur);
-                    }
+                    for (int i = 0; i < getters.Length; i++) cur = getters[i](cur);
                 }
                 result = cur;
                 return result != null;
@@ -508,13 +486,7 @@ namespace ShapeOfDreamsSkillControl
             }
         }
 
-        private static bool TryConvertValue(
-            object raw,
-            int level,
-            FinalStats stats,
-            float bonusHp,
-            float starStrength,
-            out float result)
+        private static bool TryConvertValue(object raw, int level, FinalStats stats, float bonusHp, float starStrength, out float result)
         {
             result = 0f;
             if (raw == null) return false;
@@ -535,8 +507,7 @@ namespace ShapeOfDreamsSkillControl
             }
             if (raw is StarScalingValue)
             {
-                StarScalingValue ssv = (StarScalingValue)raw;
-                result = ssv.GetValue(level, starStrength);
+                result = ((StarScalingValue)raw).GetValue(level, starStrength);
                 return IsFinite(result);
             }
             if (raw is int[])

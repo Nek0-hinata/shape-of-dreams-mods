@@ -20,19 +20,11 @@ namespace ShapeOfDreamsSkillControl
         private static readonly FieldInfo SupersymmetryBaseHpField =
             typeof(Gem_L_Supersymmetry).GetField("_baseMaxHealth", BindingFlags.Instance | BindingFlags.NonPublic);
 
-        /// <summary>
-        /// Exact replica of EntityStatus.CalculateStats (verified against Dew.Core.dll IL),
-        /// including running finalStatsProcessors with a strict save/restore guard so live
-        /// actors (Gem_L_Supersymmetry, St_D_TheKillingFlow) are never mutated.
-        /// </summary>
         public static ProjectedStats Project(Hero hero, BonusStats delta)
         {
             ProjectedStats result = new ProjectedStats();
             result.AppliedDelta = delta;
-            if (hero == null || hero.Status == null)
-            {
-                return result;
-            }
+            if (hero == null || hero.Status == null) return result;
 
             EntityStatus status = hero.Status;
             result.Current = status.finalStats;
@@ -52,13 +44,10 @@ namespace ShapeOfDreamsSkillControl
             return result;
         }
 
-        public static BonusStats ComputeGemStatDelta(Gem gem, Entity owner, int curQ, int nextQ)
+        public static BonusStats ComputeGemStatDelta(Gem gem, Entity owner, int curQ, int nextQ, PlayerEpochSnapshot epoch)
         {
             BonusStats delta = new BonusStats();
-            if (gem == null || curQ == nextQ)
-            {
-                return delta;
-            }
+            if (gem == null || curQ == nextQ) return delta;
 
             string key = gem.GetType().Name;
             FinalStats stats = owner != null && owner.Status != null ? owner.Status.finalStats : default(FinalStats);
@@ -71,6 +60,7 @@ namespace ShapeOfDreamsSkillControl
                 if (TryDiff(gem, "adAmount", curLvl, nextLvl, stats, out d)) delta.attackDamageFlat += d;
                 if (TryDiff(gem, "apAmount", curLvl, nextLvl, stats, out d)) delta.abilityPowerFlat += d;
                 if (TryDiff(gem, "healthAmount", curLvl, nextLvl, stats, out d)) delta.maxHealthFlat += d;
+                if (TryDiff(gem, "attackSpeedAmount", curLvl, nextLvl, stats, out d)) delta.attackSpeedPercentage += d;
                 if (TryDiff(gem, "criticalChanceAmount", curLvl, nextLvl, stats, out d)) delta.critChanceFlat += d;
                 if (TryDiff(gem, "skillHasteAmount", curLvl, nextLvl, stats, out d)) delta.abilityHasteFlat += d;
             }
@@ -93,17 +83,15 @@ namespace ShapeOfDreamsSkillControl
                 float d;
                 if (TryDiff(gem, "fireAmpBonus", curLvl, nextLvl, stats, out d)) delta.fireEffectAmpFlat += d;
             }
-            else if (key == "Gem_L_Embertail" || key == "Gem_L_SolarEye")
-            {
-                float d;
-                if (TryDiff(gem, "statBonus._fireEffectAmpFlat", curLvl, nextLvl, stats, out d)) delta.fireEffectAmpFlat += d;
-            }
             else if (key == "Gem_L_DivineFaith")
             {
-                float stacks = 0f;
-                object stObj = NativeExpressionEvaluator.ReadFieldPath(gem, "currentStack");
-                if (stObj is int) stacks = (int)stObj;
-                else if (stObj is float) stacks = (float)stObj;
+                float stacks = ReadRuntimeValue(epoch, gem, "stack", 0f);
+                if (stacks <= 0f)
+                {
+                    object stObj = NativeExpressionEvaluator.ReadFieldPath(gem, "currentStack");
+                    if (stObj is int) stacks = (int)stObj;
+                    else if (stObj is float) stacks = (float)stObj;
+                }
                 if (stacks > 0f)
                 {
                     float d;
@@ -116,20 +104,29 @@ namespace ShapeOfDreamsSkillControl
             else if (key == "Gem_E_Domination")
             {
                 float d;
-                if (TryDiff(gem, "critChanceBonusAmount", curLvl, nextLvl, stats, out d))
-                {
-                    delta.critChanceFlat += d;
-                }
+                if (TryDiff(gem, "critChanceBonusAmount", curLvl, nextLvl, stats, out d)) delta.critChanceFlat += d;
             }
             else if (key == "Gem_R_Crucible")
             {
+                // critChanceBonus is constant across quality; ampPerStack is handled in GemCatalogAnalyzer.
                 float d;
-                if (TryDiff(gem, "critChanceBonus", curLvl, nextLvl, stats, out d))
-                {
-                    delta.critChanceFlat += d;
-                }
+                if (TryDiff(gem, "critChanceBonus", curLvl, nextLvl, stats, out d)) delta.critChanceFlat += d;
+            }
+            else if (key == "Gem_L_MetalCrystal")
+            {
+                float d;
+                if (TryDiff(gem, "healthBonusPercentage", curLvl, nextLvl, stats, out d)) delta.maxHealthPercentage += d;
             }
             return delta;
+        }
+
+        private static float ReadRuntimeValue(PlayerEpochSnapshot epoch, Gem gem, string suffix, float fallback)
+        {
+            if (epoch == null || epoch.ServerRuntimeValues == null || gem == null) return fallback;
+            int slot = gem.skill != null ? (int)gem.skill.skillType : SkillSlotIds.Unknown;
+            string key = gem.GetType().Name + "@slot:" + slot + ":" + suffix;
+            float val;
+            return epoch.ServerRuntimeValues.TryGetValue(key, out val) ? val : fallback;
         }
 
         public static bool IsZeroDelta(BonusStats d)
@@ -214,7 +211,6 @@ namespace ShapeOfDreamsSkillControl
             s.darkEffectAmp = baseS.darkEffectAmp;
             s.armor = baseS.armor;
 
-            // Level scaling stats (exact order from EntityStatus.CalculateStats IL).
             s.attackDamage = (s.attackDamage + scale.attackDamageFlat * lvlScale) * (1f + scale.attackDamagePercentage / 100f * lvlScale);
             s.abilityPower = (s.abilityPower + scale.abilityPowerFlat * lvlScale) * (1f + scale.abilityPowerPercentage / 100f * lvlScale);
             s.maxHealth = (s.maxHealth + scale.maxHealthFlat * lvlScale) * (1f + scale.maxHealthPercentage / 100f * lvlScale);
@@ -234,7 +230,6 @@ namespace ShapeOfDreamsSkillControl
             s.darkEffectAmp += scale.darkEffectAmpFlat * lvlScale;
             s.armor = (s.armor + scale.armorFlat * lvlScale) * (1f + scale.armorPercentage / 100f * lvlScale);
 
-            // Bonus stats (exact order from IL).
             s.attackDamage = (s.attackDamage + bonus.attackDamageFlat) * (1f + bonus.attackDamagePercentage / 100f);
             s.abilityPower = (s.abilityPower + bonus.abilityPowerFlat) * (1f + bonus.abilityPowerPercentage / 100f);
             s.maxHealth = (s.maxHealth + bonus.maxHealthFlat) * (1f + bonus.maxHealthPercentage / 100f);
@@ -277,7 +272,6 @@ namespace ShapeOfDreamsSkillControl
             s.healthRegen = Mathf.Max(0f, s.healthRegen);
             maxHealthBeforeOverride = s.maxHealth;
 
-            // Side-effect guard before executing live finalStatsProcessors!
             List<KeyValuePair<Gem_L_Supersymmetry, float>> savedSupersymmetry = new List<KeyValuePair<Gem_L_Supersymmetry, float>>();
             List<KeyValuePair<St_D_TheKillingFlow, int>> savedKillingFlow = new List<KeyValuePair<St_D_TheKillingFlow, int>>();
 
@@ -291,10 +285,7 @@ namespace ShapeOfDreamsSkillControl
                         if (ss != null)
                         {
                             object val = SupersymmetryBaseHpField.GetValue(ss);
-                            if (val is float)
-                            {
-                                savedSupersymmetry.Add(new KeyValuePair<Gem_L_Supersymmetry, float>(ss, (float)val));
-                            }
+                            if (val is float) savedSupersymmetry.Add(new KeyValuePair<Gem_L_Supersymmetry, float>(ss, (float)val));
                         }
                     }
                 }
@@ -304,10 +295,7 @@ namespace ShapeOfDreamsSkillControl
                     for (int i = 0; i < triggers.Length; i++)
                     {
                         St_D_TheKillingFlow kf = triggers[i] as St_D_TheKillingFlow;
-                        if (kf != null)
-                        {
-                            savedKillingFlow.Add(new KeyValuePair<St_D_TheKillingFlow, int>(kf, kf.gainedAd));
-                        }
+                        if (kf != null) savedKillingFlow.Add(new KeyValuePair<St_D_TheKillingFlow, int>(kf, kf.gainedAd));
                     }
                 }
 

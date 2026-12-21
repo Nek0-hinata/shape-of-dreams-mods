@@ -7,6 +7,7 @@ namespace ShapeOfDreamsSkillControl
     {
         public string Scope;
         public float EffectiveDamage;
+        public float BossDamage;
         public float HealthDamage;
         public float ShieldDamage;
         public float OverkillDamage;
@@ -51,6 +52,7 @@ namespace ShapeOfDreamsSkillControl
             if (s == null) return;
             Scope = s.Scope;
             EffectiveDamage = s.EffectiveDamage;
+            BossDamage = s.BossDamage;
             HealthDamage = s.HealthDamage;
             ShieldDamage = s.ShieldDamage;
             OverkillDamage = s.OverkillDamage;
@@ -139,6 +141,11 @@ namespace ShapeOfDreamsSkillControl
             get { return Hits <= 0 ? 0f : (float)Crits / Hits; }
         }
 
+        public DamageSourceRow Clone()
+        {
+            return (DamageSourceRow)MemberwiseClone();
+        }
+
         public string DisplayName(bool includePlayer, bool showTechnical)
         {
             string source = IdentityResolver.LocalizeSkillKey(SkillKey, SkillConfigIndex, SkillName);
@@ -218,14 +225,8 @@ namespace ShapeOfDreamsSkillControl
                 FormulaPreviousLevelTotal += prev;
                 DirectLevelGain += (e.Scaling.ScaledTotal - prev);
                 FormulaSamples++;
-                if (FormulaMinLevel <= 0 || e.Scaling.EffectiveLevel < FormulaMinLevel)
-                {
-                    FormulaMinLevel = e.Scaling.EffectiveLevel;
-                }
-                if (e.Scaling.EffectiveLevel > FormulaMaxLevel)
-                {
-                    FormulaMaxLevel = e.Scaling.EffectiveLevel;
-                }
+                if (FormulaMinLevel <= 0 || e.Scaling.EffectiveLevel < FormulaMinLevel) FormulaMinLevel = e.Scaling.EffectiveLevel;
+                if (e.Scaling.EffectiveLevel > FormulaMaxLevel) FormulaMaxLevel = e.Scaling.EffectiveLevel;
             }
         }
 
@@ -273,10 +274,7 @@ namespace ShapeOfDreamsSkillControl
             FormulaPreviousLevelTotal += d.FormulaPreviousLevelTotal;
             DirectLevelGain += d.DirectLevelGain;
             FormulaSamples += d.FormulaSamples;
-            if (d.FormulaMinLevel > 0 && (FormulaMinLevel <= 0 || d.FormulaMinLevel < FormulaMinLevel))
-            {
-                FormulaMinLevel = d.FormulaMinLevel;
-            }
+            if (d.FormulaMinLevel > 0 && (FormulaMinLevel <= 0 || d.FormulaMinLevel < FormulaMinLevel)) FormulaMinLevel = d.FormulaMinLevel;
             if (d.FormulaMaxLevel > FormulaMaxLevel) FormulaMaxLevel = d.FormulaMaxLevel;
 
             Attempts += d.Attempts;
@@ -319,15 +317,17 @@ namespace ShapeOfDreamsSkillControl
             get { return DirectDamage + RatioChainDamage + IndependentProcDamage; }
         }
 
+        public CausalSlotRow Clone()
+        {
+            return (CausalSlotRow)MemberwiseClone();
+        }
+
         public string DisplayName(bool includePlayer)
         {
             string name = IdentityResolver.LocalizeSkillKey(RootSkillKey, RootSkillConfigIndex, RootSkillName);
             string slot = RootSkillSlot != SkillSlotIds.Unknown ? ("[" + SkillSlotIds.Label(RootSkillSlot) + "] ") : string.Empty;
             string label = slot + name;
-            if (includePlayer && !string.IsNullOrEmpty(PlayerName))
-            {
-                label = PlayerName + " > " + label;
-            }
+            if (includePlayer && !string.IsNullOrEmpty(PlayerName)) label = PlayerName + " > " + label;
             return label;
         }
 
@@ -448,6 +448,17 @@ namespace ShapeOfDreamsSkillControl
             }
         }
 
+        public ModifierAttributionRow Clone()
+        {
+            return (ModifierAttributionRow)MemberwiseClone();
+        }
+
+        public string DisplaySourceName()
+        {
+            string fallback = string.IsNullOrEmpty(SourceName) ? TechnicalName : SourceName;
+            return IdentityResolver.LocalizeModifierSourceKey(SourceKey, fallback);
+        }
+
         public void Add(TelemetryDamageEvent e, ProcessorStep step, StepAttribution attr)
         {
             PlayerKey = e.Source.PlayerKey;
@@ -502,6 +513,10 @@ namespace ShapeOfDreamsSkillControl
         public string Key;
         public string PlayerKey;
         public string PlayerName;
+        public string SkillKey;
+        public int SkillConfigIndex;
+        public string SecondaryKey;
+        public bool IsTakenRow;
         public string SourceName;
         public string TechnicalName;
 
@@ -524,12 +539,31 @@ namespace ShapeOfDreamsSkillControl
             get { return EffectiveHeal + ShieldGranted + ShieldAbsorbed + DamageTaken; }
         }
 
+        public SupportRow Clone()
+        {
+            return (SupportRow)MemberwiseClone();
+        }
+
+        public string DisplayName(bool includePlayer)
+        {
+            string name = IdentityResolver.LocalizeSupportSource(SkillKey, SkillConfigIndex, SecondaryKey, IsTakenRow, SourceName);
+            if (includePlayer && !string.IsNullOrEmpty(PlayerName))
+            {
+                return PlayerName + " > " + name;
+            }
+            return name;
+        }
+
         public void Merge(SupportRow d)
         {
             if (d == null) return;
             Key = d.Key;
             PlayerKey = d.PlayerKey;
             PlayerName = d.PlayerName;
+            if (!string.IsNullOrEmpty(d.SkillKey)) SkillKey = d.SkillKey;
+            SkillConfigIndex = d.SkillConfigIndex;
+            if (!string.IsNullOrEmpty(d.SecondaryKey)) SecondaryKey = d.SecondaryKey;
+            IsTakenRow = IsTakenRow || d.IsTakenRow;
             SourceName = d.SourceName;
             TechnicalName = d.TechnicalName;
             EffectiveHeal += d.EffectiveHeal;
@@ -551,17 +585,35 @@ namespace ShapeOfDreamsSkillControl
     public sealed class ScopeSnapshot
     {
         public ScopeSummary Summary;
+        public float[] TimelineBuckets;
         public List<DamageSourceRow> Damage = new List<DamageSourceRow>();
         public List<CausalSlotRow> Slots = new List<CausalSlotRow>();
         public List<ModifierAttributionRow> Modifiers = new List<ModifierAttributionRow>();
         public List<SupportRow> Support = new List<SupportRow>();
     }
 
+    public sealed class EncounterRecord
+    {
+        public int Id;
+        public string Label;
+        public int ZoneIndex;
+        public int RoomIndex;
+        public bool HasBoss;
+        public string BossName;
+        public float ActiveCombatSeconds;
+        public float TotalDamage;
+        public float BossDamage;
+        public float ActiveDps;
+        public ScopeSnapshot Snapshot;
+    }
+
     public sealed class CombatRunFile
     {
-        public int SchemaVersion = 2;
+        public int SchemaVersion = 3;
         public string RunId;
         public string SavedUtc;
         public ScopeSnapshot Run;
+        public List<PlayerEpochSnapshot> Epochs = new List<PlayerEpochSnapshot>();
+        public List<EncounterRecord> Encounters = new List<EncounterRecord>();
     }
 }

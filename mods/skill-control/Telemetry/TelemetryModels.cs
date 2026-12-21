@@ -307,6 +307,8 @@ namespace ShapeOfDreamsSkillControl
         public bool IsProp;
         public bool IsTrainingTarget;
         public bool VictimIsPlayer;
+        public bool VictimIsBoss;
+        public string VictimName;
         public ScalingVector Scaling;
         public List<ProcessorStep> Steps;
 
@@ -314,6 +316,7 @@ namespace ShapeOfDreamsSkillControl
         {
             VictimPlayerKey = string.Empty;
             VictimPlayerName = string.Empty;
+            VictimName = string.Empty;
             DamageType = "Default";
             Element = "None";
             Steps = new List<ProcessorStep>();

@@ -4,6 +4,6 @@ using System.Runtime.CompilerServices;
 [assembly: AssemblyTitle("ShapeOfDreamsSkillControl")]
 [assembly: AssemblyProduct("ShapeOfDreamsSkillControl")]
 [assembly: AssemblyCompany("yemengqi")]
-[assembly: AssemblyVersion("0.6.0.0")]
-[assembly: AssemblyFileVersion("0.6.0.0")]
+[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyFileVersion("1.0.0.0")]
 [assembly: InternalsVisibleTo("ShapeOfDreamsSkillControl.Tests")]

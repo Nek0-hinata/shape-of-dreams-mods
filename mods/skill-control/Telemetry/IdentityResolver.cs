@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq.Expressions;
 using System.Reflection;
 using System.Text;
 
@@ -8,8 +9,8 @@ namespace ShapeOfDreamsSkillControl
 {
     internal static class IdentityResolver
     {
-        private static readonly Dictionary<Type, FieldInfo[]> ActorFieldCache =
-            new Dictionary<Type, FieldInfo[]>();
+        private static readonly Dictionary<Type, Func<object, Actor>[]> ActorGetterCache =
+            new Dictionary<Type, Func<object, Actor>[]>();
 
         private static readonly FieldInfo ReactionActorsField = typeof(ReactionChain).GetField(
             "_actors",
@@ -26,6 +27,10 @@ namespace ShapeOfDreamsSkillControl
                     "_flags",
                     BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
 
+        private static readonly Func<ReactionChain, List<Actor>> GetReactionActorsFast = BuildReactionActorsGetter();
+        private static readonly Func<DamageData, object> GetModifyFlagsFast = BuildModifyFlagsGetter();
+        private static readonly Func<object, IList> GetFlagsListFast = BuildFlagsListGetter();
+
         public static bool HasModifyFlags(DamageData data)
         {
             if (DamageModifyFlagsField == null || ActorFlagsListField == null)
@@ -34,18 +39,28 @@ namespace ShapeOfDreamsSkillControl
             }
             try
             {
-                object boxedFlags = DamageModifyFlagsField.GetValue(data);
+                object boxedFlags = GetModifyFlagsFast != null
+                    ? GetModifyFlagsFast(data)
+                    : DamageModifyFlagsField.GetValue(data);
                 if (boxedFlags == null)
                 {
                     return false;
                 }
-                IList list = ActorFlagsListField.GetValue(boxedFlags) as IList;
+                IList list = GetFlagsListFast != null
+                    ? GetFlagsListFast(boxedFlags)
+                    : (ActorFlagsListField.GetValue(boxedFlags) as IList);
                 return list != null && list.Count > 0;
             }
             catch
             {
                 return false;
             }
+        }
+
+        internal static bool HasChainActors(ReactionChain chain)
+        {
+            List<Actor> actors = GetChainActors(chain);
+            return actors != null && actors.Count > 0;
         }
 
         public static SourceIdentity Resolve(Actor actor, ReactionChain chain, bool isAmountDerived)
@@ -150,7 +165,6 @@ namespace ShapeOfDreamsSkillControl
                 result.SkillName = CleanTypeName(actor.GetType().Name);
             }
 
-            // Determine causal root from ReactionChain + ancestry.
             SkillTrigger rootSkill = FindRootSkillFromChain(chain);
             bool hasChainActors = HasChainActors(chain);
             if (rootSkill == null)
@@ -179,7 +193,15 @@ namespace ShapeOfDreamsSkillControl
                 result.RootSkillSlot = result.SkillSlot;
             }
 
-            result.IsReactionProc = gem != null || hasChainActors || (status != null && status != skill);
+            // Skill-owned StatusEffects / DoTs (with no gem origin and no external chain) are direct skill damage!
+            bool isGemSource = gem != null;
+            bool isSkillOwnedStatus = status != null
+                && !isGemSource
+                && !hasChainActors
+                && skill != null
+                && FindActor<SkillTrigger>(status) == skill;
+
+            result.IsReactionProc = isGemSource || hasChainActors || (status != null && !isSkillOwnedStatus);
             return result;
         }
 
@@ -245,7 +267,6 @@ namespace ShapeOfDreamsSkillControl
             StatusEffect status = sourceActor as StatusEffect;
             if (status != null)
             {
-                // Aggregate by type (never append persistentNetId) to prevent row explosion.
                 sourceKey = "status:" + TypeKey(status.GetType());
                 sourceName = LocalizeStatus(status);
                 return;
@@ -255,39 +276,100 @@ namespace ShapeOfDreamsSkillControl
             sourceName = ReadableActorName(sourceActor);
         }
 
+        internal static string LocalizeModifierSourceKey(string sourceKey, string fallback)
+        {
+            if (string.IsNullOrEmpty(sourceKey))
+            {
+                return CleanDisplayName(fallback);
+            }
+            if (sourceKey.StartsWith("gem:", StringComparison.Ordinal))
+            {
+                string raw = sourceKey.Substring(4);
+                int at = raw.IndexOf('@');
+                if (at >= 0) raw = raw.Substring(0, at);
+                string loc = LocalizeSecondaryKey(raw, string.Empty);
+                if (!string.IsNullOrEmpty(loc)) return loc;
+            }
+            else if (sourceKey.StartsWith("skill:", StringComparison.Ordinal))
+            {
+                return LocalizeSkillKey(sourceKey.Substring(6), 0, fallback);
+            }
+            else if (sourceKey.StartsWith("star:", StringComparison.Ordinal))
+            {
+                string id = ExtractIdentifier(sourceKey.Substring(5));
+                try
+                {
+                    Type t = Dew.GetTypeFromShortName(id);
+                    if (t != null)
+                    {
+                        string v = DewLocalization.GetStarName(t);
+                        if (!string.IsNullOrEmpty(v) && !LooksTechnical(v)) return v;
+                    }
+                }
+                catch
+                {
+                }
+            }
+            else if (sourceKey.StartsWith("status:", StringComparison.Ordinal))
+            {
+                string id = ExtractIdentifier(sourceKey.Substring(7));
+                string elm = LocalizeElementStatusName(id);
+                if (!string.IsNullOrEmpty(elm)) return elm;
+                try
+                {
+                    Type t = Dew.GetTypeFromShortName(id);
+                    if (t != null)
+                    {
+                        string v = DewLocalization.GetStarName(t);
+                        if (!string.IsNullOrEmpty(v) && !LooksTechnical(v)) return v;
+                    }
+                }
+                catch
+                {
+                }
+            }
+            return CleanDisplayName(fallback);
+        }
+
+        internal static string LocalizeSupportSource(
+            string skillKey,
+            int configIndex,
+            string secondaryKey,
+            bool isTaken,
+            string fallback)
+        {
+            if (isTaken)
+            {
+                return Loc.T("承伤与护盾吸收", "Damage taken & absorbed");
+            }
+            if (!string.IsNullOrEmpty(skillKey))
+            {
+                string source = LocalizeSkillKey(skillKey, configIndex, fallback);
+                string secondary = LocalizeSecondaryKey(secondaryKey, string.Empty);
+                if (!string.IsNullOrEmpty(secondary) && !SameDisplayName(source, secondary))
+                {
+                    source += " / " + secondary;
+                }
+                return source;
+            }
+            return CleanDisplayName(fallback);
+        }
+
         public static DewPlayer AsHumanPlayer(DewPlayer player)
         {
-            if (player == null)
-            {
-                return null;
-            }
-            try
-            {
-                return player.isHumanPlayer ? player : null;
-            }
-            catch
-            {
-                return null;
-            }
+            if (player == null) return null;
+            try { return player.isHumanPlayer ? player : null; }
+            catch { return null; }
         }
 
         public static DewPlayer ResolvePlayer(Actor actor)
         {
-            if (actor == null)
-            {
-                return null;
-            }
+            if (actor == null) return null;
             try
             {
                 Entity entity = actor as Entity;
-                if (entity == null)
-                {
-                    entity = actor.firstEntity;
-                }
-                if (entity != null)
-                {
-                    return AsHumanPlayer(entity.owner);
-                }
+                if (entity == null) entity = actor.firstEntity;
+                if (entity != null) return AsHumanPlayer(entity.owner);
             }
             catch
             {
@@ -297,50 +379,29 @@ namespace ShapeOfDreamsSkillControl
 
         public static string PlayerKey(DewPlayer player)
         {
-            if (player == null)
-            {
-                return "environment";
-            }
+            if (player == null) return "environment";
             try
             {
                 string sid = player.steamId.ToString();
-                if (!string.IsNullOrEmpty(sid) && sid != "0")
-                {
-                    return "steam:" + sid;
-                }
+                if (!string.IsNullOrEmpty(sid) && sid != "0") return "steam:" + sid;
             }
-            catch
-            {
-            }
+            catch { }
             try
             {
-                if (!string.IsNullOrEmpty(player.guid))
-                {
-                    return "guid:" + player.guid;
-                }
+                if (!string.IsNullOrEmpty(player.guid)) return "guid:" + player.guid;
             }
-            catch
-            {
-            }
+            catch { }
             return "name:" + SafePlayerName(player);
         }
 
         public static string SafePlayerName(DewPlayer player)
         {
-            if (player == null)
-            {
-                return Loc.T("环境", "Environment");
-            }
+            if (player == null) return Loc.T("环境", "Environment");
             try
             {
-                if (!string.IsNullOrEmpty(player.playerName))
-                {
-                    return player.playerName;
-                }
+                if (!string.IsNullOrEmpty(player.playerName)) return player.playerName;
             }
-            catch
-            {
-            }
+            catch { }
             return Loc.T("玩家", "Player");
         }
 
@@ -351,32 +412,25 @@ namespace ShapeOfDreamsSkillControl
                 return Loc.T("普通攻击", "Basic attack");
             }
             string identifier = ExtractIdentifier(skillKey);
+            string elm = LocalizeElementStatusName(identifier);
+            if (!string.IsNullOrEmpty(elm)) return elm;
+
             try
             {
                 string value = DewLocalization.GetSkillName(identifier, configIndex);
-                if (!LooksTechnical(value))
-                {
-                    return value;
-                }
+                if (!LooksTechnical(value)) return value;
             }
-            catch
-            {
-            }
+            catch { }
             try
             {
                 if (identifier.Length > 3)
                 {
                     string locKey = DewLocalization.GetSkillKey(identifier);
                     string value = DewLocalization.GetSkillName(locKey, configIndex);
-                    if (!LooksTechnical(value))
-                    {
-                        return value;
-                    }
+                    if (!LooksTechnical(value)) return value;
                 }
             }
-            catch
-            {
-            }
+            catch { }
             return CleanDisplayName(fallback);
         }
 
@@ -387,32 +441,25 @@ namespace ShapeOfDreamsSkillControl
                 return string.Empty;
             }
             string identifier = ExtractIdentifier(secondaryKey);
+            string elm = LocalizeElementStatusName(identifier);
+            if (!string.IsNullOrEmpty(elm)) return elm;
+
             try
             {
                 string value = DewLocalization.GetGemName(identifier);
-                if (!LooksTechnical(value))
-                {
-                    return value;
-                }
+                if (!LooksTechnical(value)) return value;
             }
-            catch
-            {
-            }
+            catch { }
             try
             {
                 if (identifier.Length > 4)
                 {
                     string locKey = DewLocalization.GetGemKey(identifier);
                     string value = DewLocalization.GetGemName(locKey);
-                    if (!LooksTechnical(value))
-                    {
-                        return value;
-                    }
+                    if (!LooksTechnical(value)) return value;
                 }
             }
-            catch
-            {
-            }
+            catch { }
             return string.IsNullOrEmpty(fallback) ? string.Empty : CleanDisplayName(fallback);
         }
 
@@ -424,58 +471,46 @@ namespace ShapeOfDreamsSkillControl
                 StringComparison.OrdinalIgnoreCase);
         }
 
-        private static bool HasChainActors(ReactionChain chain)
+        private static string LocalizeElementStatusName(string name)
         {
-            if (ReactionActorsField == null)
-            {
-                return false;
-            }
+            if (name == "Se_Elm_Fire") return Loc.T("燃烧", "Burn");
+            if (name == "Se_Elm_Cold") return Loc.T("冰霜", "Cold");
+            if (name == "Se_Elm_Light") return Loc.T("光明", "Light");
+            if (name == "Se_Elm_Dark") return Loc.T("黑暗", "Dark");
+            return null;
+        }
+
+        private static List<Actor> GetChainActors(ReactionChain chain)
+        {
+            if (ReactionActorsField == null) return null;
             try
             {
-                List<Actor> actors = ReactionActorsField.GetValue(chain) as List<Actor>;
-                return actors != null && actors.Count > 0;
+                return GetReactionActorsFast != null
+                    ? GetReactionActorsFast(chain)
+                    : (ReactionActorsField.GetValue(chain) as List<Actor>);
             }
             catch
             {
-                return false;
+                return null;
             }
         }
 
         private static SkillTrigger FindRootSkillFromChain(ReactionChain chain)
         {
-            if (ReactionActorsField == null)
-            {
-                return null;
-            }
+            List<Actor> actors = GetChainActors(chain);
+            if (actors == null || actors.Count == 0) return null;
             try
             {
-                List<Actor> actors = ReactionActorsField.GetValue(chain) as List<Actor>;
-                if (actors == null || actors.Count == 0)
-                {
-                    return null;
-                }
                 for (int i = 0; i < actors.Count; i++)
                 {
                     Actor a = actors[i];
-                    if (a == null)
-                    {
-                        continue;
-                    }
+                    if (a == null) continue;
                     SkillTrigger st = FindActor<SkillTrigger>(a);
-                    if (st != null)
-                    {
-                        return st;
-                    }
+                    if (st != null) return st;
                     Gem g = FindActor<Gem>(a);
-                    if (g != null && g.skill != null)
-                    {
-                        return g.skill;
-                    }
+                    if (g != null && g.skill != null) return g.skill;
                     AbilityInstance ai = FindActor<AbilityInstance>(a);
-                    if (ai != null && ai.gem != null && ai.gem.skill != null)
-                    {
-                        return ai.gem.skill;
-                    }
+                    if (ai != null && ai.gem != null && ai.gem.skill != null) return ai.gem.skill;
                 }
             }
             catch
@@ -486,14 +521,8 @@ namespace ShapeOfDreamsSkillControl
 
         private static bool IsBasicAttackActor(Actor actor)
         {
-            if (actor == null)
-            {
-                return false;
-            }
-            if (actor is AttackTrigger || actor is Entity)
-            {
-                return true;
-            }
+            if (actor == null) return false;
+            if (actor is AttackTrigger || actor is Entity) return true;
             string name = actor.GetType().Name;
             return name.StartsWith("Atk_", StringComparison.Ordinal)
                 || name.EndsWith("_Atk", StringComparison.Ordinal)
@@ -502,63 +531,42 @@ namespace ShapeOfDreamsSkillControl
 
         private static T FindActor<T>(Actor actor) where T : Actor
         {
-            if (actor == null)
-            {
-                return null;
-            }
+            if (actor == null) return null;
             T direct = actor as T;
-            if (direct != null)
-            {
-                return direct;
-            }
-            try
-            {
-                return actor.FindFirstAncestorOfType<T>();
-            }
-            catch
-            {
-                return null;
-            }
+            if (direct != null) return direct;
+            try { return actor.FindFirstAncestorOfType<T>(); }
+            catch { return null; }
         }
 
         private static Actor FindActorInObject(object value)
         {
             Actor direct = value as Actor;
-            if (direct != null)
-            {
-                return direct;
-            }
-            if (value == null)
-            {
-                return null;
-            }
+            if (direct != null) return direct;
+            if (value == null) return null;
 
             Type type = value.GetType();
-            FieldInfo[] fields;
-            if (!ActorFieldCache.TryGetValue(type, out fields))
+            Func<object, Actor>[] getters;
+            if (!ActorGetterCache.TryGetValue(type, out getters))
             {
-                List<FieldInfo> matches = new List<FieldInfo>();
+                List<Func<object, Actor>> compiled = new List<Func<object, Actor>>();
                 FieldInfo[] all = type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-                for (int i = 0; i < all.Length && matches.Count < 12; i++)
+                for (int i = 0; i < all.Length && compiled.Count < 12; i++)
                 {
                     if (typeof(Actor).IsAssignableFrom(all[i].FieldType))
                     {
-                        matches.Add(all[i]);
+                        compiled.Add(BuildActorFieldGetter(type, all[i]));
                     }
                 }
-                fields = matches.ToArray();
-                ActorFieldCache[type] = fields;
+                getters = compiled.ToArray();
+                ActorGetterCache[type] = getters;
             }
 
-            for (int i = 0; i < fields.Length; i++)
+            for (int i = 0; i < getters.Length; i++)
             {
                 try
                 {
-                    Actor found = fields[i].GetValue(value) as Actor;
-                    if (found != null)
-                    {
-                        return found;
-                    }
+                    Actor found = getters[i](value);
+                    if (found != null) return found;
                 }
                 catch
                 {
@@ -567,19 +575,76 @@ namespace ShapeOfDreamsSkillControl
             return null;
         }
 
+        private static Func<ReactionChain, List<Actor>> BuildReactionActorsGetter()
+        {
+            if (ReactionActorsField == null) return null;
+            try
+            {
+                ParameterExpression p = Expression.Parameter(typeof(ReactionChain), "c");
+                Expression f = Expression.Field(p, ReactionActorsField);
+                return Expression.Lambda<Func<ReactionChain, List<Actor>>>(f, p).Compile();
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static Func<DamageData, object> BuildModifyFlagsGetter()
+        {
+            if (DamageModifyFlagsField == null) return null;
+            try
+            {
+                ParameterExpression p = Expression.Parameter(typeof(DamageData), "d");
+                Expression f = Expression.Convert(Expression.Field(p, DamageModifyFlagsField), typeof(object));
+                return Expression.Lambda<Func<DamageData, object>>(f, p).Compile();
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static Func<object, IList> BuildFlagsListGetter()
+        {
+            if (ActorFlagsListField == null || DamageModifyFlagsField == null) return null;
+            try
+            {
+                ParameterExpression p = Expression.Parameter(typeof(object), "f");
+                Expression cast = Expression.Convert(p, DamageModifyFlagsField.FieldType);
+                Expression list = Expression.Convert(Expression.Field(cast, ActorFlagsListField), typeof(IList));
+                return Expression.Lambda<Func<object, IList>>(list, p).Compile();
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static Func<object, Actor> BuildActorFieldGetter(Type ownerType, FieldInfo field)
+        {
+            try
+            {
+                ParameterExpression p = Expression.Parameter(typeof(object), "o");
+                Expression cast = Expression.Convert(p, ownerType);
+                Expression val = Expression.Convert(Expression.Field(cast, field), typeof(Actor));
+                return Expression.Lambda<Func<object, Actor>>(val, p).Compile();
+            }
+            catch
+            {
+                FieldInfo captured = field;
+                return delegate(object obj) { return captured.GetValue(obj) as Actor; };
+            }
+        }
+
         internal static string LocalizeSkill(SkillTrigger skill, int configIndex)
         {
             try
             {
                 string value = DewLocalization.GetSkillName(skill, configIndex);
-                if (!LooksTechnical(value))
-                {
-                    return value;
-                }
+                if (!LooksTechnical(value)) return value;
             }
-            catch
-            {
-            }
+            catch { }
             return ReadableActorName(skill);
         }
 
@@ -588,14 +653,9 @@ namespace ShapeOfDreamsSkillControl
             try
             {
                 string value = DewLocalization.GetGemName(gem);
-                if (!LooksTechnical(value))
-                {
-                    return value;
-                }
+                if (!LooksTechnical(value)) return value;
             }
-            catch
-            {
-            }
+            catch { }
             return ReadableActorName(gem);
         }
 
@@ -604,64 +664,40 @@ namespace ShapeOfDreamsSkillControl
             try
             {
                 string value = DewLocalization.GetStarName(star.GetType());
-                if (!string.IsNullOrEmpty(value) && !LooksTechnical(value))
-                {
-                    return value;
-                }
+                if (!string.IsNullOrEmpty(value) && !LooksTechnical(value)) return value;
             }
-            catch
-            {
-            }
+            catch { }
             return ReadableActorName(star);
         }
 
         private static string LocalizeStatus(StatusEffect status)
         {
-            string name = status.GetType().Name;
-            if (name == "Se_Elm_Fire") return Loc.T("燃烧", "Burn");
-            if (name == "Se_Elm_Cold") return Loc.T("冰霜", "Cold");
-            if (name == "Se_Elm_Light") return Loc.T("光明", "Light");
-            if (name == "Se_Elm_Dark") return Loc.T("黑暗", "Dark");
+            string elm = LocalizeElementStatusName(status.GetType().Name);
+            if (!string.IsNullOrEmpty(elm)) return elm;
             try
             {
                 string value = DewLocalization.GetStarName(status.GetType());
-                if (!string.IsNullOrEmpty(value) && !LooksTechnical(value))
-                {
-                    return value;
-                }
+                if (!string.IsNullOrEmpty(value) && !LooksTechnical(value)) return value;
             }
-            catch
-            {
-            }
+            catch { }
             return ReadableActorName(status);
         }
 
         private static string ReadableActorName(Actor actor)
         {
-            if (actor == null)
-            {
-                return Loc.T("未知来源", "Unknown source");
-            }
+            if (actor == null) return Loc.T("未知来源", "Unknown source");
             try
             {
                 string value = actor.GetActorReadableName();
-                if (!string.IsNullOrEmpty(value) && !LooksTechnical(value))
-                {
-                    return value;
-                }
+                if (!string.IsNullOrEmpty(value) && !LooksTechnical(value)) return value;
             }
-            catch
-            {
-            }
+            catch { }
             return CleanTypeName(actor.GetType().Name);
         }
 
         private static string TryLocalizedActorName(Actor actor)
         {
-            if (actor == null)
-            {
-                return null;
-            }
+            if (actor == null) return null;
             try
             {
                 string value = actor.GetActorReadableName();
@@ -672,9 +708,7 @@ namespace ShapeOfDreamsSkillControl
                     return value;
                 }
             }
-            catch
-            {
-            }
+            catch { }
             return null;
         }
 
@@ -719,19 +753,13 @@ namespace ShapeOfDreamsSkillControl
 
         internal static string CleanDisplayName(string value)
         {
-            if (string.IsNullOrWhiteSpace(value))
-            {
-                return Loc.T("未知来源", "Unknown source");
-            }
+            if (string.IsNullOrWhiteSpace(value)) return Loc.T("未知来源", "Unknown source");
             return LooksTechnical(value) ? CleanTypeName(value) : value.Trim();
         }
 
         private static bool LooksTechnical(string value)
         {
-            if (string.IsNullOrWhiteSpace(value))
-            {
-                return true;
-            }
+            if (string.IsNullOrWhiteSpace(value)) return true;
             string t = value.Trim();
             return t.StartsWith("skills.", StringComparison.OrdinalIgnoreCase)
                 || t.StartsWith("gems.", StringComparison.OrdinalIgnoreCase)
@@ -751,10 +779,7 @@ namespace ShapeOfDreamsSkillControl
 
         private static string CleanTypeName(string value)
         {
-            if (string.IsNullOrWhiteSpace(value))
-            {
-                return Loc.T("未知来源", "Unknown source");
-            }
+            if (string.IsNullOrWhiteSpace(value)) return Loc.T("未知来源", "Unknown source");
             string id = ExtractIdentifier(value.Trim()).Replace(' ', '_');
             bool monsterAtk = id.StartsWith("Mon_", StringComparison.Ordinal) && EndsWithAttack(id);
             bool basicAtk = id.StartsWith("Atk_", StringComparison.Ordinal) || EndsWithAttack(id);
@@ -800,54 +825,48 @@ namespace ShapeOfDreamsSkillControl
 
         private static string StripSlotPrefix(string value)
         {
-            int sep = value.IndexOf('_');
-            if (sep <= 0) return value;
-            string prefix = value.Substring(0, sep);
-            string[] slots = { "D", "Q", "W", "E", "R", "QR", "U", "ST", "SL", "C", "L" };
-            for (int i = 0; i < slots.Length; i++)
+            if (value.Length > 2 && value[1] == '_'
+                && (value[0] == 'Q' || value[0] == 'W' || value[0] == 'E'
+                    || value[0] == 'R' || value[0] == 'D' || value[0] == 'M'
+                    || value[0] == 'C' || value[0] == 'L' || value[0] == 'U'))
             {
-                if (string.Equals(prefix, slots[i], StringComparison.OrdinalIgnoreCase))
-                {
-                    return value.Substring(sep + 1);
-                }
+                return value.Substring(2);
             }
             return value;
         }
 
         private static string Humanize(string value)
         {
-            StringBuilder b = new StringBuilder(value.Length + 8);
+            if (string.IsNullOrEmpty(value)) return string.Empty;
+            StringBuilder sb = new StringBuilder(value.Length + 8);
             for (int i = 0; i < value.Length; i++)
             {
                 char c = value[i];
-                if (c == '_' || c == '-' || c == '.')
+                if (c == '_')
                 {
-                    if (b.Length > 0 && b[b.Length - 1] != ' ') b.Append(' ');
+                    if (sb.Length > 0 && sb[sb.Length - 1] != ' ') sb.Append(' ');
                     continue;
                 }
-                if (i > 0 && char.IsUpper(c))
+                if (i > 0 && char.IsUpper(c) && char.IsLower(value[i - 1])
+                    && sb.Length > 0 && sb[sb.Length - 1] != ' ')
                 {
-                    char p = value[i - 1];
-                    bool start = char.IsLower(p) || char.IsDigit(p);
-                    bool endAcronym = char.IsUpper(p) && i + 1 < value.Length && char.IsLower(value[i + 1]);
-                    if ((start || endAcronym) && b.Length > 0 && b[b.Length - 1] != ' ')
-                    {
-                        b.Append(' ');
-                    }
+                    sb.Append(' ');
                 }
-                b.Append(c);
+                sb.Append(c);
             }
-            return b.ToString().Trim();
+            return sb.ToString().Trim();
         }
 
         private static string ComparableName(string value)
         {
-            StringBuilder b = new StringBuilder(value.Length);
+            if (string.IsNullOrEmpty(value)) return string.Empty;
+            StringBuilder sb = new StringBuilder(value.Length);
             for (int i = 0; i < value.Length; i++)
             {
-                if (char.IsLetterOrDigit(value[i])) b.Append(char.ToLowerInvariant(value[i]));
+                char c = value[i];
+                if (char.IsLetterOrDigit(c) || c > 127) sb.Append(c);
             }
-            return b.ToString();
+            return sb.ToString();
         }
     }
 }

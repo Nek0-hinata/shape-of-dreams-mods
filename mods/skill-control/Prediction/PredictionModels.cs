@@ -60,6 +60,8 @@ namespace ShapeOfDreamsSkillControl
         public float? SlotOutputPercent;
         public int BuildRank;
         public int BuildRankTotal;
+        public int DreamDustCost;
+        public float? DustRoiPercentPer100;
 
         public MetricChange PrimaryHit;
         public MetricChange CooldownChange;
@@ -90,6 +92,7 @@ namespace ShapeOfDreamsSkillControl
     public sealed class UpgradeRecommendation
     {
         public bool IsSkill;
+        public bool IsCalibrated;
         public int Slot;
         public int GemIndex;
         public int InstanceId;
@@ -97,8 +100,38 @@ namespace ShapeOfDreamsSkillControl
         public string DisplayName;
         public int CurrentValue;
         public int NextValue;
+        public int DreamDustCost;
+        public float? DustRoiPercentPer100;
         public float ScorePercent;
         public float SecondaryPercent;
         public ImpactReport Report;
+    }
+
+    public sealed class SocketSwapRecommendation
+    {
+        public string GemTypeKey;
+        public string GemDisplayName;
+        public int FromSlot;
+        public int ToSlot;
+        public string FromSkillName;
+        public string ToSkillName;
+        public float BuildDpsGainPercent;
+        public float FromSlotImpactPercent;
+        public float ToSlotImpactPercent;
+        public string Reason;
+    }
+
+    public sealed class GroundGemAdvice
+    {
+        public string GemDisplayName;
+        public bool IsGlobal;
+        public bool IsCalibrated;
+        public int BestSlot;
+        public string BestSkillName;
+        public float BestBuildDpsPercent;
+        public int RunnerUpSlot;
+        public string RunnerUpSkillName;
+        public float RunnerUpBuildDpsPercent;
+        public string StatSummary;
     }
 }

@@ -156,7 +156,7 @@ namespace ShapeOfDreamsSkillControl
             for (int i = 0; i < 3; i++)
             {
                 int idx = i;
-                _scopeButtons[i] = UiFactory.Button("Scope" + i, header.transform, string.Empty, 10f, 38f, 21f, delegate
+                _scopeButtons[i] = UiFactory.Button("Scope" + i, header.transform, string.Empty, 10f, 48f, 21f, delegate
                 {
                     _mod.Config.PinnedScope = ScopeKeys.FromIndex(idx);
                     RefreshButtons();
@@ -164,7 +164,7 @@ namespace ShapeOfDreamsSkillControl
                 });
             }
 
-            _modeBtn = UiFactory.Button("ModeBtn", header.transform, string.Empty, 10f, 40f, 21f, delegate
+            _modeBtn = UiFactory.Button("ModeBtn", header.transform, string.Empty, 10f, 46f, 21f, delegate
             {
                 _mod.Config.HudMode = HudModes.Next(_mod.Config.HudMode);
                 HideHoverPreview();
@@ -172,14 +172,14 @@ namespace ShapeOfDreamsSkillControl
                 RefreshData();
             });
 
-            _lockBtn = UiFactory.Button("LockBtn", header.transform, string.Empty, 10f, 28f, 21f, delegate
+            _lockBtn = UiFactory.Button("LockBtn", header.transform, string.Empty, 10f, 30f, 21f, delegate
             {
                 _mod.Config.HudLocked = !_mod.Config.HudLocked;
                 _drag.DragEnabled = !_mod.Config.HudLocked;
                 RefreshButtons();
             });
 
-            _openBtn = UiFactory.Button("OpenBtn", header.transform, "F7", 10f, 30f, 21f, onOpenDetail);
+            _openBtn = UiFactory.Button("OpenBtn", header.transform, "F7", 10f, 34f, 21f, onOpenDetail);
 
             // KPI line + sub line
             _summary = UiFactory.Text("Summary", _root.transform, string.Empty, 12.5f, TextAlignmentOptions.MidlineLeft, UiTheme.Text, false, false);
@@ -464,7 +464,7 @@ namespace ShapeOfDreamsSkillControl
                     for (int i = 0; i < mods.Count; i++)
                     {
                         ModifierAttributionRow m = mods[i];
-                        string mName = string.IsNullOrEmpty(m.SourceName) ? m.TechnicalName : m.SourceName;
+                        string mName = m.DisplaySourceName();
                         string col = m.ShapleyDelta >= 0f ? "#70eb8f" : "#ff7a73";
                         sb.AppendFormat("\n  • {0} <color={1}>{2}</color> ({3})",
                             UiFactory.Trim(mName, 14), col, UiFactory.FormatSigned(m.ShapleyDelta), UiFactory.FormatMultiplier(m.GeometricMeanMultiplier));
@@ -526,7 +526,7 @@ namespace ShapeOfDreamsSkillControl
                     SupportRow r = rows[i];
                     if (r.TotalValue <= 0.01f) continue;
                     Entry e = new Entry();
-                    e.Label = r.SourceName;
+                    e.Label = r.DisplayName(false);
                     e.Value = r.TotalValue;
                     e.Share = r.TotalValue / total;
                     e.Sub = string.Format(
@@ -539,7 +539,9 @@ namespace ShapeOfDreamsSkillControl
                     e.S2 = r.ShieldAbsorbed / r.TotalValue;
                     e.S3 = r.DamageTaken / r.TotalValue;
                     e.SupportRow = r;
-                    e.IconInfo = UiIconCache.ResolveSkill(r.TechnicalName, 0, liveHero);
+                    e.IconInfo = r.IsTakenRow
+                        ? new UiIconInfo { RarityColor = UiTheme.Negative, FallbackGlyph = Loc.T("防", "D") }
+                        : UiIconCache.ResolveSkill(!string.IsNullOrEmpty(r.SkillKey) ? r.SkillKey : r.TechnicalName, r.SkillConfigIndex, liveHero);
                     list.Add(e);
                 }
                 return list;

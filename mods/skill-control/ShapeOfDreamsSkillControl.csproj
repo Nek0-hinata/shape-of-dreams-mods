@@ -9,8 +9,8 @@
     <AssemblyTitle>ShapeOfDreamsSkillControl</AssemblyTitle>
     <AssemblyProduct>ShapeOfDreamsSkillControl</AssemblyProduct>
     <AssemblyCompany>yemengqi</AssemblyCompany>
-    <AssemblyVersion>0.6.0.0</AssemblyVersion>
-    <AssemblyFileVersion>0.6.0.0</AssemblyFileVersion>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <AssemblyFileVersion>1.0.0.0</AssemblyFileVersion>
     <GameDir Condition="'$(GameDir)'==''">C:\Program Files (x86)\Steam\steamapps\common\Shape of Dreams</GameDir>
     <GameManagedDir>$(GameDir)\Shape of Dreams_Data\Managed</GameManagedDir>
   </PropertyGroup>
@@ -26,6 +26,9 @@
     <DebugSymbols>true</DebugSymbols>
     <Optimize>true</Optimize>
   </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="localization\catalog.json" LogicalName="ShapeOfDreamsSkillControl.Localization.json" />
+  </ItemGroup>
   <ItemGroup>
     <Compile Remove="ui-project\**;build-temp\**;qa\**;obj\**;bin\**" />
     <Reference Include="System.IO.Compression">

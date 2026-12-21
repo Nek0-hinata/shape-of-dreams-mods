@@ -86,6 +86,23 @@ namespace ShapeOfDreamsSkillControl
         }
     }
 
+    [HarmonyPatch]
+    internal static class DamageOriginPatch
+    {
+        private static IEnumerable<MethodBase> TargetMethods()
+        {
+            MethodInfo fromDmg = AccessTools.Method(typeof(DamageData), "SetAmountOrigin", new[] { typeof(FinalDamageData) });
+            if (fromDmg != null) yield return fromDmg;
+            MethodInfo fromHeal = AccessTools.Method(typeof(DamageData), "SetAmountOrigin", new[] { typeof(FinalHealData) });
+            if (fromHeal != null) yield return fromHeal;
+        }
+
+        private static void Postfix(DamageData __result)
+        {
+            TelemetryRuntime.MarkAmountOrigin(__result.actor, __result.originalAmount);
+        }
+    }
+
     [HarmonyPatch(typeof(Actor), "InvokeOnDealDamage", new[] { typeof(EventInfoDamage) })]
     internal static class DealDamageEventPatch
     {

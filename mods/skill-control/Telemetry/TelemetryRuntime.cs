@@ -28,24 +28,68 @@ namespace ShapeOfDreamsSkillControl
         public bool Resolved;
         public ScalingVector Scaling;
         public readonly List<ProcessorStep> Steps = new List<ProcessorStep>();
+
+        public void Reset()
+        {
+            Dealer = null;
+            Victim = null;
+            Phase = TracePhase.Entry;
+            EntryData = default(DamageData);
+            Chain = default(ReactionChain);
+            HasAmountOrigin = false;
+            EntryOriginalAmount = 0f;
+            PreDefenseDamage = 0f;
+            PostArmorDamage = 0f;
+            ArmorPrevented = 0f;
+            DefenseCaptured = false;
+            BlockedByImmunity = false;
+            Resolved = false;
+            Scaling = default(ScalingVector);
+            Steps.Clear();
+        }
     }
 
     internal static class TelemetryRuntime
     {
+        private struct ScalingRingEntry
+        {
+            public Actor Actor;
+            public int Frame;
+            public ScalingVector Scaling;
+        }
+
+        private struct OriginMarkEntry
+        {
+            public Actor Actor;
+            public int Frame;
+            public float Amount;
+            public bool Used;
+        }
+
+        private const int ScalingRingSize = 16;
+        private const int OriginRingSize = 8;
+        private const int MaxPooledFrames = 16;
+
         [ThreadStatic]
         private static Stack<DamageTraceFrame> _frames;
+
+        [ThreadStatic]
+        private static Stack<DamageTraceFrame> _framePool;
 
         [ThreadStatic]
         private static Stack<ScalingCapture> _scalingCaptures;
 
         [ThreadStatic]
-        private static Actor _lastCreatedActor;
+        private static ScalingRingEntry[] _scalingRing;
 
         [ThreadStatic]
-        private static int _lastCreatedFrame;
+        private static int _scalingRingCursor;
 
         [ThreadStatic]
-        private static ScalingVector _lastCreatedScaling;
+        private static OriginMarkEntry[] _originRing;
+
+        [ThreadStatic]
+        private static int _originRingCursor;
 
         private static CombatLedger _ledger;
         private static Func<ModConfig> _config;
@@ -57,10 +101,12 @@ namespace ShapeOfDreamsSkillControl
             _config = config;
             _nextEventId = 0;
             _frames = null;
+            _framePool = null;
             _scalingCaptures = null;
-            _lastCreatedActor = null;
-            _lastCreatedFrame = -1;
-            _lastCreatedScaling = default(ScalingVector);
+            _scalingRing = null;
+            _scalingRingCursor = 0;
+            _originRing = null;
+            _originRingCursor = 0;
         }
 
         public static void Shutdown()
@@ -68,31 +114,70 @@ namespace ShapeOfDreamsSkillControl
             _ledger = null;
             _config = null;
             _frames = null;
+            _framePool = null;
             _scalingCaptures = null;
-            _lastCreatedActor = null;
-            _lastCreatedScaling = default(ScalingVector);
+            _scalingRing = null;
+            _originRing = null;
+        }
+
+        public static void MarkAmountOrigin(Actor actor, float originalAmount)
+        {
+            if (GetEnabledConfig() == null || !NetworkServer.active) return;
+            OriginMarkEntry[] ring = OriginRing;
+            int idx = _originRingCursor;
+            _originRingCursor = (idx + 1) % OriginRingSize;
+            ring[idx].Actor = actor;
+            ring[idx].Frame = Time.frameCount;
+            ring[idx].Amount = Math.Max(0f, originalAmount);
+            ring[idx].Used = false;
+        }
+
+        public static bool ConsumeAmountOrigin(Actor actor, float originalAmount)
+        {
+            OriginMarkEntry[] ring = _originRing;
+            if (ring == null) return false;
+            int frame = Time.frameCount;
+            float amt = Math.Max(0f, originalAmount);
+            for (int offset = 1; offset <= OriginRingSize; offset++)
+            {
+                int idx = (_originRingCursor - offset + OriginRingSize) % OriginRingSize;
+                if (ring[idx].Used || ring[idx].Frame != frame) continue;
+                if (ring[idx].Actor != null && !ReferenceEquals(ring[idx].Actor, actor)) continue;
+                if (Math.Abs(ring[idx].Amount - amt) <= Math.Max(0.01f, amt * 0.01f))
+                {
+                    ring[idx].Used = true;
+                    return true;
+                }
+            }
+            return false;
         }
 
         public static void RecordCreatedScaling(Actor actor, ScalingValue sv, Entity statEntity, int level)
         {
             ModConfig cfg = GetEnabledConfig();
-            if (cfg == null || !cfg.TrackFormulaBreakdown || !NetworkServer.active || actor == null)
-            {
-                return;
-            }
+            if (cfg == null || !cfg.TrackFormulaBreakdown || !NetworkServer.active || actor == null) return;
             ScalingVector vec = ScalingVector.FromScalingValue(sv, statEntity, level, 1f);
-            _lastCreatedActor = actor;
-            _lastCreatedFrame = Time.frameCount;
-            _lastCreatedScaling = vec;
+            ScalingRingEntry[] ring = ScalingRing;
+            int frame = Time.frameCount;
+            for (int i = 0; i < ScalingRingSize; i++)
+            {
+                if (ReferenceEquals(ring[i].Actor, actor) && ring[i].Frame == frame)
+                {
+                    ring[i].Scaling = vec;
+                    return;
+                }
+            }
+            int idx = _scalingRingCursor;
+            _scalingRingCursor = (idx + 1) % ScalingRingSize;
+            ring[idx].Actor = actor;
+            ring[idx].Frame = frame;
+            ring[idx].Scaling = vec;
         }
 
         public static ScalingCapture BeginScalingCapture(Actor owner, ScalingValue sv, Entity statEntity, int level, float extraMultiplier)
         {
             ModConfig cfg = GetEnabledConfig();
-            if (cfg == null || !cfg.TrackFormulaBreakdown || !NetworkServer.active || owner == null)
-            {
-                return null;
-            }
+            if (cfg == null || !cfg.TrackFormulaBreakdown || !NetworkServer.active || owner == null) return null;
             ScalingCapture cap = new ScalingCapture();
             cap.Owner = owner;
             cap.Scaling = ScalingVector.FromScalingValue(sv, statEntity, level, extraMultiplier);
@@ -102,46 +187,31 @@ namespace ShapeOfDreamsSkillControl
 
         public static void EndScalingCapture(ScalingCapture cap)
         {
-            if (cap == null)
-            {
-                return;
-            }
+            if (cap == null) return;
             Stack<ScalingCapture> stack = ScalingCaptures;
-            if (stack.Count > 0 && ReferenceEquals(stack.Peek(), cap))
-            {
-                stack.Pop();
-            }
-            else if (stack.Contains(cap))
-            {
-                RemoveFromStack(stack, cap);
-            }
+            if (stack.Count > 0 && ReferenceEquals(stack.Peek(), cap)) stack.Pop();
+            else if (stack.Contains(cap)) RemoveFromStack(stack, cap);
         }
 
         public static DamageTraceFrame BeginDeal(Actor dealer, DamageData damage, Entity victim, ReactionChain chain)
         {
             ModConfig cfg = GetEnabledConfig();
-            if (cfg == null || !NetworkServer.active || victim == null)
-            {
-                return null;
-            }
-            if (EntityCheck.IsNullInactiveDeadOrKnockedOut(victim))
-            {
-                return null;
-            }
+            if (cfg == null || !NetworkServer.active || victim == null) return null;
+            if (EntityCheck.IsNullInactiveDeadOrKnockedOut(victim)) return null;
 
-            DamageTraceFrame frame = new DamageTraceFrame();
+            DamageTraceFrame frame = AcquireFrame();
             frame.Dealer = dealer;
             frame.Victim = victim;
             frame.Phase = TracePhase.Entry;
             frame.EntryData = damage;
             frame.Chain = chain;
-            frame.HasAmountOrigin = IdentityResolver.HasModifyFlags(damage);
             frame.EntryOriginalAmount = Math.Max(0f, damage.originalAmount);
+            frame.HasAmountOrigin = ConsumeAmountOrigin(dealer, damage.originalAmount)
+                || (IdentityResolver.HasChainActors(chain) && IdentityResolver.HasModifyFlags(damage));
 
             if (cfg.TrackFormulaBreakdown)
             {
-                ScalingVector sv = ResolveEntryScaling(dealer, damage.originalAmount);
-                frame.Scaling = sv;
+                frame.Scaling = ResolveEntryScaling(dealer, damage.originalAmount);
             }
 
             Frames.Push(frame);
@@ -151,10 +221,7 @@ namespace ShapeOfDreamsSkillControl
         public static TracePhase EnterPhase(TracePhase phase)
         {
             DamageTraceFrame frame = CurrentFrame;
-            if (frame == null || frame.Resolved)
-            {
-                return TracePhase.Entry;
-            }
+            if (frame == null || frame.Resolved) return TracePhase.Entry;
             TracePhase previous = frame.Phase;
             frame.Phase = phase;
             return previous;
@@ -163,10 +230,7 @@ namespace ShapeOfDreamsSkillControl
         public static void ExitPhase(TracePhase previous)
         {
             DamageTraceFrame frame = CurrentFrame;
-            if (frame != null && !frame.Resolved)
-            {
-                frame.Phase = previous;
-            }
+            if (frame != null && !frame.Resolved) frame.Phase = previous;
         }
 
         public static void InvokeTracked(
@@ -175,10 +239,7 @@ namespace ShapeOfDreamsSkillControl
             Actor from,
             Entity to)
         {
-            if (processor == null)
-            {
-                return;
-            }
+            if (processor == null) return;
 
             ModConfig cfg = GetEnabledConfig();
             DamageTraceFrame frame = CurrentFrame;
@@ -218,10 +279,7 @@ namespace ShapeOfDreamsSkillControl
                 || (elem1.HasValue && elem0.HasValue && elem1.Value != elem0.Value)
                 || attr1 != attr0
                 || imm1 != imm0;
-            if (!changed)
-            {
-                return;
-            }
+            if (!changed) return;
 
             string sourceKey;
             string sourceName;
@@ -260,10 +318,7 @@ namespace ShapeOfDreamsSkillControl
         public static void CaptureDefense(DamageData data, FinalDamageData finalDamage, Entity victim)
         {
             DamageTraceFrame frame = CurrentFrame;
-            if (frame == null || frame.Resolved || !ReferenceEquals(frame.Victim, victim))
-            {
-                return;
-            }
+            if (frame == null || frame.Resolved || !ReferenceEquals(frame.Victim, victim)) return;
             frame.Phase = TracePhase.Defense;
             frame.PreDefenseDamage = Math.Max(0f, data.currentAmount);
             frame.PostArmorDamage = Math.Max(0f, finalDamage.amount + finalDamage.discardedAmount);
@@ -274,10 +329,7 @@ namespace ShapeOfDreamsSkillControl
 
         public static void CompleteDamage(EventInfoDamage info)
         {
-            if (GetEnabledConfig() == null || !NetworkServer.active)
-            {
-                return;
-            }
+            if (GetEnabledConfig() == null || !NetworkServer.active) return;
 
             DamageTraceFrame frame = FindFrame(info.actor, info.victim);
             float effective = Math.Max(0f, info.damage.amount);
@@ -317,10 +369,7 @@ namespace ShapeOfDreamsSkillControl
 
         public static void EndDeal(DamageTraceFrame frame, bool completed)
         {
-            if (frame == null)
-            {
-                return;
-            }
+            if (frame == null) return;
 
             if (completed && !frame.Resolved && frame.DefenseCaptured && frame.BlockedByImmunity)
             {
@@ -328,28 +377,18 @@ namespace ShapeOfDreamsSkillControl
             }
 
             Stack<DamageTraceFrame> stack = Frames;
-            if (stack.Count > 0 && ReferenceEquals(stack.Peek(), frame))
-            {
-                stack.Pop();
-            }
-            else if (stack.Contains(frame))
-            {
-                RemoveFromStack(stack, frame);
-            }
+            if (stack.Count > 0 && ReferenceEquals(stack.Peek(), frame)) stack.Pop();
+            else if (stack.Contains(frame)) RemoveFromStack(stack, frame);
+
+            ReleaseFrame(frame);
         }
 
         public static void CompleteHeal(EventInfoHeal info)
         {
-            if (GetEnabledConfig() == null || !NetworkServer.active)
-            {
-                return;
-            }
+            if (GetEnabledConfig() == null || !NetworkServer.active) return;
             DewPlayer healerPlayer = IdentityResolver.ResolvePlayer(info.actor);
             DewPlayer targetPlayer = info.target == null ? null : IdentityResolver.AsHumanPlayer(info.target.owner);
-            if (healerPlayer == null && targetPlayer == null)
-            {
-                return;
-            }
+            if (healerPlayer == null && targetPlayer == null) return;
 
             TelemetryHealEvent ev = new TelemetryHealEvent();
             ev.GameTime = Time.time;
@@ -367,16 +406,10 @@ namespace ShapeOfDreamsSkillControl
 
         public static void CompleteShield(EventInfoShield info)
         {
-            if (GetEnabledConfig() == null || !NetworkServer.active)
-            {
-                return;
-            }
+            if (GetEnabledConfig() == null || !NetworkServer.active) return;
             DewPlayer casterPlayer = IdentityResolver.ResolvePlayer(info.statusEffect);
             DewPlayer targetPlayer = info.target == null ? null : IdentityResolver.AsHumanPlayer(info.target.owner);
-            if (casterPlayer == null && targetPlayer == null)
-            {
-                return;
-            }
+            if (casterPlayer == null && targetPlayer == null) return;
 
             TelemetryShieldEvent ev = new TelemetryShieldEvent();
             ev.GameTime = Time.time;
@@ -426,13 +459,19 @@ namespace ShapeOfDreamsSkillControl
                 }
             }
 
-            if (!result.HasData
-                && _lastCreatedScaling.HasData
-                && _lastCreatedActor != null
-                && ReferenceEquals(_lastCreatedActor, dealer)
-                && _lastCreatedFrame == Time.frameCount)
+            if (!result.HasData && dealer != null && _scalingRing != null)
             {
-                result = _lastCreatedScaling;
+                int frame = Time.frameCount;
+                for (int i = 0; i < ScalingRingSize; i++)
+                {
+                    if (_scalingRing[i].Frame == frame
+                        && ReferenceEquals(_scalingRing[i].Actor, dealer)
+                        && _scalingRing[i].Scaling.HasData)
+                    {
+                        result = _scalingRing[i].Scaling;
+                        break;
+                    }
+                }
             }
 
             if (result.HasData && result.ScaledTotal > 0.0001f && entryOriginalAmount >= 0f)
@@ -454,6 +493,18 @@ namespace ShapeOfDreamsSkillControl
             ev.IsTrainingTarget = victimType.IndexOf("Training", StringComparison.OrdinalIgnoreCase) >= 0
                 || victimType.IndexOf("Dummy", StringComparison.OrdinalIgnoreCase) >= 0;
 
+            try
+            {
+                ev.VictimIsBoss = victim != null && EntityCheck.IsAnyBoss(victim);
+                if (ev.VictimIsBoss)
+                {
+                    ev.VictimName = victim.GetActorReadableName() ?? victimType;
+                }
+            }
+            catch
+            {
+            }
+
             DewPlayer victimPlayer = victim == null ? null : IdentityResolver.AsHumanPlayer(victim.owner);
             if (victimPlayer != null && victim is Hero)
             {
@@ -465,10 +516,7 @@ namespace ShapeOfDreamsSkillControl
             try
             {
                 Entity sourceEntity = actor as Entity;
-                if (sourceEntity == null && actor != null)
-                {
-                    sourceEntity = actor.firstEntity;
-                }
+                if (sourceEntity == null && actor != null) sourceEntity = actor.firstEntity;
                 if (sourceEntity != null && victim != null)
                 {
                     EntityRelation relation = sourceEntity.GetRelation(victim);
@@ -497,13 +545,30 @@ namespace ShapeOfDreamsSkillControl
             }
         }
 
+        private static DamageTraceFrame AcquireFrame()
+        {
+            Stack<DamageTraceFrame> pool = _framePool;
+            if (pool != null && pool.Count > 0)
+            {
+                DamageTraceFrame f = pool.Pop();
+                f.Reset();
+                return f;
+            }
+            return new DamageTraceFrame();
+        }
+
+        private static void ReleaseFrame(DamageTraceFrame frame)
+        {
+            if (frame == null) return;
+            frame.Reset();
+            if (_framePool == null) _framePool = new Stack<DamageTraceFrame>(MaxPooledFrames);
+            if (_framePool.Count < MaxPooledFrames) _framePool.Push(frame);
+        }
+
         private static DamageTraceFrame FindFrame(Actor actor, Entity victim)
         {
             Stack<DamageTraceFrame> stack = Frames;
-            if (stack.Count == 0)
-            {
-                return null;
-            }
+            if (stack.Count == 0) return null;
             foreach (DamageTraceFrame frame in stack)
             {
                 if (!frame.Resolved && ReferenceEquals(frame.Dealer, actor) && ReferenceEquals(frame.Victim, victim))
@@ -520,24 +585,15 @@ namespace ShapeOfDreamsSkillControl
             while (stack.Count > 0)
             {
                 T item = stack.Pop();
-                if (ReferenceEquals(item, target))
-                {
-                    break;
-                }
+                if (ReferenceEquals(item, target)) break;
                 temp.Push(item);
             }
-            while (temp.Count > 0)
-            {
-                stack.Push(temp.Pop());
-            }
+            while (temp.Count > 0) stack.Push(temp.Pop());
         }
 
         private static ModConfig GetEnabledConfig()
         {
-            if (_ledger == null || _config == null)
-            {
-                return null;
-            }
+            if (_ledger == null || _config == null) return null;
             ModConfig cfg = _config();
             return cfg != null && cfg.EnableCombatInsight ? cfg : null;
         }
@@ -557,6 +613,24 @@ namespace ShapeOfDreamsSkillControl
             {
                 if (_scalingCaptures == null) _scalingCaptures = new Stack<ScalingCapture>();
                 return _scalingCaptures;
+            }
+        }
+
+        private static ScalingRingEntry[] ScalingRing
+        {
+            get
+            {
+                if (_scalingRing == null) _scalingRing = new ScalingRingEntry[ScalingRingSize];
+                return _scalingRing;
+            }
+        }
+
+        private static OriginMarkEntry[] OriginRing
+        {
+            get
+            {
+                if (_originRing == null) _originRing = new OriginMarkEntry[OriginRingSize];
+                return _originRing;
             }
         }
 

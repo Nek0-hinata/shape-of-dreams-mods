@@ -42,13 +42,20 @@ namespace ShapeOfDreamsSkillControl
         public bool Complete;
     }
 
-    /// <summary>
-    /// Layer C (Unified Analytical Fallback): single declarative hit + reaction solver
-    /// replacing the 4 fragmented legacy models. Used when zero live samples exist
-    /// (fresh loadout / unequipped shop item / newly picked skill).
-    /// </summary>
     public static class ColdStartSolver
     {
+        private static readonly string[] DamageKeywords =
+        {
+            "damage", "dmg", "伤害", "傷害", "ダメージ", "피해", "урон",
+            "schaden", "dégât", "degat", "daño", "dano", "danno", "obraż", "obraz", "hasar"
+        };
+
+        private static readonly string[] HealKeywords =
+        {
+            "heal", "治疗", "治療", "回復", "회복", "исцел", "heil",
+            "soin", "curaci", "cura", "leczen", "iyileş", "iyiles"
+        };
+
         private struct SimEvent
         {
             public int Kind; // 0 dmg, 1 heal, 2 shield
@@ -59,20 +66,11 @@ namespace ShapeOfDreamsSkillControl
             public ulong Modified;
         }
 
-        /// <summary>
-        /// Exact basic-attack crit expectation derived from Actor.DoBasicAttackHit IL:
-        ///   On crit: ApplyAmplification(critRolls) * ApplyAmplification(critAmp).
-        ///   For p <= 1: E[mult] = (1 - p) * 1 + p * 2 * (1 + critAmp) = 1 + p * (1 + 2 * critAmp).
-        ///   For p > 1:  E[mult] = (1 + p) * (1 + critAmp).
-        /// </summary>
         public static float BasicAttackCritMultiplier(float critChance, float critAmp)
         {
             if (critChance <= 0f || float.IsNaN(critChance) || float.IsInfinity(critChance)) return 1f;
             if (critAmp < 0f || float.IsNaN(critAmp) || float.IsInfinity(critAmp)) critAmp = 0f;
-            if (critChance <= 1f)
-            {
-                return 1f + critChance * (1f + 2f * critAmp);
-            }
+            if (critChance <= 1f) return 1f + critChance * (1f + 2f * critAmp);
             return (1f + critChance) * (1f + critAmp);
         }
 
@@ -120,40 +118,27 @@ namespace ShapeOfDreamsSkillControl
 
                 if (ev.Kind == 0)
                 {
-                    // 1. Element conversion stage (Sulfur -> Abyss -> Inversion ordering).
+                    for (int i = 0; i < gems.Count; i++) if (gems[i].ConvertElement == 0) ev.Element = 0;
+                    for (int i = 0; i < gems.Count; i++) if (gems[i].ConvertElement == 3) ev.Element = 3;
                     for (int i = 0; i < gems.Count; i++)
                     {
-                        ColdStartGemSpec g = gems[i];
-                        if (g.ConvertElement == 0) ev.Element = 0;
-                    }
-                    for (int i = 0; i < gems.Count; i++)
-                    {
-                        ColdStartGemSpec g = gems[i];
-                        if (g.ConvertElement == 3) ev.Element = 3;
-                    }
-                    for (int i = 0; i < gems.Count; i++)
-                    {
-                        ColdStartGemSpec g = gems[i];
                         ulong bit = 1UL << i;
-                        if (g.ConvertElement == -2 && (ev.Modified & bit) == 0 && ev.Element >= 0 && ev.Element <= 3)
+                        if (gems[i].ConvertElement == -2 && (ev.Modified & bit) == 0 && ev.Element >= 0 && ev.Element <= 3)
                         {
                             ev.Element ^= 1;
                         }
                     }
 
-                    // 2. Flat bonus stage (precedes multipliers).
                     for (int i = 0; i < gems.Count; i++)
                     {
-                        ColdStartGemSpec g = gems[i];
                         ulong bit = 1UL << i;
-                        if (g.FlatBonus > 0f && (ev.Modified & bit) == 0)
+                        if (gems[i].FlatBonus > 0f && (ev.Modified & bit) == 0)
                         {
-                            ev.Amount += g.FlatBonus;
+                            ev.Amount += gems[i].FlatBonus;
                             ev.Modified |= bit;
                         }
                     }
 
-                    // 3. Multiplicative amp/reduction stage (no double-amp on SetAmountOrigin children).
                     for (int i = 0; i < gems.Count; i++)
                     {
                         ColdStartGemSpec g = gems[i];
@@ -171,7 +156,6 @@ namespace ShapeOfDreamsSkillControl
                     if (ev.Target == 0) result.PrimaryDamage += ev.Amount;
                     else result.NearbyDamage += ev.Amount;
 
-                    // 4. Spawn ratio-chain & heal-conversion descendants.
                     if (ev.Amount > 0.0001f)
                     {
                         for (int i = 0; i < gems.Count; i++)
@@ -256,36 +240,34 @@ namespace ShapeOfDreamsSkillControl
             report.HeaderTitle = Loc.T("升级预估 · 理论模型", "Upgrade Impact · Cold-start");
 
             List<EvaluatedDescExpr> exprs = NativeExpressionEvaluator.ReadSkillExpressions(skill, curLevel, stats, nextLevel, stats);
-            EvaluatedDescExpr primaryDmg = FindSingleDirectDamage(exprs);
+            float curDmgSum, nextDmgSum;
+            int dmgCount;
+            bool hasDmg = TryAggregateDirectDamage(exprs, out curDmgSum, out nextDmgSum, out dmgCount);
             bool hasCdChange = curCooldown > 0.01f && nextCooldown > 0.01f && Math.Abs(nextCooldown - curCooldown) > 0.005f;
             if (hasCdChange)
             {
                 report.CooldownChange = MetricChange.Create(Loc.T("冷却时间", "Cooldown"), MetricKind.Cooldown, curCooldown, nextCooldown);
             }
 
-            if (primaryDmg != null && primaryDmg.Current > 0.001f)
+            if (hasDmg && curDmgSum > 0.001f)
             {
                 int elem = InferElementFromTags((int)skill.tags);
-                List<ColdStartGemSpec> specs = BuildGemSpecs(hero, skill, null, 0, 0, stats);
+                float elemAmp = ElementAmpMultiplier(elem, stats);
+                List<ColdStartGemSpec> specs = BuildGemSpecs(hero, skill, null, 0, stats, null);
                 bool twoTargets = HasSplash(specs);
-                ColdStartHitResult curRes = SimulateHit(primaryDmg.Current, elem, twoTargets, specs);
-                ColdStartHitResult nextRes = SimulateHit(primaryDmg.Next, elem, twoTargets, specs);
+                ColdStartHitResult curRes = SimulateHit(curDmgSum * elemAmp, elem, twoTargets, specs);
+                ColdStartHitResult nextRes = SimulateHit(nextDmgSum * elemAmp, elem, twoTargets, specs);
                 if (curRes.Complete && nextRes.Complete && curRes.TotalDamage > 0.001f)
                 {
-                    report.PrimaryHit = MetricChange.Create(
-                        Loc.T("单次命中（含已建模精粹）", "Single hit (modeled build)"),
-                        MetricKind.Damage,
-                        curRes.PrimaryDamage,
-                        nextRes.PrimaryDamage);
+                    string hitLbl = dmgCount > 1
+                        ? Loc.T("多段合计伤害（冷启动）", "Total hit sum (cold-start)")
+                        : Loc.T("单次命中（含已建模精粹）", "Single hit (modeled build)");
+                    report.PrimaryHit = MetricChange.Create(hitLbl, MetricKind.Damage, curRes.PrimaryDamage, nextRes.PrimaryDamage);
                     if (curCooldown > 0.01f && nextCooldown > 0.01f)
                     {
                         float curDps = curRes.TotalDamage / curCooldown;
                         float nextDps = nextRes.TotalDamage / nextCooldown;
-                        report.CycleDpsChange = MetricChange.Create(
-                            Loc.T("理论循环 DPS", "Theoretical cycle DPS"),
-                            MetricKind.Dps,
-                            curDps,
-                            nextDps);
+                        report.CycleDpsChange = MetricChange.Create(Loc.T("理论循环 DPS", "Theoretical cycle DPS"), MetricKind.Dps, curDps, nextDps);
                         report.SlotOutputPercent = (nextDps - curDps) / curDps * 100f;
                     }
                     else
@@ -293,32 +275,25 @@ namespace ShapeOfDreamsSkillControl
                         report.SlotOutputPercent = (nextRes.TotalDamage - curRes.TotalDamage) / curRes.TotalDamage * 100f;
                     }
                     if (nextRes.SelfHealing > 0.01f)
-                    {
                         report.DetailMetrics.Add(MetricChange.Create(Loc.T("附带自疗", "Self heal"), MetricKind.Heal, curRes.SelfHealing, nextRes.SelfHealing));
-                    }
                     if (nextRes.ShieldGranted > 0.01f)
-                    {
                         report.DetailMetrics.Add(MetricChange.Create(Loc.T("附带护盾", "Barrier"), MetricKind.Shield, curRes.ShieldGranted, nextRes.ShieldGranted));
-                    }
                 }
             }
 
-            // Add any changed healing/other native description values.
+            bool hasHealTag = ((int)skill.tags & (int)DescriptionTags.Heal) != 0;
             for (int i = 0; i < exprs.Count && report.PrimaryMetrics.Count < 3; i++)
             {
                 EvaluatedDescExpr e = exprs[i];
                 if (!e.HasChange) continue;
                 string lower = (e.Raw + " " + e.ContextText).ToLowerInvariant();
-                if (lower.IndexOf("heal", StringComparison.Ordinal) >= 0 || lower.IndexOf("治疗", StringComparison.Ordinal) >= 0)
+                if (ContainsAny(lower, HealKeywords) || (hasHealTag && !e.IsPercent && report.PrimaryMetrics.Count == 0 && !ContainsAny(lower, DamageKeywords)))
                 {
                     report.PrimaryMetrics.Add(MetricChange.Create(Loc.T("治疗/恢复", "Heal/recovery"), e.IsPercent ? MetricKind.Percent : MetricKind.Heal, e.Current, e.Next));
                 }
             }
 
-            if (!report.HasContent)
-            {
-                return null;
-            }
+            if (!report.HasContent) return null;
             report.Notes.Add(Loc.T(
                 "当前无该槽实战样本，已使用原生公式与冷启动模型推演；战斗后将自动切换为实战校准。",
                 "No live samples yet; using native formulas + cold-start model. Automatically calibrates after combat."));
@@ -330,7 +305,8 @@ namespace ShapeOfDreamsSkillControl
             Gem gem,
             int curQ,
             int nextQ,
-            ProjectedStats projected)
+            ProjectedStats projected,
+            PlayerEpochSnapshot epoch)
         {
             ImpactReport report = new ImpactReport();
             report.Mode = PredictionMode.ColdStartModel;
@@ -340,40 +316,33 @@ namespace ShapeOfDreamsSkillControl
             SkillTrigger skill = gem.skill;
             List<EvaluatedDescExpr> exprs = NativeExpressionEvaluator.ReadGemExpressions(gem, curQ, projected.Current, nextQ, projected.Next);
 
-            if (projected.HasAnyStatChange)
-            {
-                AppendStatChanges(report, projected.Current, projected.Next);
-            }
+            if (projected.HasAnyStatChange) AppendStatChanges(report, projected.Current, projected.Next);
 
             if (skill != null)
             {
                 List<EvaluatedDescExpr> skillExprs = NativeExpressionEvaluator.ReadSkillExpressions(
                     skill, skill.level, projected.Current, skill.level, projected.Next);
-                EvaluatedDescExpr dmg = FindSingleDirectDamage(skillExprs);
-                if (dmg != null && dmg.Current > 0.001f)
+                float cDmg, nDmg;
+                int dmgCount;
+                if (TryAggregateDirectDamage(skillExprs, out cDmg, out nDmg, out dmgCount) && cDmg > 0.001f)
                 {
                     int elem = InferElementFromTags((int)skill.tags);
-                    List<ColdStartGemSpec> curSpecs = BuildGemSpecs(hero, skill, gem, curQ, curQ, projected.Current);
-                    List<ColdStartGemSpec> nextSpecs = BuildGemSpecs(hero, skill, gem, nextQ, nextQ, projected.Next);
+                    float eAmp0 = ElementAmpMultiplier(elem, projected.Current);
+                    float eAmp1 = ElementAmpMultiplier(elem, projected.Next);
+                    List<ColdStartGemSpec> curSpecs = BuildGemSpecs(hero, skill, gem, curQ, projected.Current, epoch);
+                    List<ColdStartGemSpec> nextSpecs = BuildGemSpecs(hero, skill, gem, nextQ, projected.Next, epoch);
                     bool twoTargets = HasSplash(curSpecs) || HasSplash(nextSpecs);
-                    ColdStartHitResult curRes = SimulateHit(dmg.Current, elem, twoTargets, curSpecs);
-                    ColdStartHitResult nextRes = SimulateHit(dmg.Next, elem, twoTargets, nextSpecs);
-                    if (curRes.Complete && nextRes.Complete && curRes.TotalDamage > 0.001f)
+                    ColdStartHitResult curRes = SimulateHit(cDmg * eAmp0, elem, twoTargets, curSpecs);
+                    ColdStartHitResult nextRes = SimulateHit(nDmg * eAmp1, elem, twoTargets, nextSpecs);
+                    if (curRes.Complete && nextRes.Complete && curRes.TotalDamage > 0.001f
+                        && Math.Abs(nextRes.TotalDamage - curRes.TotalDamage) > 0.01f)
                     {
-                        if (Math.Abs(nextRes.TotalDamage - curRes.TotalDamage) > 0.01f)
-                        {
-                            report.PrimaryHit = MetricChange.Create(
-                                Loc.T("绑定技能单次命中", "Bound hit total"),
-                                MetricKind.Damage,
-                                curRes.PrimaryDamage,
-                                nextRes.PrimaryDamage);
-                            report.SlotOutputPercent = (nextRes.TotalDamage - curRes.TotalDamage) / curRes.TotalDamage * 100f;
-                        }
+                        report.PrimaryHit = MetricChange.Create(Loc.T("绑定技能单次命中", "Bound hit total"), MetricKind.Damage, curRes.PrimaryDamage, nextRes.PrimaryDamage);
+                        report.SlotOutputPercent = (nextRes.TotalDamage - curRes.TotalDamage) / curRes.TotalDamage * 100f;
                     }
                 }
             }
 
-            // Surface key changed gem description metrics directly from native AST.
             for (int i = 0; i < exprs.Count && report.PrimaryMetrics.Count < 4; i++)
             {
                 EvaluatedDescExpr e = exprs[i];
@@ -383,10 +352,7 @@ namespace ShapeOfDreamsSkillControl
                 report.PrimaryMetrics.Add(MetricChange.Create(label, kind, e.Current, e.Next));
             }
 
-            if (!report.HasContent)
-            {
-                return null;
-            }
+            if (!report.HasContent) return null;
             report.Notes.Add(Loc.T(
                 "基于原生记忆/精粹公式与单次命中联动模型计算；不含敌方护甲与未触发星辰。",
                 "Uses native memory/essence formulas & single-hit model; excludes armor & unmodeled procs."));
@@ -398,14 +364,11 @@ namespace ShapeOfDreamsSkillControl
             SkillTrigger skill,
             Gem candidate,
             int candidateQuality,
-            int unused,
-            FinalStats stats)
+            FinalStats stats,
+            PlayerEpochSnapshot epoch)
         {
             List<ColdStartGemSpec> specs = new List<ColdStartGemSpec>();
-            if (hero == null || hero.Skill == null || hero.Skill.gems == null)
-            {
-                return specs;
-            }
+            if (hero == null || hero.Skill == null || hero.Skill.gems == null) return specs;
             foreach (KeyValuePair<GemLocation, Gem> pair in hero.Skill.gems)
             {
                 Gem g = pair.Value;
@@ -416,18 +379,17 @@ namespace ShapeOfDreamsSkillControl
 
                 int q = g == candidate ? candidateQuality : g.quality;
                 int lvl = Math.Max(1, q) + 1;
-                ColdStartGemSpec s = CreateGemSpec(g, key, lvl, stats, hero);
+                ColdStartGemSpec s = CreateGemSpec(g, key, lvl, stats, epoch);
                 if (s != null) specs.Add(s);
             }
             return specs;
         }
 
-        private static ColdStartGemSpec CreateGemSpec(Gem gem, string key, int lvl, FinalStats stats, Hero hero)
+        private static ColdStartGemSpec CreateGemSpec(Gem gem, string key, int lvl, FinalStats stats, PlayerEpochSnapshot epoch)
         {
             ColdStartGemSpec s = new ColdStartGemSpec();
             s.Key = key;
-            float v;
-            float v2;
+            float v, v2;
 
             switch (key)
             {
@@ -457,52 +419,36 @@ namespace ShapeOfDreamsSkillControl
                         && NativeExpressionEvaluator.TryReadField(gem, null, "unitHealthAmount", lvl, stats, out v2)
                         && v2 > 0.001f)
                     {
-                        s.AmpFactor = 1f + v * (stats.maxHealth / v2);
+                        s.AmpFactor = 1f + (stats.maxHealth / v2) * v * 0.01f;
                     }
                     return s;
                 case "Gem_E_Umbra":
                     if (NativeExpressionEvaluator.TryReadField(gem, null, "dmgAmpCritConversionRatio", lvl, stats, out v))
-                    {
                         s.AmpFactor = 1f + v * stats.critChance;
-                    }
                     return s;
                 case "Gem_E_Apathy":
                     s.IsGlobal = true;
                     if (NativeExpressionEvaluator.TryReadField(gem, null, "reducedDamageRatio", lvl, stats, out v))
-                    {
                         s.RedFactor = Math.Max(0f, 1f - Clamp01(v));
-                    }
                     return s;
                 case "Gem_R_Lightweight":
                     if (NativeExpressionEvaluator.TryReadField(gem, null, "damageReduction", lvl, stats, out v))
-                    {
                         s.RedFactor = Math.Max(0f, 1f - Clamp01(v));
-                    }
                     return s;
                 case "Gem_R_Slippery":
                     if (NativeExpressionEvaluator.TryReadField(gem, null, "dmgPerMoveSpeedRatio", lvl, stats, out v))
-                    {
                         s.AmpFactor = 1f + Math.Max(0f, stats.movementSpeedMultiplier - 1f) * v;
-                    }
                     return s;
                 case "Gem_E_Blossom":
                     s.IsRepeatModifier = true;
                     if (NativeExpressionEvaluator.TryReadField(gem, null, "damageReduction", lvl, stats, out v))
-                    {
                         s.RedFactor = Math.Max(0f, 1f - Clamp01(v));
-                    }
                     return s;
                 case "Gem_E_Clemency":
-                    if (NativeExpressionEvaluator.TryReadField(gem, null, "conversionRatio", lvl, stats, out v))
-                    {
-                        s.HealRatio = v;
-                    }
+                    if (NativeExpressionEvaluator.TryReadField(gem, null, "conversionRatio", lvl, stats, out v)) s.HealRatio = v;
                     return s;
                 case "Gem_C_Guidance":
-                    if (NativeExpressionEvaluator.TryReadField(gem, null, "shieldRatio", lvl, stats, out v))
-                    {
-                        s.ShieldRatio = v;
-                    }
+                    if (NativeExpressionEvaluator.TryReadField(gem, null, "shieldRatio", lvl, stats, out v)) s.ShieldRatio = v;
                     return s;
                 case "Gem_E_Pain":
                     s.IsAmountChain = true;
@@ -517,53 +463,91 @@ namespace ShapeOfDreamsSkillControl
                 case "Gem_R_Ricochet":
                     s.IsAmountChain = true;
                     s.IsOtherTarget = true;
-                    if (NativeExpressionEvaluator.TryReadField(gem, null, "ricochetRatio", lvl, stats, out v)) s.Ratio = v;
+                    if (NativeExpressionEvaluator.TryReadField(null, "Ai_Gem_R_Ricochet", "ricochetRatio", lvl, stats, out v)) s.Ratio = v;
                     s.ProcProb = 1f - 1f / (1f + Math.Max(0, lvl - 1) * 0.01f);
                     return s;
                 case "Gem_R_Glass":
                     if (NativeExpressionEvaluator.TryReadField(gem, null, "healByShieldRatio", lvl, stats, out v)) s.HealRatio = v;
                     return s;
                 default:
-                    return null;
+                    {
+                        GemUpgradeProfile prof = GemCatalogAnalyzer.Analyze(gem, lvl - 1, lvl - 1, stats, stats, epoch);
+                        if (prof.CurModValue.HasValue)
+                        {
+                            if (prof.IsReductionMod) s.RedFactor = Math.Max(0f, 1f - Clamp01(prof.CurModValue.Value));
+                            else s.AmpFactor = 1f + prof.CurModValue.Value;
+                            return s;
+                        }
+                        return null;
+                    }
             }
         }
 
         private static bool HasSplash(List<ColdStartGemSpec> specs)
         {
-            for (int i = 0; i < specs.Count; i++)
-            {
-                if (specs[i].IsAmountChain && specs[i].IsOtherTarget) return true;
-            }
+            for (int i = 0; i < specs.Count; i++) if (specs[i].IsAmountChain && specs[i].IsOtherTarget) return true;
             return false;
         }
 
         public static EvaluatedDescExpr FindSingleDirectDamage(List<EvaluatedDescExpr> exprs)
         {
+            List<EvaluatedDescExpr> direct = FindDirectDamageExpressions(exprs);
+            return direct.Count == 1 ? direct[0] : null;
+        }
+
+        public static List<EvaluatedDescExpr> FindDirectDamageExpressions(List<EvaluatedDescExpr> exprs)
+        {
             List<EvaluatedDescExpr> direct = new List<EvaluatedDescExpr>();
+            if (exprs == null) return direct;
             for (int i = 0; i < exprs.Count; i++)
             {
                 EvaluatedDescExpr e = exprs[i];
-                if (e.IsPercent) continue;
-                string lower = (e.Raw + " " + e.ContextText).ToLowerInvariant();
-                if (lower.IndexOf("self", StringComparison.Ordinal) >= 0
-                    || lower.IndexOf("reduction", StringComparison.Ordinal) >= 0
-                    || lower.IndexOf("taken", StringComparison.Ordinal) >= 0
-                    || lower.IndexOf("received", StringComparison.Ordinal) >= 0
-                    || lower.IndexOf("amp", StringComparison.Ordinal) >= 0)
+                if (e == null || e.IsPercent) continue;
+                string rawLower = (e.Raw ?? string.Empty).ToLowerInvariant();
+                string ctxLower = (e.ContextText ?? string.Empty).ToLowerInvariant();
+                string combined = rawLower + " " + ctxLower;
+                if (combined.IndexOf("self", StringComparison.Ordinal) >= 0
+                    || combined.IndexOf("reduction", StringComparison.Ordinal) >= 0
+                    || combined.IndexOf("taken", StringComparison.Ordinal) >= 0
+                    || combined.IndexOf("received", StringComparison.Ordinal) >= 0
+                    || rawLower.IndexOf("amp", StringComparison.Ordinal) >= 0)
                 {
                     continue;
                 }
-                if (lower.IndexOf("damage", StringComparison.Ordinal) >= 0
-                    || lower.IndexOf("dmg", StringComparison.Ordinal) >= 0
-                    || lower.IndexOf("伤害", StringComparison.Ordinal) >= 0)
+                if (ContainsAny(combined, DamageKeywords))
                 {
                     direct.Add(e);
                 }
             }
-            return direct.Count == 1 ? direct[0] : null;
+            return direct;
         }
 
-        private static int InferElementFromTags(int tags)
+        public static bool TryAggregateDirectDamage(List<EvaluatedDescExpr> exprs, out float curTotal, out float nextTotal, out int count)
+        {
+            curTotal = 0f;
+            nextTotal = 0f;
+            List<EvaluatedDescExpr> list = FindDirectDamageExpressions(exprs);
+            count = list.Count;
+            if (count == 0) return false;
+            for (int i = 0; i < count; i++)
+            {
+                curTotal += Math.Max(0f, list[i].Current);
+                nextTotal += Math.Max(0f, list[i].Next);
+            }
+            return curTotal > 0.0001f || nextTotal > 0.0001f;
+        }
+
+        private static bool ContainsAny(string text, string[] keywords)
+        {
+            if (string.IsNullOrEmpty(text)) return false;
+            for (int i = 0; i < keywords.Length; i++)
+            {
+                if (text.IndexOf(keywords[i], StringComparison.Ordinal) >= 0) return true;
+            }
+            return false;
+        }
+
+        public static int InferElementFromTags(int tags)
         {
             switch (tags & 15)
             {
@@ -573,6 +557,15 @@ namespace ShapeOfDreamsSkillControl
                 case 8: return 2; // Light
                 default: return -1;
             }
+        }
+
+        private static float ElementAmpMultiplier(int element, FinalStats stats)
+        {
+            if (element == 0) return 1f + Math.Max(0f, stats.fireEffectAmp);
+            if (element == 1) return 1f + Math.Max(0f, stats.coldEffectAmp);
+            if (element == 2) return 1f + Math.Max(0f, stats.lightEffectAmp);
+            if (element == 3) return 1f + Math.Max(0f, stats.darkEffectAmp);
+            return 1f;
         }
 
         private static void AppendStatChanges(ImpactReport r, FinalStats a, FinalStats b)

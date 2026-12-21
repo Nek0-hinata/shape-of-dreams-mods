@@ -6,6 +6,8 @@ namespace ShapeOfDreamsSkillControl
     {
         public int ConfigVersion;
 
+        public string LanguageOverride = "auto";
+
         public bool EnableSkillControl = true;
         public bool AutoCastServerOnly = true;
         public bool ForceMassCleanseToSelf = true;
@@ -19,6 +21,8 @@ namespace ShapeOfDreamsSkillControl
         public bool EnableCombatInsight = true;
         public bool ShowUpgradeImpactPreview = true;
         public bool ShowBuildSynergyPreview = true;
+        public bool ShowGroundGemAdvice = true;
+        public bool ShowBuildDiagnostics = true;
         public bool TrackProcessorContributions = true;
         public bool TrackFormulaBreakdown = true;
         public bool IncludeNoTrackingDamage;
@@ -40,10 +44,11 @@ namespace ShapeOfDreamsSkillControl
         public float HudPositionY;
         public bool ShowTooltipRankBadge = true;
         public int AdvisorGemQualityStep = 100;
+        public string AdvisorSortMode = AdvisorSortModes.BuildDps;
         public string AttributionSortMode = AttributionSortModes.Counterfactual;
         public string DetailScope = ScopeKeys.Run;
 
-        public float PanelWidth = 430f;
+        public float PanelWidth = 440f;
         public float PanelHeight = 440f;
         public float PanelTop = 260f;
         public float PanelBottom = 24f;
@@ -57,8 +62,8 @@ namespace ShapeOfDreamsSkillControl
         public int SourceMaxCharacters = 34;
 
         public float DetailWindowFontSize = 14f;
-        public float DetailWindowWidth = 1140f;
-        public float DetailWindowHeight = 740f;
+        public float DetailWindowWidth = 1180f;
+        public float DetailWindowHeight = 760f;
         public bool HasDetailWindowPosition;
         public float DetailWindowPositionX;
         public float DetailWindowPositionY;
@@ -73,21 +78,29 @@ namespace ShapeOfDreamsSkillControl
         {
             if (ConfigVersion < 7)
             {
-                if (!PinnedViewModes.IsValid(PinnedDisplayMode))
-                {
-                    PinnedDisplayMode = PinnedViewModes.CausalSlots;
-                }
-                if (!HudModes.IsValid(HudMode))
-                {
-                    HudMode = HudModes.Standard;
-                }
-                if (!HudBarColorModes.IsValid(HudBarColorMode))
-                {
-                    HudBarColorMode = HudBarColorModes.Causal;
-                }
+                if (!PinnedViewModes.IsValid(PinnedDisplayMode)) PinnedDisplayMode = PinnedViewModes.CausalSlots;
+                if (!HudModes.IsValid(HudMode)) HudMode = HudModes.Standard;
+                if (!HudBarColorModes.IsValid(HudBarColorMode)) HudBarColorMode = HudBarColorModes.Causal;
                 if (DetailWindowWidth < 1100f) DetailWindowWidth = 1140f;
                 if (DetailWindowHeight < 720f) DetailWindowHeight = 740f;
                 ConfigVersion = 7;
+            }
+            if (ConfigVersion < 8)
+            {
+                if (string.IsNullOrWhiteSpace(LanguageOverride)) LanguageOverride = "auto";
+                if (!AdvisorSortModes.IsValid(AdvisorSortMode)) AdvisorSortMode = AdvisorSortModes.BuildDps;
+                ShowGroundGemAdvice = true;
+                ShowBuildDiagnostics = true;
+                if (DetailWindowWidth < 1140f) DetailWindowWidth = 1180f;
+                if (DetailWindowHeight < 740f) DetailWindowHeight = 760f;
+                ConfigVersion = 8;
+            }
+
+            if (string.IsNullOrWhiteSpace(LanguageOverride)
+                || (!string.Equals(LanguageOverride, "auto", System.StringComparison.OrdinalIgnoreCase)
+                    && !Loc.IsSupportedCode(LanguageOverride)))
+            {
+                LanguageOverride = "auto";
             }
 
             PanelWidth = Mathf.Clamp(PanelWidth, 340f, 900f);
@@ -113,8 +126,20 @@ namespace ShapeOfDreamsSkillControl
             if (!PinnedViewModes.IsValid(PinnedDisplayMode)) PinnedDisplayMode = PinnedViewModes.CausalSlots;
             if (!HudModes.IsValid(HudMode)) HudMode = HudModes.Standard;
             if (!HudBarColorModes.IsValid(HudBarColorMode)) HudBarColorMode = HudBarColorModes.Causal;
+            if (!AdvisorSortModes.IsValid(AdvisorSortMode)) AdvisorSortMode = AdvisorSortModes.BuildDps;
             if (!AttributionSortModes.IsValid(AttributionSortMode)) AttributionSortMode = AttributionSortModes.Counterfactual;
             AdvisorGemQualityStep = AdvisorGemQualityStep <= 75 ? 50 : 100;
+        }
+    }
+
+    public static class AdvisorSortModes
+    {
+        public const string BuildDps = "BuildDps";
+        public const string DustRoi = "DustRoi";
+
+        public static bool IsValid(string v)
+        {
+            return v == BuildDps || v == DustRoi;
         }
     }
 

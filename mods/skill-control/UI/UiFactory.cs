@@ -375,7 +375,7 @@ namespace ShapeOfDreamsSkillControl
             }
         }
 
-        public static GameObject KpiTile(Transform parent, string label, out TextMeshProUGUI valueText, out TextMeshProUGUI subText)
+        public static GameObject KpiTile(Transform parent, string label, out TextMeshProUGUI labelText, out TextMeshProUGUI valueText, out TextMeshProUGUI subText)
         {
             GameObject tile = Card("Kpi_" + label, parent, UiTheme.SurfaceCardAlt, false);
             VerticalLayoutGroup vl = tile.AddComponent<VerticalLayoutGroup>();
@@ -387,8 +387,11 @@ namespace ShapeOfDreamsSkillControl
             vl.childForceExpandHeight = false;
             SetLayout(tile, -1f, -1f, 1f, 1f);
 
-            TextMeshProUGUI lbl = Text("Label", tile.transform, label, 11f, TextAlignmentOptions.MidlineLeft, UiTheme.TextMuted, false, false);
-            SetLayout(lbl.gameObject, -1f, 15f, 1f, 0f);
+            labelText = Text("Label", tile.transform, label, 11f, TextAlignmentOptions.MidlineLeft, UiTheme.TextMuted, false, false);
+            labelText.enableAutoSizing = true;
+            labelText.fontSizeMin = 8.5f;
+            labelText.fontSizeMax = 11f;
+            SetLayout(labelText.gameObject, -1f, 15f, 1f, 0f);
             valueText = Text("Value", tile.transform, "0", 19f, TextAlignmentOptions.MidlineLeft, UiTheme.Text, true, false);
             SetLayout(valueText.gameObject, -1f, 24f, 1f, 0f);
             subText = Text("Sub", tile.transform, string.Empty, 11f, TextAlignmentOptions.MidlineLeft, UiTheme.TextMuted, false, false);
@@ -485,6 +488,9 @@ namespace ShapeOfDreamsSkillControl
                 SetLayout(go, width, height, width < 0f ? 1f : 0f, 0f);
             }
             TextMeshProUGUI txt = Text("Label", go.transform, label, fontSize, TextAlignmentOptions.Center, UiTheme.Text, false, false);
+            txt.enableAutoSizing = true;
+            txt.fontSizeMin = Math.Max(8.5f, fontSize - 3.5f);
+            txt.fontSizeMax = fontSize;
             Stretch(txt.rectTransform, 6f, 2f);
             if (onClick != null)
             {
@@ -552,7 +558,7 @@ namespace ShapeOfDreamsSkillControl
             SetLayout(row, -1f, 28f, 1f, 0f);
 
             labelText = Text("Label", row.transform, label, fontSize, TextAlignmentOptions.MidlineLeft, UiTheme.Text, false, false);
-            SetLayout(labelText.gameObject, 175f, -1f, 0f, 0f);
+            SetLayout(labelText.gameObject, 210f, -1f, 0f, 0f);
 
             GameObject sliderGo = Rect("Slider", row.transform);
             SetLayout(sliderGo, -1f, 20f, 1f, 0f);

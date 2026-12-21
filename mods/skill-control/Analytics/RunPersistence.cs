@@ -10,12 +10,13 @@ using UnityEngine;
 namespace ShapeOfDreamsSkillControl
 {
     /// <summary>
-    /// Non-blocking background persistence bound to GameManager.runId (Schema v2).
-    /// Main thread only captures an immutable snapshot; serialization & atomic replace run on ThreadPool.
+    /// Thread-safe background persistence bound to GameManager.runId (Schema v3).
+    /// Main thread strictly captures deep-cloned immutable snapshots; ThreadPool handles JSON &amp; atomic write.
     /// </summary>
     internal sealed class RunPersistence : IDisposable
     {
-        private const int SchemaVersion = 2;
+        private const int SchemaVersion = 3;
+        private const int MaxRunFiles = 25;
         private const float SaveInterval = 4f;
 
         private readonly CombatLedger _ledger;
@@ -28,7 +29,7 @@ namespace ShapeOfDreamsSkillControl
         private long _queuedRevision = -1;
         private float _nextSaveAt;
         private bool _wasAuthoritative;
-        private bool _writeInFlight;
+        private int _writeInFlight;
         private bool _disposed;
 
         internal RunPersistence(CombatLedger ledger, Action<string> setStatus)
@@ -50,8 +51,9 @@ namespace ShapeOfDreamsSkillControl
                     SaveSync();
                     _boundRunId = string.Empty;
                     _ledger.ResetAll();
-                    _savedRevision = _ledger.Revision;
-                    _queuedRevision = _ledger.Revision;
+                    long rev = _ledger.Revision;
+                    Interlocked.Exchange(ref _savedRevision, rev);
+                    Interlocked.Exchange(ref _queuedRevision, rev);
                 }
                 _wasAuthoritative = false;
                 return;
@@ -59,14 +61,15 @@ namespace ShapeOfDreamsSkillControl
 
             _wasAuthoritative = true;
             BindCurrentRun();
+            long curRev = _ledger.Revision;
             if (!string.IsNullOrEmpty(_boundRunId)
                 && !_ledger.UsesRemoteData
-                && _ledger.Revision != _savedRevision
-                && _ledger.Revision != _queuedRevision
-                && !_writeInFlight
-                && Time.unscaledTime >= _nextSaveAt)
+                && Time.unscaledTime >= _nextSaveAt
+                && curRev != Interlocked.Read(ref _savedRevision)
+                && curRev != Interlocked.Read(ref _queuedRevision)
+                && Interlocked.CompareExchange(ref _writeInFlight, 1, 0) == 0)
             {
-                QueueAsyncSave();
+                QueueAsyncSave(curRev);
             }
         }
 
@@ -81,16 +84,14 @@ namespace ShapeOfDreamsSkillControl
 
         public void SaveSync()
         {
-            if (string.IsNullOrEmpty(_boundRunId) || _ledger.UsesRemoteData || _ledger.Revision == _savedRevision)
-            {
-                return;
-            }
-            CombatRunFile file = BuildFile(_boundRunId, _ledger.CreateSnapshot(ScopeKeys.Run));
+            if (string.IsNullOrEmpty(_boundRunId) || _ledger.UsesRemoteData) return;
             long rev = _ledger.Revision;
+            if (rev == Interlocked.Read(ref _savedRevision)) return;
+            CombatRunFile file = BuildFile(_boundRunId);
             string path = GetRunPath(_boundRunId);
             WriteFileAtomic(path, file);
-            _savedRevision = rev;
-            _queuedRevision = rev;
+            Interlocked.Exchange(ref _savedRevision, rev);
+            Interlocked.Exchange(ref _queuedRevision, rev);
             _nextSaveAt = Time.unscaledTime + SaveInterval;
         }
 
@@ -101,14 +102,21 @@ namespace ShapeOfDreamsSkillControl
             SaveSync();
         }
 
-        private void QueueAsyncSave()
+        private void QueueAsyncSave(long rev)
         {
             string runId = _boundRunId;
-            long rev = _ledger.Revision;
             string path = GetRunPath(runId);
-            CombatRunFile file = BuildFile(runId, _ledger.CreateSnapshot(ScopeKeys.Run));
-            _queuedRevision = rev;
-            _writeInFlight = true;
+            CombatRunFile file;
+            try
+            {
+                file = BuildFile(runId);
+            }
+            catch
+            {
+                Interlocked.Exchange(ref _writeInFlight, 0);
+                return;
+            }
+            Interlocked.Exchange(ref _queuedRevision, rev);
             _nextSaveAt = Time.unscaledTime + SaveInterval;
 
             ThreadPool.QueueUserWorkItem(delegate
@@ -116,7 +124,7 @@ namespace ShapeOfDreamsSkillControl
                 try
                 {
                     WriteFileAtomic(path, file);
-                    _savedRevision = rev;
+                    Interlocked.Exchange(ref _savedRevision, rev);
                 }
                 catch (Exception ex)
                 {
@@ -124,7 +132,7 @@ namespace ShapeOfDreamsSkillControl
                 }
                 finally
                 {
-                    _writeInFlight = false;
+                    Interlocked.Exchange(ref _writeInFlight, 0);
                 }
             });
         }
@@ -132,10 +140,7 @@ namespace ShapeOfDreamsSkillControl
         private void BindCurrentRun()
         {
             string runId = GetCurrentRunId();
-            if (string.IsNullOrEmpty(runId) || string.Equals(runId, _boundRunId, StringComparison.Ordinal))
-            {
-                return;
-            }
+            if (string.IsNullOrEmpty(runId) || string.Equals(runId, _boundRunId, StringComparison.Ordinal)) return;
 
             SaveSync();
             _boundRunId = runId;
@@ -147,13 +152,18 @@ namespace ShapeOfDreamsSkillControl
             {
                 try
                 {
-                    CombatRunFile file = JsonConvert.DeserializeObject<CombatRunFile>(File.ReadAllText(path));
-                    if (file == null || file.SchemaVersion != SchemaVersion
+                    CombatRunFile file = JsonConvert.DeserializeObject<CombatRunFile>(File.ReadAllText(path, Encoding.UTF8));
+                    if (file == null || (file.SchemaVersion != 2 && file.SchemaVersion != SchemaVersion)
                         || !string.Equals(file.RunId, runId, StringComparison.Ordinal) || file.Run == null)
                     {
                         throw new InvalidDataException("Schema version or run id mismatch.");
                     }
                     _ledger.RestoreRunSnapshot(file.Run);
+                    if (file.SchemaVersion >= 3)
+                    {
+                        if (file.Epochs != null) _ledger.Epochs.RestoreSnapshots(file.Epochs, Time.time);
+                        if (file.Encounters != null) _ledger.LoadEncounters(file.Encounters);
+                    }
                     restored = true;
                 }
                 catch (Exception ex)
@@ -163,22 +173,22 @@ namespace ShapeOfDreamsSkillControl
                 }
             }
 
-            _savedRevision = _ledger.Revision;
-            _queuedRevision = _ledger.Revision;
+            long rev = _ledger.Revision;
+            Interlocked.Exchange(ref _savedRevision, rev);
+            Interlocked.Exchange(ref _queuedRevision, rev);
             _nextSaveAt = Time.unscaledTime + SaveInterval;
-            if (restored)
-            {
-                _setStatus(Loc.T("已恢复当前对局统计。", "Restored statistics for this run."));
-            }
+            if (restored) _setStatus(Loc.T("已恢复当前对局统计。", "Restored statistics for this run."));
         }
 
-        private CombatRunFile BuildFile(string runId, ScopeSnapshot snap)
+        private CombatRunFile BuildFile(string runId)
         {
             CombatRunFile file = new CombatRunFile();
             file.SchemaVersion = SchemaVersion;
             file.RunId = runId;
             file.SavedUtc = DateTime.UtcNow.ToString("O");
-            file.Run = snap;
+            file.Run = _ledger.CreateSnapshot(ScopeKeys.Run);
+            file.Epochs = _ledger.Epochs.ExportAllSnapshots();
+            file.Encounters = _ledger.GetEncounters();
             return file;
         }
 
@@ -198,6 +208,28 @@ namespace ShapeOfDreamsSkillControl
                 {
                     File.Move(tmp, path);
                 }
+                PruneOldRunFiles(_runsDir);
+            }
+        }
+
+        private static void PruneOldRunFiles(string dir)
+        {
+            try
+            {
+                string[] files = Directory.GetFiles(dir, "*.json");
+                if (files.Length <= MaxRunFiles) return;
+                Array.Sort(files, delegate(string a, string b)
+                {
+                    return File.GetLastWriteTimeUtc(b).CompareTo(File.GetLastWriteTimeUtc(a));
+                });
+                for (int i = MaxRunFiles; i < files.Length; i++)
+                {
+                    try { File.Delete(files[i]); } catch { }
+                    try { File.Delete(files[i] + ".bak"); } catch { }
+                }
+            }
+            catch
+            {
             }
         }
 
@@ -209,10 +241,7 @@ namespace ShapeOfDreamsSkillControl
                 hash = sha.ComputeHash(Encoding.UTF8.GetBytes(runId));
             }
             StringBuilder sb = new StringBuilder(32);
-            for (int i = 0; i < 16; i++)
-            {
-                sb.Append(hash[i].ToString("x2"));
-            }
+            for (int i = 0; i < 16; i++) sb.Append(hash[i].ToString("x2"));
             return Path.Combine(_runsDir, sb.ToString() + ".json");
         }
 

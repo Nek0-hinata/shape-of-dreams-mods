@@ -2,7 +2,9 @@ using System;
 using System.IO;
 using HarmonyLib;
 using Newtonsoft.Json;
+using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 
 namespace ShapeOfDreamsSkillControl
 {
@@ -33,6 +35,15 @@ namespace ShapeOfDreamsSkillControl
             get { return Path.Combine(DataFolder, ConfigFileName); }
         }
 
+        internal static string VersionText
+        {
+            get
+            {
+                Version v = typeof(ShapeOfDreamsSkillControl).Assembly.GetName().Version;
+                return "v" + v.Major + "." + v.Minor + "." + v.Build;
+            }
+        }
+
         internal static Type[] GetAllPatchTypes()
         {
             return new[]
@@ -47,6 +58,7 @@ namespace ShapeOfDreamsSkillControl
                 typeof(ProcessDealtDamagePhasePatch),
                 typeof(ProcessReceivedDamagePhasePatch),
                 typeof(FinalDamageDefensePatch),
+                typeof(DamageOriginPatch),
                 typeof(DealDamageEventPatch),
                 typeof(DamageProcessorGroupPatch),
                 typeof(AbilityCreateDamagePatch),
@@ -70,12 +82,11 @@ namespace ShapeOfDreamsSkillControl
         private void Awake()
         {
             Instance = this;
-            if (instance != null)
-            {
-                instance.isAlteringGameplay = true;
-            }
+            if (instance != null) instance.isAlteringGameplay = true;
 
             Config = LoadConfig();
+            Loc.Initialize(DataFolder, delegate { return Config == null ? "auto" : Config.LanguageOverride; });
+
             Diagnostics = new ModDiagnostics(DataFolder);
             Combat = new CombatLedger(delegate { return Config; });
             Predictor = new PredictionEngine(Combat);
@@ -89,14 +100,16 @@ namespace ShapeOfDreamsSkillControl
             RegisterConsoleCommand(typeof(ShapeOfDreamsSkillControl).GetMethod("CmdResetStats"), "sod_skill_stats_reset", "Reset all combat insight counters.");
             RegisterConsoleCommand(typeof(ShapeOfDreamsSkillControl).GetMethod("CmdSaveConfig"), "sod_skill_control_save", "Save settings.");
 
-            Status = Loc.T("v0.5 战斗遥测与反事实预测引擎已启动。", "v0.5 telemetry & counterfactual prediction engine ready.");
+            Status = string.Format(Loc.T("{0} 战斗遥测与反事实预测引擎已启动。", "{0} telemetry & counterfactual prediction engine ready."), VersionText);
             int failures = ApplyPatchesSafely();
             bool uiReady = Ui.Initialize();
             Debug.Log(string.Format(
-                "[ShapeOfDreamsSkillControl] v{0} loaded. UI={1}, patchFailures={2}, game={3}, unity={4}.",
+                "[ShapeOfDreamsSkillControl] v{0} loaded. UI={1}, patchFailures={2}, lang={3}, keys={4}, game={5}, unity={6}.",
                 typeof(ShapeOfDreamsSkillControl).Assembly.GetName().Version,
                 uiReady ? "ready" : "failed",
                 failures,
+                Loc.CurrentLanguage(),
+                Loc.EmbeddedKeyCount,
                 Application.version,
                 Application.unityVersion));
         }
@@ -116,8 +129,12 @@ namespace ShapeOfDreamsSkillControl
 
         private void Update()
         {
-            if (Input.GetKeyDown(Config.ToggleWindowKey)) Ui.ToggleWindow();
-            if (Input.GetKeyDown(Config.ResetStatsKey)) ResetCombatStats();
+            bool blockHotkeys = (Ui != null && Ui.IsCapturingHotkey) || IsTypingInInputField();
+            if (!blockHotkeys)
+            {
+                if (Input.GetKeyDown(Config.ToggleWindowKey)) Ui.ToggleWindow();
+                if (Input.GetKeyDown(Config.ResetStatsKey)) ResetCombatStats();
+            }
 
             bool anyInCombat = IsAnyHeroInCombat();
             Combat.Tick(Time.time, anyInCombat);
@@ -174,9 +191,31 @@ namespace ShapeOfDreamsSkillControl
             }
         }
 
+        internal void ReloadLocalizationOverrides()
+        {
+            string lang = Loc.ReloadExternalOverrides();
+            if (Ui != null) Ui.ForceLocalizationRefresh();
+            SetStatus(string.Format(Loc.T("已重载语言包 ({0})。", "Reloaded localization overrides ({0})."), lang));
+        }
+
         internal void SetStatus(string value)
         {
             Status = value ?? string.Empty;
+        }
+
+        private static bool IsTypingInInputField()
+        {
+            try
+            {
+                EventSystem es = EventSystem.current;
+                if (es == null || es.currentSelectedGameObject == null) return false;
+                return es.currentSelectedGameObject.GetComponent<TMP_InputField>() != null
+                    || es.currentSelectedGameObject.GetComponent<UnityEngine.UI.InputField>() != null;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         private ModConfig LoadConfig()
@@ -213,9 +252,7 @@ namespace ShapeOfDreamsSkillControl
                     if (p != null && p.hero != null && p.hero.isInCombat) return true;
                 }
             }
-            catch
-            {
-            }
+            catch { }
             return false;
         }
 
@@ -233,10 +270,7 @@ namespace ShapeOfDreamsSkillControl
                 catch (Exception ex)
                 {
                     failures++;
-                    Debug.LogError(string.Format(
-                        "[ShapeOfDreamsSkillControl] Patch {0} failed: {1}",
-                        patchType.Name,
-                        ex));
+                    Debug.LogError(string.Format("[ShapeOfDreamsSkillControl] Patch {0} failed: {1}", patchType.Name, ex));
                 }
             }
             return failures;

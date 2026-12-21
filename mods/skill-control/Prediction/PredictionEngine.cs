@@ -4,19 +4,22 @@ using UnityEngine;
 
 namespace ShapeOfDreamsSkillControl
 {
-    /// <summary>
-    /// Unified facade over Layer A (NativeStatProjector + NativeExpressionEvaluator),
-    /// Layer B (EmpiricalImpactSolver — primary), and Layer C (ColdStartSolver — fallback).
-    /// </summary>
     internal sealed class PredictionEngine
     {
         private const float CacheSeconds = 0.25f;
         private const float RankCacheSeconds = 0.50f;
+        private const int MaxCacheEntries = 32;
+
+        private sealed class CacheEntry
+        {
+            public float Expiry;
+            public ImpactReport Report;
+        }
 
         private readonly CombatLedger _ledger;
-        private string _cacheKey;
-        private float _cacheExpiry;
-        private ImpactReport _cacheReport;
+        private readonly Dictionary<string, CacheEntry> _cache = new Dictionary<string, CacheEntry>(StringComparer.Ordinal);
+        private readonly List<string> _cacheOrder = new List<string>(MaxCacheEntries + 2);
+
         private string _rankCacheKey;
         private float _rankCacheExpiry;
         private List<UpgradeRecommendation> _rankCacheList;
@@ -26,7 +29,7 @@ namespace ShapeOfDreamsSkillControl
             _ledger = ledger;
         }
 
-        public ImpactReport PredictSkillUpgrade(DewPlayer player, SkillTrigger skill, int nextLevel)
+        public ImpactReport PredictSkillUpgrade(DewPlayer player, SkillTrigger skill, int nextLevel, int knownCost = -1)
         {
             if (skill == null) return null;
             int curLevel;
@@ -37,7 +40,8 @@ namespace ShapeOfDreamsSkillControl
             string pk = player != null ? IdentityResolver.PlayerKey(player) : string.Empty;
             PlayerEpochSnapshot epoch = _ledger.Epochs.GetSnapshot(pk);
 
-            string cacheKey = BuildCacheKey("sk", skill.GetInstanceID(), curLevel, nextLevel, epoch == null ? -1 : epoch.EpochVersion, hero);
+            int dustCost = knownCost >= 0 ? knownCost : TryGetSkillDustCost(skill);
+            string cacheKey = BuildCacheKey("sk", skill.GetInstanceID(), curLevel, nextLevel, dustCost, epoch == null ? -1 : epoch.EpochVersion, hero);
             ImpactReport cached = TryGetCache(cacheKey);
             if (cached != null) return cached;
 
@@ -46,37 +50,29 @@ namespace ShapeOfDreamsSkillControl
             {
                 float curCd = skill.GetCooldownTimeOnLevel(curLevel);
                 float nextCd = skill.GetCooldownTimeOnLevel(nextLevel);
-                bool canCdr = skill.configs != null && skill.configs.Length > 0 && skill.configs[0].canReceiveCooldownReduction;
+                bool canCdr = GetSkillCanReceiveCdr(skill);
                 FinalStats curStats = hero != null && hero.Status != null ? hero.Status.finalStats : default(FinalStats);
 
-                // Compute native fallback base ratio via in-memory AST.
                 float fallbackRatio = 0f;
                 List<EvaluatedDescExpr> exprs = NativeExpressionEvaluator.ReadSkillExpressions(skill, curLevel, curStats, nextLevel, curStats);
-                EvaluatedDescExpr dmg = ColdStartSolver.FindSingleDirectDamage(exprs);
-                if (dmg != null && dmg.Current > 0.0001f)
+                float cSum, nSum;
+                int cnt;
+                if (ColdStartSolver.TryAggregateDirectDamage(exprs, out cSum, out nSum, out cnt) && cSum > 0.0001f)
                 {
-                    fallbackRatio = dmg.Next / dmg.Current;
+                    fallbackRatio = nSum / cSum;
                 }
 
-                // Layer B (Primary): Empirical counterfactual calibration.
                 int slot = (int)skill.skillType;
                 report = EmpiricalImpactSolver.SolveSkillUpgradeWithStats(
-                    epoch,
-                    slot,
-                    curLevel,
-                    nextLevel,
-                    curStats,
-                    curCd,
-                    nextCd,
-                    canCdr,
-                    fallbackRatio,
+                    epoch, slot, curLevel, nextLevel, curStats, curCd, nextCd, canCdr, fallbackRatio,
                     Loc.T("升级收益", "Upgrade Impact"));
 
-                // Layer C (Fallback): Unified cold-start solver.
                 if (report == null)
                 {
                     report = ColdStartSolver.SolveSkillUpgrade(hero, skill, curLevel, nextLevel, curCd, nextCd, curStats);
                 }
+
+                if (report != null) AttachCostAndRoi(report, dustCost);
             }
             catch
             {
@@ -87,7 +83,7 @@ namespace ShapeOfDreamsSkillControl
             return report;
         }
 
-        public ImpactReport PredictGemUpgrade(DewPlayer player, Gem gem, int nextQuality)
+        public ImpactReport PredictGemUpgrade(DewPlayer player, Gem gem, int nextQuality, int knownCost = -1)
         {
             if (gem == null) return null;
             int curQ;
@@ -98,46 +94,25 @@ namespace ShapeOfDreamsSkillControl
             string pk = player != null ? IdentityResolver.PlayerKey(player) : string.Empty;
             PlayerEpochSnapshot epoch = _ledger.Epochs.GetSnapshot(pk);
 
-            string cacheKey = BuildCacheKey("gm", gem.GetInstanceID(), curQ, nextQuality, epoch == null ? -1 : epoch.EpochVersion, hero);
+            int dustCost = knownCost >= 0 ? knownCost : TryGetGemDustCost(gem);
+            string cacheKey = BuildCacheKey("gm", gem.GetInstanceID(), curQ, nextQuality, dustCost, epoch == null ? -1 : epoch.EpochVersion, hero);
             ImpactReport cached = TryGetCache(cacheKey);
             if (cached != null) return cached;
 
             ImpactReport report = null;
             try
             {
-                BonusStats delta = NativeStatProjector.ComputeGemStatDelta(gem, hero, curQ, nextQuality);
+                BonusStats delta = NativeStatProjector.ComputeGemStatDelta(gem, hero, curQ, nextQuality, epoch);
                 ProjectedStats projected = NativeStatProjector.Project(hero, delta);
                 SkillTrigger skill = gem.skill;
                 int boundSlot = skill != null ? (int)skill.skillType : SkillSlotIds.Unknown;
-                bool canCdr = skill != null && skill.configs != null && skill.currentConfigIndex >= 0
-                    && skill.currentConfigIndex < skill.configs.Length
-                    && skill.configs[skill.currentConfigIndex].canReceiveCooldownReduction;
+                bool canCdr = GetSkillCanReceiveCdr(skill);
 
                 float curHasteCd = AbilityTrigger.GetCooldownTimeMultiplierByAbilityHaste(projected.Current.abilityHaste);
                 float nextHasteCd = AbilityTrigger.GetCooldownTimeMultiplierByAbilityHaste(projected.Next.abilityHaste);
 
-                float? oldCd;
-                float? newCd;
-                TryReadCooldownFactor(gem, curQ, nextQuality, projected.Current, projected.Next, out oldCd, out newCd);
+                GemUpgradeProfile prof = GemCatalogAnalyzer.Analyze(gem, curQ, nextQuality, projected.Current, projected.Next, epoch);
 
-                float? curMod;
-                float? nextMod;
-                bool isRed;
-                TryReadModifierValues(gem, curQ, nextQuality, projected.Current, projected.Next, out curMod, out nextMod, out isRed);
-
-                float? curProc;
-                float? nextProc;
-                TryReadFirstField(gem, new[] { "dmgFactor", "damage", "arrowDamage", "starDamage", "chainDamage", "damageRatio", "ricochetRatio" }, curQ, nextQuality, projected.Current, projected.Next, out curProc, out nextProc);
-
-                float? curHeal;
-                float? nextHeal;
-                TryReadFirstField(gem, new[] { "healAmount", "healPerHit", "healPerStack", "conversionRatio", "healByShieldRatio", "healPerQuality", "healMaxHpRatio", "healMaxHealthRatio" }, curQ, nextQuality, projected.Current, projected.Next, out curHeal, out nextHeal);
-
-                float? curShield;
-                float? nextShield;
-                TryReadFirstField(gem, new[] { "shieldAmount", "shieldRatio", "shieldHpRatio" }, curQ, nextQuality, projected.Current, projected.Next, out curShield, out nextShield);
-
-                // Layer B (Primary): Empirical counterfactual calibration.
                 report = EmpiricalImpactSolver.SolveGemUpgradeCore(
                     epoch,
                     gem.GetType().Name,
@@ -146,31 +121,33 @@ namespace ShapeOfDreamsSkillControl
                     projected.HasAnyStatChange,
                     curHasteCd,
                     nextHasteCd,
-                    oldCd,
-                    newCd,
+                    prof.OldCdFactor,
+                    prof.NewCdFactor,
                     canCdr,
-                    curMod,
-                    nextMod,
-                    isRed,
-                    curProc,
-                    nextProc,
-                    curHeal,
-                    nextHeal,
-                    curShield,
-                    nextShield,
+                    prof.CurModValue,
+                    prof.NextModValue,
+                    prof.IsReductionMod,
+                    prof.CurFlatBonus,
+                    prof.NextFlatBonus,
+                    prof.CurProcValue,
+                    prof.NextProcValue,
+                    prof.CurHealValue,
+                    prof.NextHealValue,
+                    prof.CurShieldValue,
+                    prof.NextShieldValue,
                     Loc.T("精粹升级收益", "Essence Upgrade Impact"));
 
-                // Attach projected native stat changes if any.
                 if (report != null && projected.HasAnyStatChange)
                 {
                     AddProjectedStats(report, projected.Current, projected.Next);
                 }
 
-                // Layer C (Fallback): Unified cold-start solver.
                 if (report == null)
                 {
-                    report = ColdStartSolver.SolveGemUpgrade(hero, gem, curQ, nextQuality, projected);
+                    report = ColdStartSolver.SolveGemUpgrade(hero, gem, curQ, nextQuality, projected, epoch);
                 }
+
+                if (report != null) AttachCostAndRoi(report, dustCost);
             }
             catch
             {
@@ -186,15 +163,9 @@ namespace ShapeOfDreamsSkillControl
             if (skill == null || skill.owner == null) return null;
             string pk = player != null ? IdentityResolver.PlayerKey(player) : IdentityResolver.PlayerKey(skill.owner.owner);
             PlayerEpochSnapshot epoch = _ledger.Epochs.GetSnapshot(pk);
-            if (epoch == null || epoch.TotalBuildDamage <= 0.001f)
-            {
-                return null;
-            }
+            if (epoch == null || epoch.TotalBuildDamage <= 0.001f) return null;
             SlotEpochStats s;
-            if (!epoch.Slots.TryGetValue((int)skill.skillType, out s) || s == null || s.TotalDamage <= 0.001f)
-            {
-                return null;
-            }
+            if (!epoch.Slots.TryGetValue((int)skill.skillType, out s) || s == null || s.TotalDamage <= 0.001f) return null;
 
             ImpactReport r = new ImpactReport();
             r.HeaderTitle = Loc.T("当前配装实测", "Live Loadout Results");
@@ -226,10 +197,7 @@ namespace ShapeOfDreamsSkillControl
             if (epoch == null) return null;
             int slot = gem.skill != null ? (int)gem.skill.skillType : SkillSlotIds.Unknown;
             GemEpochStats gs = epoch.FindGem(gem.GetType().Name, slot);
-            if (gs == null || (gs.AffectedHits == 0 && gs.ProcHits == 0 && gs.EffectiveHealing <= 0.01f && gs.ShieldGranted <= 0.01f))
-            {
-                return null;
-            }
+            if (gs == null || (gs.AffectedHits == 0 && gs.ProcHits == 0 && gs.EffectiveHealing <= 0.01f && gs.ShieldGranted <= 0.01f)) return null;
 
             ImpactReport r = new ImpactReport();
             r.HeaderTitle = Loc.T("精粹当前实测", "Live Essence Results");
@@ -237,44 +205,47 @@ namespace ShapeOfDreamsSkillControl
             r.SampleCount = Math.Max(gs.AffectedHits, gs.ProcHits);
             r.IsUpgrade = false;
             if (gs.AffectedHits > 0)
-            {
-                r.PrimaryMetrics.Add(MetricChange.Create(
-                    Loc.T("实测均倍率", "Observed mean mult"),
-                    MetricKind.Number,
-                    gs.GeometricMeanMultiplier,
-                    gs.GeometricMeanMultiplier));
-            }
+                r.PrimaryMetrics.Add(MetricChange.Create(Loc.T("实测均倍率", "Observed mean mult"), MetricKind.Number, gs.GeometricMeanMultiplier, gs.GeometricMeanMultiplier));
             if ((gs.DirectProcDamage + gs.DirectProcChainDamage) > 0.01f)
-            {
-                r.PrimaryMetrics.Add(MetricChange.Create(
-                    Loc.T("直接触发伤害", "Direct proc damage"),
-                    MetricKind.Damage,
-                    gs.DirectProcDamage + gs.DirectProcChainDamage,
-                    gs.DirectProcDamage + gs.DirectProcChainDamage));
-            }
+                r.PrimaryMetrics.Add(MetricChange.Create(Loc.T("直接触发伤害", "Direct proc damage"), MetricKind.Damage, gs.DirectProcDamage + gs.DirectProcChainDamage, gs.DirectProcDamage + gs.DirectProcChainDamage));
             if (gs.EffectiveHealing > 0.01f)
-            {
                 r.PrimaryMetrics.Add(MetricChange.Create(Loc.T("有效治疗", "Effective heal"), MetricKind.Heal, gs.EffectiveHealing, gs.EffectiveHealing));
-            }
             if (gs.ShieldGranted > 0.01f)
-            {
                 r.PrimaryMetrics.Add(MetricChange.Create(Loc.T("授予护盾", "Shields granted"), MetricKind.Shield, gs.ShieldGranted, gs.ShieldGranted));
-            }
             return r;
         }
 
-        public List<UpgradeRecommendation> RankBuildUpgrades(DewPlayer player, int skillDelta, int gemQualityDelta)
+        public List<SocketSwapRecommendation> OptimizeSockets(DewPlayer player)
+        {
+            Hero hero = player != null ? player.hero : null;
+            if (hero == null) return new List<SocketSwapRecommendation>();
+            string pk = IdentityResolver.PlayerKey(player);
+            PlayerEpochSnapshot epoch = _ledger.Epochs.GetSnapshot(pk);
+            return SocketOptimizer.OptimizeEquippedSockets(hero, epoch);
+        }
+
+        public GroundGemAdvice EvaluateGroundGem(DewPlayer player, Gem gem)
+        {
+            Hero hero = player != null ? player.hero : null;
+            if (hero == null || gem == null) return null;
+            string pk = IdentityResolver.PlayerKey(player);
+            PlayerEpochSnapshot epoch = _ledger.Epochs.GetSnapshot(pk);
+            return SocketOptimizer.EvaluateGroundGem(hero, gem, epoch);
+        }
+
+        public List<UpgradeRecommendation> RankBuildUpgrades(DewPlayer player, int skillDelta, int gemQualityDelta, string sortMode = AdvisorSortModes.BuildDps)
         {
             List<UpgradeRecommendation> empty = new List<UpgradeRecommendation>();
             Hero hero = player != null ? player.hero : null;
             if (hero == null || hero.Skill == null) return empty;
             skillDelta = Math.Max(1, skillDelta);
             gemQualityDelta = Math.Max(10, gemQualityDelta);
+            if (!AdvisorSortModes.IsValid(sortMode)) sortMode = AdvisorSortModes.BuildDps;
 
             string pk = IdentityResolver.PlayerKey(player);
             PlayerEpochSnapshot epoch = _ledger.Epochs.GetSnapshot(pk);
             int epVer = epoch == null ? -1 : epoch.EpochVersion;
-            string rankKey = pk + ":" + epVer + ":" + skillDelta + ":" + gemQualityDelta + ":" + (Loc.IsChinese() ? "zh" : "en");
+            string rankKey = pk + ":" + epVer + ":" + skillDelta + ":" + gemQualityDelta + ":" + sortMode + ":" + Loc.CurrentLanguage();
             if (_rankCacheList != null && Time.unscaledTime <= _rankCacheExpiry && _rankCacheKey == rankKey)
             {
                 return _rankCacheList;
@@ -295,12 +266,13 @@ namespace ShapeOfDreamsSkillControl
                 try
                 {
                     SkillTrigger skill = hero.Skill.GetSkill(slots[i]);
-                    if (skill == null || ActorCheck.IsNullOrInactive(skill)) continue;
+                    if (skill == null || ActorCheck.IsNullOrInactive(skill) || !skill.isLevelUpEnabled) continue;
                     int nextLvl = skill.level + skillDelta;
                     ImpactReport rep = PredictSkillUpgrade(player, skill, nextLvl);
                     if (rep == null || !rep.HasContent) continue;
                     UpgradeRecommendation rec = new UpgradeRecommendation();
                     rec.IsSkill = true;
+                    rec.IsCalibrated = rep.Mode == PredictionMode.TelemetryCalibrated;
                     rec.Slot = (int)slots[i];
                     rec.GemIndex = -1;
                     rec.InstanceId = skill.GetInstanceID();
@@ -308,10 +280,10 @@ namespace ShapeOfDreamsSkillControl
                     rec.DisplayName = IdentityResolver.LocalizeSkill(skill, skill.currentConfigIndex);
                     rec.CurrentValue = skill.level;
                     rec.NextValue = nextLvl;
+                    rec.DreamDustCost = rep.DreamDustCost;
+                    rec.DustRoiPercentPer100 = rep.DustRoiPercentPer100;
                     rec.SecondaryPercent = rep.SlotOutputPercent.HasValue ? rep.SlotOutputPercent.Value : 0f;
-                    rec.ScorePercent = rep.WholeBuildDpsPercent.HasValue
-                        ? rep.WholeBuildDpsPercent.Value
-                        : (rep.SlotOutputPercent.HasValue ? rep.SlotOutputPercent.Value * 0.25f : 0f);
+                    rec.ScorePercent = rep.WholeBuildDpsPercent.HasValue ? rep.WholeBuildDpsPercent.Value : (rec.IsCalibrated ? 0f : rec.SecondaryPercent);
                     rec.Report = rep;
                     list.Add(rec);
                 }
@@ -333,6 +305,7 @@ namespace ShapeOfDreamsSkillControl
                         if (rep == null || !rep.HasContent) continue;
                         UpgradeRecommendation rec = new UpgradeRecommendation();
                         rec.IsSkill = false;
+                        rec.IsCalibrated = rep.Mode == PredictionMode.TelemetryCalibrated;
                         rec.Slot = (int)pair.Key.skill;
                         rec.GemIndex = pair.Key.index;
                         rec.InstanceId = gem.GetInstanceID();
@@ -340,10 +313,10 @@ namespace ShapeOfDreamsSkillControl
                         rec.DisplayName = IdentityResolver.LocalizeGem(gem);
                         rec.CurrentValue = gem.quality;
                         rec.NextValue = nextQ;
+                        rec.DreamDustCost = rep.DreamDustCost;
+                        rec.DustRoiPercentPer100 = rep.DustRoiPercentPer100;
                         rec.SecondaryPercent = rep.SlotOutputPercent.HasValue ? rep.SlotOutputPercent.Value : 0f;
-                        rec.ScorePercent = rep.WholeBuildDpsPercent.HasValue
-                            ? rep.WholeBuildDpsPercent.Value
-                            : (rep.SlotOutputPercent.HasValue ? rep.SlotOutputPercent.Value * 0.25f : 0f);
+                        rec.ScorePercent = rep.WholeBuildDpsPercent.HasValue ? rep.WholeBuildDpsPercent.Value : (rec.IsCalibrated ? 0f : rec.SecondaryPercent);
                         rec.Report = rep;
                         list.Add(rec);
                     }
@@ -353,13 +326,24 @@ namespace ShapeOfDreamsSkillControl
                 }
             }
 
+            bool byRoi = sortMode == AdvisorSortModes.DustRoi;
             list.Sort(delegate(UpgradeRecommendation a, UpgradeRecommendation b)
             {
+                // Strict calibration-first ordering so cold-start estimates never usurp real combat #1.
+                if (a.IsCalibrated != b.IsCalibrated) return b.IsCalibrated ? 1 : -1;
+                if (byRoi)
+                {
+                    bool aRoi = a.DustRoiPercentPer100.HasValue;
+                    bool bRoi = b.DustRoiPercentPer100.HasValue;
+                    if (aRoi != bRoi) return bRoi ? 1 : -1;
+                    if (aRoi)
+                    {
+                        int rcmp = b.DustRoiPercentPer100.Value.CompareTo(a.DustRoiPercentPer100.Value);
+                        if (rcmp != 0) return rcmp;
+                    }
+                }
                 int cmp = b.ScorePercent.CompareTo(a.ScorePercent);
                 if (cmp != 0) return cmp;
-                bool aCal = a.Report != null && a.Report.Mode == PredictionMode.TelemetryCalibrated;
-                bool bCal = b.Report != null && b.Report.Mode == PredictionMode.TelemetryCalibrated;
-                if (aCal != bCal) return bCal ? 1 : -1;
                 return b.SecondaryPercent.CompareTo(a.SecondaryPercent);
             });
 
@@ -369,12 +353,19 @@ namespace ShapeOfDreamsSkillControl
             return list;
         }
 
-        public void AttachBuildRank(DewPlayer player, int instanceId, bool isSkill, ImpactReport report, int gemQualityStep)
+        public void AttachBuildRank(
+            DewPlayer player,
+            int instanceId,
+            bool isSkill,
+            ImpactReport report,
+            int skillDelta,
+            int gemQualityStep,
+            string sortMode = AdvisorSortModes.BuildDps)
         {
             if (player == null || report == null) return;
             try
             {
-                List<UpgradeRecommendation> ranked = RankBuildUpgrades(player, 1, gemQualityStep);
+                List<UpgradeRecommendation> ranked = RankBuildUpgrades(player, Math.Max(1, skillDelta), Math.Max(10, gemQualityStep), sortMode);
                 if (ranked == null || ranked.Count < 2) return;
                 for (int i = 0; i < ranked.Count; i++)
                 {
@@ -391,111 +382,43 @@ namespace ShapeOfDreamsSkillControl
             }
         }
 
-        private static void TryReadCooldownFactor(
-            Gem gem,
-            int curQ,
-            int nextQ,
-            FinalStats curStats,
-            FinalStats nextStats,
-            out float? oldFactor,
-            out float? newFactor)
+        private static bool GetSkillCanReceiveCdr(SkillTrigger skill)
         {
-            oldFactor = null;
-            newFactor = null;
-            string key = gem.GetType().Name;
-            string hasteField = null;
-            bool isAmp = false;
-            if (key == "Gem_C_Efficiency" || key == "Gem_L_Paranoia" || key == "Gem_R_Lightweight") hasteField = "skillHaste";
-            else if (key == "Gem_R_Panic") hasteField = "memoryHaste";
-            else if (key == "Gem_E_Inversion") { hasteField = "cooldownAmp"; isAmp = true; }
-            else return;
-
-            float a;
-            float b;
-            int l0 = Math.Max(1, curQ) + 1;
-            int l1 = Math.Max(1, nextQ) + 1;
-            if (!NativeExpressionEvaluator.TryReadField(gem, null, hasteField, l0, curStats, out a)) return;
-            if (!NativeExpressionEvaluator.TryReadField(gem, null, hasteField, l1, nextStats, out b)) return;
-            if (isAmp)
-            {
-                oldFactor = 1f + a;
-                newFactor = 1f + b;
-            }
-            else
-            {
-                oldFactor = 1f / (1f + a * 0.01f);
-                newFactor = 1f / (1f + b * 0.01f);
-            }
+            if (skill == null || skill.configs == null || skill.configs.Length == 0) return false;
+            int idx = skill.currentConfigIndex;
+            if (idx < 0 || idx >= skill.configs.Length) idx = 0;
+            return skill.configs[idx] != null && skill.configs[idx].canReceiveCooldownReduction;
         }
 
-        private static void TryReadModifierValues(
-            Gem gem,
-            int curQ,
-            int nextQ,
-            FinalStats curStats,
-            FinalStats nextStats,
-            out float? curVal,
-            out float? nextVal,
-            out bool isReduction)
+        private static int TryGetSkillDustCost(SkillTrigger skill)
         {
-            curVal = null;
-            nextVal = null;
-            isReduction = false;
-            string key = gem.GetType().Name;
-            string field = null;
-            switch (key)
+            try
             {
-                case "Gem_C_Sulfur": field = "ampAmount"; break;
-                case "Gem_E_Inversion": field = "dmgAmp"; break;
-                case "Gem_E_Overload": field = "amp"; break;
-                case "Gem_C_Shatter": field = "dmgAmp"; break;
-                case "Gem_R_Bleak": field = "dmgAmp"; break;
-                case "Gem_R_Contempt": field = "amp"; break;
-                case "Gem_C_Confidence": field = "dmgAmp"; break;
-                case "Gem_C_Lethality": field = "dmgAmp"; break;
-                case "Gem_E_Predation": field = "amp"; break;
-                case "Gem_E_Apathy": field = "reducedDamageRatio"; isReduction = true; break;
-                case "Gem_R_Lightweight": field = "damageReduction"; isReduction = true; break;
-                case "Gem_E_Blossom": field = "damageReduction"; isReduction = true; break;
-                default: return;
+                GameManager gm = GameManager.softInstance;
+                if (gm != null && skill != null) return gm.GetSkillUpgradeDreamDustCost(skill);
             }
-            float a;
-            float b;
-            int l0 = Math.Max(1, curQ) + 1;
-            int l1 = Math.Max(1, nextQ) + 1;
-            if (NativeExpressionEvaluator.TryReadField(gem, null, field, l0, curStats, out a)
-                && NativeExpressionEvaluator.TryReadField(gem, null, field, l1, nextStats, out b))
-            {
-                curVal = a;
-                nextVal = b;
-            }
+            catch { }
+            return 0;
         }
 
-        private static void TryReadFirstField(
-            Gem gem,
-            string[] candidates,
-            int curQ,
-            int nextQ,
-            FinalStats curStats,
-            FinalStats nextStats,
-            out float? curVal,
-            out float? nextVal)
+        private static int TryGetGemDustCost(Gem gem)
         {
-            curVal = null;
-            nextVal = null;
-            int l0 = Math.Max(1, curQ) + 1;
-            int l1 = Math.Max(1, nextQ) + 1;
-            for (int i = 0; i < candidates.Length; i++)
+            try
             {
-                float a;
-                float b;
-                if (NativeExpressionEvaluator.TryReadField(gem, null, candidates[i], l0, curStats, out a)
-                    && NativeExpressionEvaluator.TryReadField(gem, null, candidates[i], l1, nextStats, out b))
-                {
-                    curVal = a;
-                    nextVal = b;
-                    return;
-                }
+                GameManager gm = GameManager.softInstance;
+                if (gm != null && gem != null) return gm.GetGemUpgradeDreamDustCost(gem);
+            }
+            catch { }
+            return 0;
+        }
+
+        private static void AttachCostAndRoi(ImpactReport report, int dustCost)
+        {
+            if (dustCost <= 0) return;
+            report.DreamDustCost = dustCost;
+            if (report.WholeBuildDpsPercent.HasValue)
+            {
+                report.DustRoiPercentPer100 = report.WholeBuildDpsPercent.Value / (dustCost / 100f);
             }
         }
 
@@ -513,32 +436,51 @@ namespace ShapeOfDreamsSkillControl
                 r.StatChanges.Add(MetricChange.Create(Loc.T("急速", "Haste"), MetricKind.Stat, a.abilityHaste, b.abilityHaste));
         }
 
-        private static string BuildCacheKey(string kind, int id, int a, int b, int epochVer, Hero hero)
+        private static string BuildCacheKey(string kind, int id, int a, int b, int cost, int epochVer, Hero hero)
         {
-            float ad = 0f;
-            float ap = 0f;
+            int ad = 0, ap = 0, hp = 0, crit = 0, haste = 0;
             if (hero != null && hero.Status != null)
             {
-                ad = Mathf.Round(hero.Status.attackDamage);
-                ap = Mathf.Round(hero.Status.abilityPower);
+                ad = Mathf.RoundToInt(hero.Status.attackDamage);
+                ap = Mathf.RoundToInt(hero.Status.abilityPower);
+                hp = Mathf.RoundToInt(hero.Status.maxHealth);
+                crit = Mathf.RoundToInt(hero.Status.critChance * 100f);
+                haste = Mathf.RoundToInt(hero.Status.abilityHaste);
             }
-            return kind + ":" + id + ":" + a + ":" + b + ":" + epochVer + ":" + ad + ":" + ap + ":" + (Loc.IsChinese() ? "zh" : "en");
+            return kind + ":" + id + ":" + a + ":" + b + ":" + cost + ":" + epochVer + ":" + ad + ":" + ap + ":" + hp + ":" + crit + ":" + haste + ":" + Loc.CurrentLanguage();
         }
 
         private ImpactReport TryGetCache(string key)
         {
-            if (_cacheReport != null && Time.unscaledTime <= _cacheExpiry && _cacheKey == key)
+            CacheEntry entry;
+            if (_cache.TryGetValue(key, out entry))
             {
-                return _cacheReport;
+                if (Time.unscaledTime <= entry.Expiry)
+                {
+                    _cacheOrder.Remove(key);
+                    _cacheOrder.Add(key);
+                    return entry.Report;
+                }
+                _cache.Remove(key);
+                _cacheOrder.Remove(key);
             }
             return null;
         }
 
         private void StoreCache(string key, ImpactReport report)
         {
-            _cacheKey = key;
-            _cacheReport = report;
-            _cacheExpiry = Time.unscaledTime + CacheSeconds;
+            if (_cache.ContainsKey(key))
+            {
+                _cacheOrder.Remove(key);
+            }
+            else if (_cacheOrder.Count >= MaxCacheEntries)
+            {
+                string oldest = _cacheOrder[0];
+                _cacheOrder.RemoveAt(0);
+                _cache.Remove(oldest);
+            }
+            _cache[key] = new CacheEntry { Expiry = Time.unscaledTime + CacheSeconds, Report = report };
+            _cacheOrder.Add(key);
         }
     }
 }

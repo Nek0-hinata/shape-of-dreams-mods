@@ -32,6 +32,8 @@ namespace ShapeOfDreamsSkillControl
         private readonly Dictionary<string, SupportRow> _support = new Dictionary<string, SupportRow>();
         private readonly ScopeSummary _summary;
         private readonly CombatClock _clock = new CombatClock();
+        private float[] _remoteTimeline = new float[30];
+        public string LastBossName = string.Empty;
         public readonly ScopeDeltaBuffer PendingDelta = new ScopeDeltaBuffer();
 
         public ScopeLedger(string scope)
@@ -51,6 +53,8 @@ namespace ShapeOfDreamsSkillControl
             string scope = _summary.Scope;
             _summary.CopyFrom(new ScopeSummary());
             _summary.Scope = scope;
+            LastBossName = string.Empty;
+            for (int i = 0; i < _remoteTimeline.Length; i++) _remoteTimeline[i] = 0f;
             _clock.Reset(gameTime);
         }
 
@@ -59,7 +63,7 @@ namespace ShapeOfDreamsSkillControl
             _clock.Tick(gameTime, inCombat);
         }
 
-        public void RecordOutgoingDamage(TelemetryDamageEvent e, StepAttribution[] attributions)
+        public void RecordOutgoingDamage(TelemetryDamageEvent e, StepAttribution[] attributions, bool trackDelta)
         {
             DamageSourceRow row;
             if (!_damage.TryGetValue(e.Source.RowKey, out row))
@@ -69,14 +73,6 @@ namespace ShapeOfDreamsSkillControl
             }
             row.Add(e);
 
-            DamageSourceRow dRow;
-            if (!PendingDelta.Damage.TryGetValue(e.Source.RowKey, out dRow))
-            {
-                dRow = new DamageSourceRow();
-                PendingDelta.Damage[e.Source.RowKey] = dRow;
-            }
-            dRow.Add(e);
-
             CausalSlotRow slotRow;
             if (!_slots.TryGetValue(e.Source.RootRowKey, out slotRow))
             {
@@ -85,19 +81,35 @@ namespace ShapeOfDreamsSkillControl
             }
             slotRow.AddDamage(e);
 
-            CausalSlotRow dSlot;
-            if (!PendingDelta.Slots.TryGetValue(e.Source.RootRowKey, out dSlot))
+            if (trackDelta)
             {
-                dSlot = new CausalSlotRow();
-                PendingDelta.Slots[e.Source.RootRowKey] = dSlot;
+                DamageSourceRow dRow;
+                if (!PendingDelta.Damage.TryGetValue(e.Source.RowKey, out dRow))
+                {
+                    dRow = new DamageSourceRow();
+                    PendingDelta.Damage[e.Source.RowKey] = dRow;
+                }
+                dRow.Add(e);
+
+                CausalSlotRow dSlot;
+                if (!PendingDelta.Slots.TryGetValue(e.Source.RootRowKey, out dSlot))
+                {
+                    dSlot = new CausalSlotRow();
+                    PendingDelta.Slots[e.Source.RootRowKey] = dSlot;
+                }
+                dSlot.AddDamage(e);
             }
-            dSlot.AddDamage(e);
 
             _summary.Attempts++;
             if (e.EffectiveDamage > 0f)
             {
                 _summary.Hits++;
                 _clock.RecordDamageAt(e.GameTime, e.EffectiveDamage);
+            }
+            if (e.VictimIsBoss)
+            {
+                _summary.BossDamage += e.EffectiveDamage;
+                if (!string.IsNullOrEmpty(e.VictimName)) LastBossName = e.VictimName;
             }
             if (e.IsCrit) _summary.Crits++;
             _summary.EffectiveDamage += e.EffectiveDamage;
@@ -124,42 +136,48 @@ namespace ShapeOfDreamsSkillControl
                     }
                     mRow.Add(e, step, attributions[i]);
 
-                    ModifierAttributionRow dmRow;
-                    if (!PendingDelta.Modifiers.TryGetValue(mKey, out dmRow))
+                    if (trackDelta)
                     {
-                        dmRow = new ModifierAttributionRow();
-                        dmRow.Key = mKey;
-                        PendingDelta.Modifiers[mKey] = dmRow;
+                        ModifierAttributionRow dmRow;
+                        if (!PendingDelta.Modifiers.TryGetValue(mKey, out dmRow))
+                        {
+                            dmRow = new ModifierAttributionRow();
+                            dmRow.Key = mKey;
+                            PendingDelta.Modifiers[mKey] = dmRow;
+                        }
+                        dmRow.Add(e, step, attributions[i]);
                     }
-                    dmRow.Add(e, step, attributions[i]);
                 }
             }
-            PendingDelta.HasChanges = true;
+            if (trackDelta) PendingDelta.HasChanges = true;
         }
 
-        public void RecordDamageTaken(TelemetryDamageEvent e)
+        public void RecordDamageTaken(TelemetryDamageEvent e, bool trackDelta)
         {
             _summary.DamageTaken += e.EffectiveDamage;
             _summary.ShieldAbsorbed += e.ShieldDamage;
 
             string key = e.VictimPlayerKey + "\u001f__taken";
-            SupportRow row = GetOrCreateSupport(_support, key, e.VictimPlayerKey, e.VictimPlayerName, Loc.T("承伤与护盾吸收", "Damage taken & absorbed"), "Taken");
+            SupportRow row = GetOrCreateSupport(_support, key, e.VictimPlayerKey, e.VictimPlayerName, string.Empty, 0, string.Empty, true, "Taken", "Taken");
             row.DamageTaken += e.EffectiveDamage;
             row.ShieldAbsorbed += e.ShieldDamage;
             row.ArmorPrevented += e.ArmorPrevented;
             row.ImmunityPrevented += e.ImmunityPrevented;
             row.DamageTakenHits++;
 
-            SupportRow dRow = GetOrCreateSupport(PendingDelta.Support, key, e.VictimPlayerKey, e.VictimPlayerName, Loc.T("承伤与护盾吸收", "Damage taken & absorbed"), "Taken");
-            dRow.DamageTaken += e.EffectiveDamage;
-            dRow.ShieldAbsorbed += e.ShieldDamage;
-            dRow.ArmorPrevented += e.ArmorPrevented;
-            dRow.ImmunityPrevented += e.ImmunityPrevented;
-            dRow.DamageTakenHits++;
-            PendingDelta.HasChanges = true;
+            if (trackDelta)
+            {
+                SupportRow dRow = GetOrCreateSupport(PendingDelta.Support, key, e.VictimPlayerKey, e.VictimPlayerName, string.Empty, 0, string.Empty, true, "Taken", "Taken");
+                dRow.DamageTaken += e.EffectiveDamage;
+                dRow.ShieldAbsorbed += e.ShieldDamage;
+                dRow.ArmorPrevented += e.ArmorPrevented;
+                dRow.ImmunityPrevented += e.ImmunityPrevented;
+                dRow.DamageTakenHits++;
+                PendingDelta.HasChanges = true;
+            }
         }
 
-        public void RecordHeal(TelemetryHealEvent e)
+        public void RecordHeal(TelemetryHealEvent e, bool trackDelta)
         {
             _summary.EffectiveHealing += e.EffectiveAmount;
             _summary.Overhealing += e.OverhealAmount;
@@ -171,7 +189,7 @@ namespace ShapeOfDreamsSkillControl
             string sName = e.Source.DisplayName(false, false);
             string key = pk + "\u001f" + e.Source.SkillKey + "\u001f" + e.Source.SecondaryKey;
 
-            SupportRow row = GetOrCreateSupport(_support, key, pk, pn, sName, e.Source.TechnicalName);
+            SupportRow row = GetOrCreateSupport(_support, key, pk, pn, e.Source.SkillKey, e.Source.SkillConfigIndex, e.Source.SecondaryKey, false, sName, e.Source.TechnicalName);
             row.EffectiveHeal += e.EffectiveAmount;
             row.Overheal += e.OverhealAmount;
             if (e.IsSelfHeal) row.SelfHeal += e.EffectiveAmount;
@@ -179,13 +197,17 @@ namespace ShapeOfDreamsSkillControl
             row.HealCount++;
             if (e.IsCrit) row.Crits++;
 
-            SupportRow dRow = GetOrCreateSupport(PendingDelta.Support, key, pk, pn, sName, e.Source.TechnicalName);
-            dRow.EffectiveHeal += e.EffectiveAmount;
-            dRow.Overheal += e.OverhealAmount;
-            if (e.IsSelfHeal) dRow.SelfHeal += e.EffectiveAmount;
-            else if (e.HealerIsPlayer && e.TargetIsPlayer) dRow.AllyHeal += e.EffectiveAmount;
-            dRow.HealCount++;
-            if (e.IsCrit) dRow.Crits++;
+            if (trackDelta)
+            {
+                SupportRow dRow = GetOrCreateSupport(PendingDelta.Support, key, pk, pn, e.Source.SkillKey, e.Source.SkillConfigIndex, e.Source.SecondaryKey, false, sName, e.Source.TechnicalName);
+                dRow.EffectiveHeal += e.EffectiveAmount;
+                dRow.Overheal += e.OverhealAmount;
+                if (e.IsSelfHeal) dRow.SelfHeal += e.EffectiveAmount;
+                else if (e.HealerIsPlayer && e.TargetIsPlayer) dRow.AllyHeal += e.EffectiveAmount;
+                dRow.HealCount++;
+                if (e.IsCrit) dRow.Crits++;
+                PendingDelta.HasChanges = true;
+            }
 
             if (e.HealerIsPlayer)
             {
@@ -197,18 +219,20 @@ namespace ShapeOfDreamsSkillControl
                 }
                 sRow.AddHeal(e);
 
-                CausalSlotRow dSlot;
-                if (!PendingDelta.Slots.TryGetValue(e.Source.RootRowKey, out dSlot))
+                if (trackDelta)
                 {
-                    dSlot = new CausalSlotRow();
-                    PendingDelta.Slots[e.Source.RootRowKey] = dSlot;
+                    CausalSlotRow dSlot;
+                    if (!PendingDelta.Slots.TryGetValue(e.Source.RootRowKey, out dSlot))
+                    {
+                        dSlot = new CausalSlotRow();
+                        PendingDelta.Slots[e.Source.RootRowKey] = dSlot;
+                    }
+                    dSlot.AddHeal(e);
                 }
-                dSlot.AddHeal(e);
             }
-            PendingDelta.HasChanges = true;
         }
 
-        public void RecordShield(TelemetryShieldEvent e)
+        public void RecordShield(TelemetryShieldEvent e, bool trackDelta)
         {
             _summary.ShieldGranted += e.GrantedAmount;
 
@@ -217,13 +241,17 @@ namespace ShapeOfDreamsSkillControl
             string sName = e.Source.DisplayName(false, false);
             string key = pk + "\u001f" + e.Source.SkillKey + "\u001f" + e.Source.SecondaryKey;
 
-            SupportRow row = GetOrCreateSupport(_support, key, pk, pn, sName, e.Source.TechnicalName);
+            SupportRow row = GetOrCreateSupport(_support, key, pk, pn, e.Source.SkillKey, e.Source.SkillConfigIndex, e.Source.SecondaryKey, false, sName, e.Source.TechnicalName);
             row.ShieldGranted += e.GrantedAmount;
             row.ShieldCount++;
 
-            SupportRow dRow = GetOrCreateSupport(PendingDelta.Support, key, pk, pn, sName, e.Source.TechnicalName);
-            dRow.ShieldGranted += e.GrantedAmount;
-            dRow.ShieldCount++;
+            if (trackDelta)
+            {
+                SupportRow dRow = GetOrCreateSupport(PendingDelta.Support, key, pk, pn, e.Source.SkillKey, e.Source.SkillConfigIndex, e.Source.SecondaryKey, false, sName, e.Source.TechnicalName);
+                dRow.ShieldGranted += e.GrantedAmount;
+                dRow.ShieldCount++;
+                PendingDelta.HasChanges = true;
+            }
 
             if (e.CasterIsPlayer)
             {
@@ -235,15 +263,17 @@ namespace ShapeOfDreamsSkillControl
                 }
                 sRow.AddShield(e);
 
-                CausalSlotRow dSlot;
-                if (!PendingDelta.Slots.TryGetValue(e.Source.RootRowKey, out dSlot))
+                if (trackDelta)
                 {
-                    dSlot = new CausalSlotRow();
-                    PendingDelta.Slots[e.Source.RootRowKey] = dSlot;
+                    CausalSlotRow dSlot;
+                    if (!PendingDelta.Slots.TryGetValue(e.Source.RootRowKey, out dSlot))
+                    {
+                        dSlot = new CausalSlotRow();
+                        PendingDelta.Slots[e.Source.RootRowKey] = dSlot;
+                    }
+                    dSlot.AddShield(e);
                 }
-                dSlot.AddShield(e);
             }
-            PendingDelta.HasChanges = true;
         }
 
         public ScopeSummary GetSummary(float gameTime, bool isRemote)
@@ -303,16 +333,22 @@ namespace ShapeOfDreamsSkillControl
                 bool match = string.Equals(r.SkillKey, rootSkillKey, StringComparison.Ordinal)
                     || (slot != SkillSlotIds.Unknown && r.SkillSlot == slot);
                 if (!match) continue;
-                if (best == null || r.EffectiveDamage > best.EffectiveDamage)
-                {
-                    best = r;
-                }
+                if (best == null || r.EffectiveDamage > best.EffectiveDamage) best = r;
             }
             return best;
         }
 
-        public void CopyTimeline(float gameTime, float[] dest)
+        public void CopyTimeline(float gameTime, bool isRemote, float[] dest)
         {
+            if (dest == null || dest.Length == 0) return;
+            if (isRemote)
+            {
+                int n = Math.Min(dest.Length, _remoteTimeline.Length);
+                int offset = dest.Length - n;
+                for (int i = 0; i < offset; i++) dest[i] = 0f;
+                for (int i = 0; i < n; i++) dest[offset + i] = _remoteTimeline[i];
+                return;
+            }
             _clock.CopyRecentBuckets(gameTime, dest);
         }
 
@@ -328,10 +364,12 @@ namespace ShapeOfDreamsSkillControl
         {
             ScopeSnapshot snap = new ScopeSnapshot();
             snap.Summary = GetSummary(gameTime, isRemote);
-            snap.Damage.AddRange(_damage.Values);
-            snap.Slots.AddRange(_slots.Values);
-            snap.Modifiers.AddRange(_modifiers.Values);
-            snap.Support.AddRange(_support.Values);
+            snap.TimelineBuckets = new float[30];
+            CopyTimeline(gameTime, isRemote, snap.TimelineBuckets);
+            foreach (DamageSourceRow r in _damage.Values) snap.Damage.Add(r.Clone());
+            foreach (CausalSlotRow r in _slots.Values) snap.Slots.Add(r.Clone());
+            foreach (ModifierAttributionRow r in _modifiers.Values) snap.Modifiers.Add(r.Clone());
+            foreach (SupportRow r in _support.Values) snap.Support.Add(r.Clone());
             return snap;
         }
 
@@ -352,7 +390,7 @@ namespace ShapeOfDreamsSkillControl
                 for (int i = 0; i < snap.Damage.Count; i++)
                 {
                     DamageSourceRow r = snap.Damage[i];
-                    if (r != null && !string.IsNullOrEmpty(r.Key)) _damage[r.Key] = r;
+                    if (r != null && !string.IsNullOrEmpty(r.Key)) _damage[r.Key] = r.Clone();
                 }
             }
             if (snap.Slots != null)
@@ -360,7 +398,7 @@ namespace ShapeOfDreamsSkillControl
                 for (int i = 0; i < snap.Slots.Count; i++)
                 {
                     CausalSlotRow r = snap.Slots[i];
-                    if (r != null && !string.IsNullOrEmpty(r.Key)) _slots[r.Key] = r;
+                    if (r != null && !string.IsNullOrEmpty(r.Key)) _slots[r.Key] = r.Clone();
                 }
             }
             if (snap.Modifiers != null)
@@ -368,7 +406,7 @@ namespace ShapeOfDreamsSkillControl
                 for (int i = 0; i < snap.Modifiers.Count; i++)
                 {
                     ModifierAttributionRow r = snap.Modifiers[i];
-                    if (r != null && !string.IsNullOrEmpty(r.Key)) _modifiers[r.Key] = r;
+                    if (r != null && !string.IsNullOrEmpty(r.Key)) _modifiers[r.Key] = r.Clone();
                 }
             }
             if (snap.Support != null)
@@ -376,9 +414,10 @@ namespace ShapeOfDreamsSkillControl
                 for (int i = 0; i < snap.Support.Count; i++)
                 {
                     SupportRow r = snap.Support[i];
-                    if (r != null && !string.IsNullOrEmpty(r.Key)) _support[r.Key] = r;
+                    if (r != null && !string.IsNullOrEmpty(r.Key)) _support[r.Key] = r.Clone();
                 }
             }
+            CopyRemoteTimeline(snap.TimelineBuckets);
             if (snap.Summary != null)
             {
                 string scope = _summary.Scope;
@@ -455,6 +494,7 @@ namespace ShapeOfDreamsSkillControl
                     target.Merge(d);
                 }
             }
+            CopyRemoteTimeline(delta.TimelineBuckets);
             if (delta.Summary != null)
             {
                 string scope = _summary.Scope;
@@ -463,11 +503,25 @@ namespace ShapeOfDreamsSkillControl
             }
         }
 
+        private void CopyRemoteTimeline(float[] buckets)
+        {
+            if (buckets == null || buckets.Length == 0) return;
+            int n = Math.Min(buckets.Length, _remoteTimeline.Length);
+            int srcOff = buckets.Length - n;
+            for (int i = 0; i < _remoteTimeline.Length; i++) _remoteTimeline[i] = 0f;
+            int dstOff = _remoteTimeline.Length - n;
+            for (int i = 0; i < n; i++) _remoteTimeline[dstOff + i] = buckets[srcOff + i];
+        }
+
         private static SupportRow GetOrCreateSupport(
             Dictionary<string, SupportRow> map,
             string key,
             string playerKey,
             string playerName,
+            string skillKey,
+            int configIndex,
+            string secondaryKey,
+            bool isTaken,
             string sourceName,
             string technicalName)
         {
@@ -480,6 +534,10 @@ namespace ShapeOfDreamsSkillControl
             }
             r.PlayerKey = playerKey;
             r.PlayerName = playerName;
+            r.SkillKey = skillKey;
+            r.SkillConfigIndex = configIndex;
+            r.SecondaryKey = secondaryKey;
+            r.IsTakenRow = isTaken;
             r.SourceName = sourceName;
             r.TechnicalName = technicalName;
             return r;
@@ -488,12 +546,17 @@ namespace ShapeOfDreamsSkillControl
 
     public sealed class CombatLedger
     {
+        private const int MaxEncounters = 20;
+
         private readonly Func<ModConfig> _config;
         private readonly ScopeLedger _run = new ScopeLedger(ScopeKeys.Run);
         private readonly ScopeLedger _map = new ScopeLedger(ScopeKeys.Map);
         private readonly ScopeLedger _room = new ScopeLedger(ScopeKeys.Room);
+        private readonly List<EncounterRecord> _encounters = new List<EncounterRecord>();
+        private int _nextEncounterId = 1;
 
         public readonly LoadoutEpochTracker Epochs = new LoadoutEpochTracker();
+        public bool TrackPendingDeltas { get; set; }
         public bool UsesRemoteData { get; private set; }
         public long Revision { get; private set; }
         public event Action ScopeReset;
@@ -516,25 +579,21 @@ namespace ShapeOfDreamsSkillControl
 
         public void NotifyLoadoutChanged(Hero hero)
         {
-            float now = 0f;
-            try { now = Time.time; } catch { }
-            Epochs.NotifyHeroLoadoutChanged(hero, now);
+            Epochs.NotifyHeroLoadoutChanged(hero, SafeTime());
         }
 
         public void RecordDamage(TelemetryDamageEvent e)
         {
             ModConfig cfg = _config();
-            if (cfg == null || !cfg.EnableCombatInsight || e == null || e.Source == null)
-            {
-                return;
-            }
+            if (cfg == null || !cfg.EnableCombatInsight || e == null || e.Source == null) return;
 
+            bool delta = TrackPendingDeltas;
             bool changed = false;
             if (e.VictimIsPlayer && (e.EffectiveDamage > 0f || e.ArmorPrevented > 0f || e.ImmunityPrevented > 0f))
             {
-                _run.RecordDamageTaken(e);
-                _map.RecordDamageTaken(e);
-                _room.RecordDamageTaken(e);
+                _run.RecordDamageTaken(e, delta);
+                _map.RecordDamageTaken(e, delta);
+                _room.RecordDamageTaken(e, delta);
                 changed = true;
             }
 
@@ -544,17 +603,12 @@ namespace ShapeOfDreamsSkillControl
                 if (e.Steps != null && e.Steps.Count > 0)
                 {
                     attrs = new StepAttribution[e.Steps.Count];
-                    AttributionMath.Compute(
-                        e.EntryOriginalAmount,
-                        e.PreDefenseDamage,
-                        e.EffectiveDamage,
-                        e.Steps,
-                        attrs);
+                    AttributionMath.Compute(e.EntryOriginalAmount, e.PreDefenseDamage, e.EffectiveDamage, e.Steps, attrs);
                 }
 
-                _run.RecordOutgoingDamage(e, attrs);
-                _map.RecordOutgoingDamage(e, attrs);
-                _room.RecordOutgoingDamage(e, attrs);
+                _run.RecordOutgoingDamage(e, attrs, delta);
+                _map.RecordOutgoingDamage(e, attrs, delta);
+                _room.RecordOutgoingDamage(e, attrs, delta);
                 Epochs.RecordDamage(e, attrs);
                 changed = true;
             }
@@ -569,22 +623,14 @@ namespace ShapeOfDreamsSkillControl
         public void RecordHeal(TelemetryHealEvent e)
         {
             ModConfig cfg = _config();
-            if (cfg == null || !cfg.EnableCombatInsight || e == null || e.Source == null)
-            {
-                return;
-            }
-            if (!e.HealerIsPlayer && !e.TargetIsPlayer)
-            {
-                return;
-            }
-            if (e.EffectiveAmount <= 0f && e.OverhealAmount <= 0f)
-            {
-                return;
-            }
+            if (cfg == null || !cfg.EnableCombatInsight || e == null || e.Source == null) return;
+            if (!e.HealerIsPlayer && !e.TargetIsPlayer) return;
+            if (e.EffectiveAmount <= 0f && e.OverhealAmount <= 0f) return;
 
-            _run.RecordHeal(e);
-            _map.RecordHeal(e);
-            _room.RecordHeal(e);
+            bool delta = TrackPendingDeltas;
+            _run.RecordHeal(e, delta);
+            _map.RecordHeal(e, delta);
+            _room.RecordHeal(e, delta);
             Epochs.RecordHeal(e);
             UsesRemoteData = false;
             Revision++;
@@ -593,22 +639,14 @@ namespace ShapeOfDreamsSkillControl
         public void RecordShield(TelemetryShieldEvent e)
         {
             ModConfig cfg = _config();
-            if (cfg == null || !cfg.EnableCombatInsight || e == null || e.Source == null)
-            {
-                return;
-            }
-            if (!e.CasterIsPlayer && !e.TargetIsPlayer)
-            {
-                return;
-            }
-            if (e.GrantedAmount <= 0f && e.DiscardedAmount <= 0f)
-            {
-                return;
-            }
+            if (cfg == null || !cfg.EnableCombatInsight || e == null || e.Source == null) return;
+            if (!e.CasterIsPlayer && !e.TargetIsPlayer) return;
+            if (e.GrantedAmount <= 0f && e.DiscardedAmount <= 0f) return;
 
-            _run.RecordShield(e);
-            _map.RecordShield(e);
-            _room.RecordShield(e);
+            bool delta = TrackPendingDeltas;
+            _run.RecordShield(e, delta);
+            _map.RecordShield(e, delta);
+            _room.RecordShield(e, delta);
             Epochs.RecordShield(e);
             UsesRemoteData = false;
             Revision++;
@@ -646,18 +684,40 @@ namespace ShapeOfDreamsSkillControl
 
         public void CopyWindowTimeline(string scope, float[] dest)
         {
-            if (dest == null || dest.Length == 0) return;
-            if (UsesRemoteData)
-            {
-                for (int i = 0; i < dest.Length; i++) dest[i] = 0f;
-                return;
-            }
-            GetScope(scope).CopyTimeline(SafeTime(), dest);
+            GetScope(scope).CopyTimeline(SafeTime(), UsesRemoteData, dest);
         }
 
         public List<SupportRow> GetSupportRows(string scope, int maxRows)
         {
             return GetScope(scope).GetSupportRows(maxRows);
+        }
+
+        public List<EncounterRecord> GetEncounters()
+        {
+            return new List<EncounterRecord>(_encounters);
+        }
+
+        public EncounterRecord FindEncounter(int id)
+        {
+            for (int i = 0; i < _encounters.Count; i++)
+            {
+                if (_encounters[i].Id == id) return _encounters[i];
+            }
+            return null;
+        }
+
+        public void LoadEncounters(List<EncounterRecord> records)
+        {
+            _encounters.Clear();
+            _nextEncounterId = 1;
+            if (records == null) return;
+            for (int i = 0; i < records.Count && _encounters.Count < MaxEncounters; i++)
+            {
+                EncounterRecord r = records[i];
+                if (r == null || r.Snapshot == null) continue;
+                _encounters.Add(r);
+                if (r.Id >= _nextEncounterId) _nextEncounterId = r.Id + 1;
+            }
         }
 
         public ScopeSnapshot CreateSnapshot(string scope)
@@ -687,10 +747,12 @@ namespace ShapeOfDreamsSkillControl
                 if (!buf.HasChanges) continue;
                 ScopeSnapshot snap = new ScopeSnapshot();
                 snap.Summary = all[i].GetSummary(now, false);
-                snap.Damage.AddRange(buf.Damage.Values);
-                snap.Slots.AddRange(buf.Slots.Values);
-                snap.Modifiers.AddRange(buf.Modifiers.Values);
-                snap.Support.AddRange(buf.Support.Values);
+                snap.TimelineBuckets = new float[30];
+                all[i].CopyTimeline(now, false, snap.TimelineBuckets);
+                foreach (DamageSourceRow r in buf.Damage.Values) snap.Damage.Add(r.Clone());
+                foreach (CausalSlotRow r in buf.Slots.Values) snap.Slots.Add(r.Clone());
+                foreach (ModifierAttributionRow r in buf.Modifiers.Values) snap.Modifiers.Add(r.Clone());
+                foreach (SupportRow r in buf.Support.Values) snap.Support.Add(r.Clone());
                 buf.Clear();
                 list.Add(snap);
             }
@@ -746,6 +808,8 @@ namespace ShapeOfDreamsSkillControl
             _run.Reset(now);
             _map.Reset(now);
             _room.Reset(now);
+            _encounters.Clear();
+            _nextEncounterId = 1;
             Epochs.ResetAll();
             UsesRemoteData = false;
             Revision++;
@@ -754,6 +818,7 @@ namespace ShapeOfDreamsSkillControl
 
         public void ResetMap()
         {
+            ArchiveRoomEncounter();
             float now = SafeTime();
             _map.Reset(now);
             _room.Reset(now);
@@ -763,9 +828,50 @@ namespace ShapeOfDreamsSkillControl
 
         public void ResetRoom()
         {
+            ArchiveRoomEncounter();
             _room.Reset(SafeTime());
             Revision++;
             FireScopeReset();
+        }
+
+        public void ArchiveRoomEncounter()
+        {
+            if (UsesRemoteData) return;
+            ScopeSummary sum = _room.GetSummary(SafeTime(), false);
+            if (sum.EffectiveDamage <= 1f) return;
+
+            int zIdx = 0;
+            int rIdx = 0;
+            try
+            {
+                ZoneManager zm = NetworkedManagerBase<ZoneManager>.softInstance;
+                if (zm != null)
+                {
+                    zIdx = zm.currentZoneIndex + 1;
+                    rIdx = zm.currentRoomIndex + 1;
+                }
+            }
+            catch
+            {
+            }
+
+            EncounterRecord rec = new EncounterRecord();
+            rec.Id = _nextEncounterId++;
+            rec.ZoneIndex = zIdx;
+            rec.RoomIndex = rIdx;
+            rec.HasBoss = sum.BossDamage > 0.01f;
+            rec.BossName = _room.LastBossName ?? string.Empty;
+            rec.Label = rec.HasBoss && !string.IsNullOrEmpty(rec.BossName)
+                ? rec.BossName
+                : string.Format("{0}-{1}", Math.Max(1, zIdx), Math.Max(1, rIdx));
+            rec.ActiveCombatSeconds = sum.ActiveCombatSeconds;
+            rec.TotalDamage = sum.EffectiveDamage;
+            rec.BossDamage = sum.BossDamage;
+            rec.ActiveDps = sum.ActiveDps;
+            rec.Snapshot = _room.CreateSnapshot(SafeTime(), false);
+
+            _encounters.Insert(0, rec);
+            while (_encounters.Count > MaxEncounters) _encounters.RemoveAt(_encounters.Count - 1);
         }
 
         private ScopeLedger GetScope(string scope)

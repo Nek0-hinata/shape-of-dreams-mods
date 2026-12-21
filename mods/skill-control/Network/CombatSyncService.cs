@@ -5,12 +5,6 @@ using UnityEngine;
 
 namespace ShapeOfDreamsSkillControl
 {
-    /// <summary>
-    /// On-demand bidirectional sync service using Actor.CustomRpc_*:
-    /// - Server registers CombatSyncRequest handler and serves FullSnapshot/Epoch point-to-point.
-    /// - Broadcasts compact binary per-scope deltas (never cross-contaminating Run/Map/Room).
-    /// - Pushes PlayerEpochSnapshot directly to each remote player so clients enjoy host-parity predictions.
-    /// </summary>
     internal sealed class CombatSyncService : IDisposable
     {
         private readonly CombatLedger _ledger;
@@ -52,6 +46,7 @@ namespace ShapeOfDreamsSkillControl
                 return;
             }
 
+            _ledger.TrackPendingDeltas = false;
             UnregisterServer();
             if (NetworkClient.active)
             {
@@ -65,10 +60,7 @@ namespace ShapeOfDreamsSkillControl
             _ledger.ClearRemoteData();
         }
 
-        public void MarkDirty()
-        {
-            _snapshotDirty = true;
-        }
+        public void MarkDirty() { _snapshotDirty = true; }
 
         public void Dispose()
         {
@@ -79,15 +71,13 @@ namespace ShapeOfDreamsSkillControl
 
         private void OnScopeReset()
         {
-            if (NetworkServer.active)
-            {
-                _snapshotDirty = true;
-            }
+            if (NetworkServer.active) _snapshotDirty = true;
         }
 
         private void ProcessServerTick()
         {
             int remote = CountRemoteClients();
+            _ledger.TrackPendingDeltas = remote > 0;
             if (remote != _lastRemoteClients)
             {
                 _lastRemoteClients = remote;
@@ -109,14 +99,12 @@ namespace ShapeOfDreamsSkillControl
             }
 
             if (now - _lastDeltaSent < interval) return;
+            // Always advance timer so idle host never spins 60 FPS polling deltas!
+            _lastDeltaSent = now;
 
             ScopeSnapshot[] deltas = _ledger.ConsumePendingDeltas();
-            if (deltas.Length > 0)
-            {
-                SendDeltas(serverActor, deltas, remote, now);
-            }
+            if (deltas.Length > 0) SendDeltas(serverActor, deltas, remote);
 
-            // Push dirty player epochs point-to-point to their owning clients.
             List<PlayerEpochSnapshot> dirtyEpochs = _ledger.Epochs.ConsumeDirtySnapshots();
             if (dirtyEpochs.Count > 0 && DewPlayer.gamePlayers != null)
             {
@@ -143,13 +131,11 @@ namespace ShapeOfDreamsSkillControl
                 packet.sequence = ++_sequence;
                 packet.data = data;
                 serverActor.CustomRpc_SendMessageToAllClients(packet);
-                _ledger.ConsumePendingDeltas(); // cleared by full snapshot
+                _ledger.ConsumePendingDeltas();
                 _snapshotDirty = false;
                 _lastDeltaSent = now;
                 if (_diagnostics != null)
-                {
                     _diagnostics.RecordSyncSend("snapshot", data.Length, CountRows(scopes), (Time.realtimeSinceStartup - t0) * 1000f, remote);
-                }
             }
             catch (Exception ex)
             {
@@ -163,6 +149,14 @@ namespace ShapeOfDreamsSkillControl
             if (player == null || player == DewPlayer.local) return;
             try
             {
+                // Flush pending deltas FIRST so snapshot sequence aligns strictly with broadcast stream (prevents double counting!).
+                int remote = CountRemoteClients();
+                ScopeSnapshot[] pending = _ledger.ConsumePendingDeltas();
+                if (pending.Length > 0)
+                {
+                    SendDeltas(serverActor, pending, remote);
+                }
+
                 ScopeSnapshot[] scopes = _ledger.CreateAllSnapshots();
                 string data = CombatSyncProtocol.EncodeScopes(scopes);
                 CombatSyncPacket packet = new CombatSyncPacket();
@@ -173,10 +167,7 @@ namespace ShapeOfDreamsSkillControl
                 serverActor.CustomRpc_SendMessageToClient(player, packet);
 
                 PlayerEpochSnapshot ep = _ledger.Epochs.GetSnapshot(IdentityResolver.PlayerKey(player));
-                if (ep != null)
-                {
-                    SendEpochToPlayer(serverActor, player, ep);
-                }
+                if (ep != null) SendEpochToPlayer(serverActor, player, ep);
             }
             catch (Exception ex)
             {
@@ -184,7 +175,7 @@ namespace ShapeOfDreamsSkillControl
             }
         }
 
-        private void SendDeltas(Actor serverActor, ScopeSnapshot[] deltas, int remote, float now)
+        private void SendDeltas(Actor serverActor, ScopeSnapshot[] deltas, int remote)
         {
             float t0 = Time.realtimeSinceStartup;
             try
@@ -196,15 +187,11 @@ namespace ShapeOfDreamsSkillControl
                 packet.sequence = ++_sequence;
                 packet.data = data;
                 serverActor.CustomRpc_SendMessageToAllClients(packet);
-                _lastDeltaSent = now;
                 if (_diagnostics != null)
-                {
                     _diagnostics.RecordSyncSend("delta", data.Length, CountRows(deltas), (Time.realtimeSinceStartup - t0) * 1000f, remote);
-                }
             }
             catch (Exception ex)
             {
-                _lastDeltaSent = now;
                 Debug.LogWarning("[ShapeOfDreamsSkillControl] Delta sync failed: " + ex.Message);
             }
         }
@@ -230,11 +217,7 @@ namespace ShapeOfDreamsSkillControl
             if (req == null || sender == null || !NetworkServer.active) return;
             Actor serverActor = GetServerActor();
             if (serverActor == null) return;
-
-            if (req.kind == CombatSyncProtocol.ReqFullSnapshot)
-            {
-                SendSnapshotToPlayer(serverActor, sender);
-            }
+            if (req.kind == CombatSyncProtocol.ReqFullSnapshot) SendSnapshotToPlayer(serverActor, sender);
             else if (req.kind == CombatSyncProtocol.ReqPlayerEpoch)
             {
                 PlayerEpochSnapshot ep = _ledger.Epochs.GetSnapshot(IdentityResolver.PlayerKey(sender));
@@ -262,32 +245,24 @@ namespace ShapeOfDreamsSkillControl
                     _hasSnapshot = true;
                     _setStatus(Loc.T("多人战斗统计已同步。", "Multiplayer combat ledger synced."));
                     if (_diagnostics != null)
-                    {
                         _diagnostics.RecordSyncReceive("snapshot", packet.data.Length, CountRows(scopes), (Time.realtimeSinceStartup - t0) * 1000f);
-                    }
                 }
                 else if (packet.kind == CombatSyncProtocol.PacketDelta)
                 {
                     if (!_hasSnapshot || packet.sequence != _lastReceivedSequence + 1)
                     {
-                        if (packet.sequence > _lastReceivedSequence)
-                        {
-                            RequestSnapshot();
-                        }
+                        if (packet.sequence > _lastReceivedSequence) RequestSnapshot();
                         return;
                     }
                     ScopeSnapshot[] deltas = CombatSyncProtocol.DecodeScopes(packet.data);
                     _ledger.ApplyRemoteDeltas(deltas);
                     _lastReceivedSequence = packet.sequence;
                     if (_diagnostics != null)
-                    {
                         _diagnostics.RecordSyncReceive("delta", packet.data.Length, CountRows(deltas), (Time.realtimeSinceStartup - t0) * 1000f);
-                    }
                 }
                 else if (packet.kind == CombatSyncProtocol.PacketEpoch)
                 {
-                    PlayerEpochSnapshot ep = CombatSyncProtocol.DecodeEpoch(packet.data);
-                    _ledger.Epochs.ApplyRemoteEpoch(ep);
+                    _ledger.Epochs.ApplyRemoteEpoch(CombatSyncProtocol.DecodeEpoch(packet.data));
                 }
             }
             catch (Exception ex)
@@ -310,9 +285,7 @@ namespace ShapeOfDreamsSkillControl
                 req.lastSequence = _lastReceivedSequence;
                 serverActor.CustomRpc_SendMessageToServer(req);
             }
-            catch
-            {
-            }
+            catch { }
         }
 
         private void EnsureServerHandler()
@@ -325,9 +298,7 @@ namespace ShapeOfDreamsSkillControl
                 actor.CustomRpc_RegisterServerMessageHandler<CombatSyncRequest>(typeof(CombatSyncRequest).Name, OnClientRequest);
                 _serverRegisteredActor = actor;
             }
-            catch
-            {
-            }
+            catch { }
         }
 
         private void UnregisterServer()
@@ -357,9 +328,7 @@ namespace ShapeOfDreamsSkillControl
                 RequestSnapshot();
                 _setStatus(Loc.T("已连接房主，正在拉取实时账本。", "Connected to host; requesting live ledger."));
             }
-            catch
-            {
-            }
+            catch { }
         }
 
         private void UnregisterClient()
