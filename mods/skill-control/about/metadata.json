@@ -1,0 +1,12 @@
+{
+  "id": "com.yemengqi.shapeofdreams.skillcontrol",
+  "name": "Skill Control & Combat Insight",
+  "author": "yemengqi",
+  "modVer": "0.6.0",
+  "supportedGameVer": [
+    "*"
+  ],
+  "assemblies": [
+    "bin/Release/ShapeOfDreamsSkillControl.dll"
+  ]
+}

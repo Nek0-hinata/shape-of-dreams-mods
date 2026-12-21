@@ -1,0 +1,178 @@
+1.4.4 — Native entry saves and pooled status icons / 原生入口存档与状态图标回收
+- Freeze the game's native next-room checkpoint, then archive after loading. Preserve collected inventory without marking unfinished rooms as revisits.
+- 保留游戏原生下一关入口存档，加载后归档；保存已拾取物品，避免未通关房间被标为重访。
+- Manual and timed saves now respect native mid-run save eligibility; timed saving waits during unsafe states.
+- 手动与定时保存遵守游戏原生安全条件；不安全时定时保存等待。
+- Return old HUD icons to the native pool; unregister destroyed icon updates to stop repeated exceptions.
+- 旧状态图标归还原生对象池，移除已销毁图标的更新，避免反复报错。
+- New entry saves are explicitly marked. Existing archives are preserved; already-missing historical contents are not invented or repaired automatically.
+- 新入口档有明确类型标记；保留旧档，不虚构或自动补写历史缺失内容。
+- Validated against copied real archives and isolated Unity production paths. Full multiplayer/boss/exit gameplay still needs live testing. Restart with 1.4.4 on every participant.
+- 已通过真实存档副本和隔离 Unity 的生产流程验证；完整联机、Boss 与出口仍需对局实测。全员更新 1.4.4 后重启。
+
+1.4.3 — Faster repeated opening / 优化反复打开的卡顿
+- Reuse the native manager window and save rows; suspend hidden-page refreshes and remove duplicate section refreshes.
+- 复用原生管理器窗口与存档按钮，暂停隐藏页面刷新，减少页签切换的重复刷新。
+- Cache unchanged manifests and localized summaries; invalidate on metadata/Continue changes. Refresh forces a fresh disk read; legacy profile fallback stays live.
+- 缓存未变化的清单与本地化摘要；清单或 Continue 变化后失效。“刷新”强制重读，旧档档案身份回退仍实时读取。
+- Rebuild only the save list layout. First opening still creates the UI. Existing integrity validation and safety backups remain in the restoration path.
+- 仅重建存档列表布局，首次打开仍需创建界面；恢复流程继续执行完整性检查与安全备份。
+- 185 checks pass, including actual production UI reuse in isolated Unity. Repeated-open median: 125.848 ms before, 0.767 ms after, with 30 synthetic 256 KiB saves and minimal widgets; not an in-game timing guarantee.
+- 185 项检查通过，包含隔离 Unity 中实际界面复用。30 个 256 KiB 测试存档和简化控件下，反复打开中位数由 125.848 毫秒降至 0.767 毫秒，不代表游戏内耗时保证。
+- Version 1.4.3 on every co-op participant; restart after updating. Chinese/English descriptions correspond, and the three real screenshots are retained.
+- 联机全员须使用 1.4.3，更新后重启。中英文简介逐项对应，保留三张真实游戏截图。
+
+1.4.2 — Game r.1.4.0.13_s compatibility / 游戏新版兼容
+- Bind the status-icon patch by argument position, fixing initialization after the game's obj-to-effect rename.
+- 按参数位置绑定状态图标补丁，修复游戏将 obj 改名为 effect 后的初始化失败。
+- Update mod metadata, assembly versions and co-op recovery negotiation to 1.4.2. Every participant must update.
+- 模组、程序集与联机恢复协商版本统一为 1.4.2，联机全员须更新。
+- The old DLL reproduces the error; the fixed DLL passes isolated Unity patch installation and official Continue/title checks, alongside storage, protocol, stage, mode, snapshot and language checks.
+- 旧 DLL 复现原错误；新版通过隔离 Unity 补丁安装和官方继续/标题检查，以及存档、协议、过关、恢复模式、快照和语言检查。
+- Align Chinese/English Workshop and in-game descriptions, documenting verified scope, recovery choices and the current instructional gallery.
+- 对齐工坊与游戏内中英文简介，明确验证范围、恢复方式和现有操作示意图。
+- Multiplayer recovery remains a preview; full gameplay and other-mod combinations need live testing.
+- 联机恢复仍为预览能力，完整对局与其他模组组合仍需实测。
+
+1.4.1 — Chinese / English UI and real-page gallery
+- Follow the selected game language instead of the operating system recommendation.
+- Centralize Chinese and English labels; refresh notifications, dialogs, official save summaries and dates after language changes.
+- Preserve user-written save names and custom tags. Use English fallback for unsupported UI languages.
+- Fit long confirmation titles and buttons using native text sizing.
+- Replace schematic gallery images with an introduction plus actual game pages.
+1.4.0 (preview)
+- Fixed clipped Protect/Delete labels and Auto-save headings at the current native UI scale; verified in the actual title menu.
+- Added a redesigned cover, four labeled instructional gallery images, and a bilingual step-by-step Workshop guide for the existing item.
+- Fixed Set as Continue leaving the official title button hidden; refresh official validation and labels immediately.
+- Added title-menu Save Manager entry. Continue, Restore Together and Direct Restore are on the Saves page with separate protect/delete actions.
+- Capture the current room using the official mid-run ordering, collect rejoin data, and require complete records for every connected player.
+- Observe caught game serialization errors; reject partial snapshots and verify restored heroes, currencies, inventory and upgrade progress.
+- Refuse full scene rebuild when an old save omitted its current room; keep Continue/direct options with a missing-room explanation.
+- Retain stage-save re-entry/retry tracking, transport connections, direct-mode cleanup protection and failure write blocking.
+- Automated data/protocol/storage checks and isolated Unity official Continue tests pass. Real multiplayer, full native UI/controller and reward restoration still require gameplay validation.
+1.3.0 (preview)
+- Added Direct Restore (Legacy) alongside Restore Together, preserving the original ApplyGameData path without restarting the session or recreating game managers.
+- Both modes share integrity checks, fresh backups, same-version party coordination and stage-save recovery; direct mode has its own explanation and confirmation.
+- Protected newly restored actors from the previous-room cleanup loop during direct restore only. Unsupported cleanup patterns refuse direct mode before modifying progress.
+- Distinct client commands prevent a direct-mode client from clearing its game package. Completion checks retained/rebuilt packages and the new target room.
+- Fixed stale fallback UI text referring to session restart.
+- 101 automated checks pass. Direct/co-op gameplay, rewards, UI/controller and other-mod behavior still require live validation.
+1.2.1 (preview)
+- Restored stage-save tracking after Continue/re-entry and successful connected restore, using stable progress polling alongside room callbacks.
+- Removed the fixed post-load blackout; initial/restored rooms remain excluded while the next normal advance is eligible immediately.
+- Track session, run, zone and transition identities, including reused node numbers.
+- Retry transient snapshot failures twice at five-second intervals; report persistent errors without disabling future stage saves.
+- Rebind startup settings when the active save directory becomes ready, and write settings back to the loaded path.
+- Passed 24 stage tracking tests, 15 storage tests, 20 restore barrier tests and 23 compiled-flow checks. Live gameplay verification is still pending.
+1.2.0 (preview)
+- Replaced the in-game session-restart action with coordinated scene rebuilding that preserves transport connections and player identities.
+- Requires the same Save Manager version on every participant and the same party as the saved roster.
+- Added preparation, cleanup and loaded-room acknowledgement barriers with operation tokens and timeouts.
+- Uses existing game RPC envelopes for compatibility checks, avoiding unknown message IDs that would disconnect older clients.
+- Keeps the loading screen until everyone verifies the target room. Partial failure blocks save writes and never automatically restarts the session.
+- Compilation, protocol tests and compiled-flow checks pass. Real multiplayer gameplay and other-mod lifecycle compatibility remain unverified.
+1.1.0
+- Fixed stale save success reports by verifying official Continue writes on disk.
+- Added atomic file replacement, SHA-256 integrity checks, exact slot file selection, and profile checks for every restore path.
+- Blocked saves and reload actions during session recovery and room transitions; failed restart restores previous Continue data.
+- Added browsable safety backups, save protection, and name/tag search. Protected saves survive automatic rotation, bulk cleanup, and deletion.
+- Fixed confirmation target changes, modal cleanup, controller focus return, scroll retention, and lost pending settings.
+- Continue activation is available outside a running session; use In-game Load during a run to avoid later autosaves overwriting the activated save.
+- Corrected the current game's parameterless Continue validation call and preserved Continue achievement data.
+- Retained the game's DewGUI widgets, added small-screen fitting, and made Cancel the default confirmation focus.
+1.0.0
+- Major rework of the original Shape of Dreams Save Manager Workshop release.
+- Renamed the mod to Dreamtrace — Save Manager while preserving the original Workshop item and subscriber upgrade path.
+- Added a dedicated game-native Save Manager page from the ESC menu and F9, replacing the compressed Settings injection.
+- Added automatic snapshots after every cleared stage and a configurable 1–50 automatic-save cap for each run.
+- Rebuilt in-game restore around a validated full-session restart with safety backups, transition guards, and Continue fallback.
+- Added protection against disappearing dynamic rewards such as the Well and Maw of Doom after restore.
+- Removed the game's misleading "Continue progress will be lost" prompt while an armed in-game restore advances through the lobby; normal new-run warnings are unchanged.
+- Added duplicate status-icon cleanup after hot reload and simplified guarded Mod reload tools.
+- Added complete Simplified Chinese and English localization, refreshed layout, and new Dreamtrace branding.
+
+0.6.4
+- Renamed the mod to Dreamtrace — Save Manager (梦痕档案).
+- Added a new memory-crystal icon and workshop cover built around save slots, branching journeys, and safe restoration.
+- Rewrote the Simplified Chinese and English descriptions with a concise feature overview and clearer safety expectations.
+
+0.6.3
+- Removed the Settings-category injection that compressed the Save Manager into the top of the official Settings content area.
+- Added Save Manager directly after Settings in the ESC menu; F9 opens the same dedicated DewGUI window.
+- Reworked Saves, Auto-save, and In-game Load into compact, single-line layouts with bounded text auto-sizing and ellipsis safeguards.
+- Shortened Chinese and English copy, removed self-descriptive native-UI text, separated selected-save state from filters, and split primary actions from cleanup actions.
+- Preserved full-session in-game restore, stage auto-save, per-run retention, safety backups, status-icon repair, and internationalization.
+
+0.6.2
+- Replaced unsafe in-place ApplyGameData hot-loading with a full current-session restart that uses the game's official Continue lifecycle.
+- Fixed dynamic room rewards such as the Well and Maw of Doom disappearing after an in-game restore.
+- Preserved save/profile validation, safety backups, per-stage auto-save suppression, timeout recovery, and duplicate status-icon repair.
+- Added clear Simplified Chinese and English warnings that solo briefly fades to black and co-op players reconnect during an in-game load.
+
+0.6.1
+- Prevented the official status-effect HUD from retaining a second icon for the same live effect.
+- Added post-hot-load repair passes that remove orphaned and duplicate status-effect icons while preserving one icon for every current effect.
+- The repair also runs after a Mod hot reload, so icons accumulated by an older build are cleaned automatically.
+
+0.6.0
+- Rebuilt the visible Save Manager with the game's own DewGUI widget library, matching the same native approach used by MorePlayers.
+- Replaced the small dashboard/card skin with official text, buttons, toggle checks, dropdowns, input fields, scroll views, focus behavior, sound, and controller feedback.
+- Added native Saves, Auto-save, and Hot-load & Tools sections inside the official sixth Settings category.
+- Connected auto-save changes to the official bottom Apply button and the official Reset to Default action.
+- Replaced confirmation checkboxes with official modal confirmation windows for delete, clear, hot-load, and mod reload actions.
+- Changed F9 fallback to a DewGUI native window instead of the legacy custom AssetBundle panel.
+
+0.5.2
+- Added 存档管理 / Save Manager as the sixth native tab beside Custom Mods in the official Settings page.
+- Extended the game's UI_ToggleGroup and categoryObjects array so the manager uses the official central content panel, Canvas, Back area, and Apply area instead of an overlay.
+- Disabled the standalone backdrop and drag behavior while embedded; F9 restores the original parent, geometry, backdrop, and dragging for standalone use.
+
+0.5.1
+- Added 存档管理 / Save Manager directly to the official Esc pause menu by cloning the game's Settings entry.
+- Preserved native pause-menu visuals, button feedback, audio, controller navigation, and focus behavior.
+- Esc/controller Back now returns to the pause-menu list instead of resuming the run; F9 remains available as a direct shortcut.
+- Added clean navigation restoration for in-game Mod reloads and a lighter backdrop while embedded in the pause menu.
+
+0.5.0
+- Replaced the primary IMGUI window with an exact-version Unity 6000.0.58f2 AssetBundle/uGUI interface; the old window remains as an automatic fallback.
+- Added a high-contrast, game-native four-page layout with a denser opaque background, responsive scaling, keyboard close, draggable window, and dynamic save cards.
+- Integrated Dew.UI window behavior plus native button audio/effects when the game exposes compatible components.
+- Added complete Simplified Chinese / English localization and a Chinese system-font fallback.
+- Connected stage auto-save, per-run limits, library filters, confirmations, recovery tools, and guarded in-game hot-load to the new interface.
+
+0.4.1
+- Added automatic Simplified Chinese / English localization that follows the game's language.
+- Localized every panel, action, warning, status message, save tag, node label, date, and console description.
+- Added a 97% opaque dark window layer and brighter text colors for much stronger readability.
+
+0.4.0
+- Rebuilt the F9 window into Overview, Save Library, Auto-save, and Hot-load/Tools tabs.
+- Added automatic snapshots after advancing to the next node; initial loads and hot-loads are ignored.
+- Changed auto-save rotation to a per-run limit keyed by runId. Manual slots and other runs are preserved.
+- Added configurable safety-backup rotation and confirmation before clearing auto-saves.
+- Hardened in-game hot-load with profile/data validation, transition guards, auto-save suppression, progress timeout, and baseline recovery.
+- Fixed same-second slot collisions, incomplete slots without Continue data, and selection drift after refresh.
+
+0.3.0
+- Added auto-save: configurable interval, rotating slot cap, only fires inside an active run.
+- Added delete confirmation checkbox to avoid accidental slot removal.
+- Added 立即清理所有自动存档 and 立即触发一次自动保存 buttons.
+- Added sod_autosave console command and persisted settings to config.json.
+
+0.2.0
+- Added Solo, Co-op, and custom slot tags.
+- Added optional in-game hot-load behind a warning confirmation.
+- Added Reload All Mods tool using the game's active mod reload entry point when available.
+- Added a compatibility recovery helper for damage-meter state issues.
+- Added Steam Workshop icon and preview image.
+
+0.1.1
+- Disabled unsafe default hot-load behavior.
+- Restores now default to activating a slot as the game's Continue save.
+
+0.1.0
+- Initial local multi-slot snapshot manager.
+- Added F5 quick save, F8 latest restore, and F9 manager panel.
+- Added safety backups before restore.
+
+

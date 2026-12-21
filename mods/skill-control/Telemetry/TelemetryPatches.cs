@@ -1,0 +1,368 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using System.Reflection.Emit;
+using HarmonyLib;
+
+namespace ShapeOfDreamsSkillControl
+{
+    [HarmonyPatch(typeof(Actor), "DealDamage", new[]
+    {
+        typeof(DamageData),
+        typeof(Entity),
+        typeof(ReactionChain),
+    })]
+    internal static class ActorDealDamagePatch
+    {
+        private static void Prefix(Actor __instance, DamageData __0, Entity __1, ReactionChain __2, out DamageTraceFrame __state)
+        {
+            __state = TelemetryRuntime.BeginDeal(__instance, __0, __1, __2);
+        }
+
+        private static Exception Finalizer(Exception __exception, DamageTraceFrame __state)
+        {
+            TelemetryRuntime.EndDeal(__state, __exception == null);
+            return __exception;
+        }
+    }
+
+    [HarmonyPatch]
+    internal static class ProcessDealtDamagePhasePatch
+    {
+        private static MethodBase TargetMethod()
+        {
+            return AccessTools.Method(
+                typeof(Actor),
+                "ProcessDealtDamage",
+                new[] { typeof(DamageData).MakeByRefType(), typeof(Entity) });
+        }
+
+        private static void Prefix(out TracePhase __state)
+        {
+            __state = TelemetryRuntime.EnterPhase(TracePhase.Outgoing);
+        }
+
+        private static Exception Finalizer(Exception __exception, TracePhase __state)
+        {
+            TelemetryRuntime.ExitPhase(__state);
+            return __exception;
+        }
+    }
+
+    [HarmonyPatch]
+    internal static class ProcessReceivedDamagePhasePatch
+    {
+        private static MethodBase TargetMethod()
+        {
+            return AccessTools.Method(
+                typeof(Entity),
+                "ProcessReceivedDamage",
+                new[] { typeof(DamageData).MakeByRefType(), typeof(Actor) });
+        }
+
+        private static void Prefix(out TracePhase __state)
+        {
+            __state = TelemetryRuntime.EnterPhase(TracePhase.Incoming);
+        }
+
+        private static Exception Finalizer(Exception __exception, TracePhase __state)
+        {
+            TelemetryRuntime.ExitPhase(__state);
+            return __exception;
+        }
+    }
+
+    [HarmonyPatch(typeof(FinalDamageData), MethodType.Constructor, new[]
+    {
+        typeof(DamageData),
+        typeof(float),
+        typeof(Entity),
+    })]
+    internal static class FinalDamageDefensePatch
+    {
+        private static void Postfix(ref FinalDamageData __instance, DamageData __0, Entity __2)
+        {
+            TelemetryRuntime.CaptureDefense(__0, __instance, __2);
+        }
+    }
+
+    [HarmonyPatch(typeof(Actor), "InvokeOnDealDamage", new[] { typeof(EventInfoDamage) })]
+    internal static class DealDamageEventPatch
+    {
+        private static void Prefix(EventInfoDamage __0)
+        {
+            TelemetryRuntime.CompleteDamage(__0);
+        }
+    }
+
+    [HarmonyPatch]
+    internal static class DamageProcessorGroupPatch
+    {
+        private static IEnumerable<MethodBase> TargetMethods()
+        {
+            Type groupType = typeof(DataProcessorGroup<DamageData, Actor, Entity>);
+            MethodInfo process = AccessTools.Method(groupType, "Process");
+            if (process != null)
+            {
+                yield return process;
+            }
+            MethodInfo processMerged = AccessTools.Method(groupType, "ProcessMerged");
+            if (processMerged != null)
+            {
+                yield return processMerged;
+            }
+        }
+
+        internal static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, MethodBase __originalMethod)
+        {
+            MethodInfo tracked = AccessTools.Method(typeof(TelemetryRuntime), "InvokeTracked");
+            int replacements = 0;
+
+            foreach (CodeInstruction instruction in instructions)
+            {
+                MethodInfo called = instruction.operand as MethodInfo;
+                bool isProcessorInvoke = instruction.opcode == OpCodes.Callvirt
+                    && called != null
+                    && called.Name == "Invoke"
+                    && called.DeclaringType != null
+                    && called.DeclaringType.IsGenericType
+                    && called.DeclaringType.GetGenericTypeDefinition() == typeof(DataProcessor<,,>);
+                if (isProcessorInvoke)
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = tracked;
+                    replacements++;
+                }
+                yield return instruction;
+            }
+
+            if (replacements == 0)
+            {
+                string name = __originalMethod == null ? "unknown" : __originalMethod.Name;
+                throw new InvalidOperationException(
+                    "Native damage processor Invoke call not found in " + name + "; hook aborted.");
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(AbilityInstance), "CreateDamage", new[]
+    {
+        typeof(DamageData.SourceType),
+        typeof(ScalingValue),
+        typeof(float),
+    })]
+    internal static class AbilityCreateDamagePatch
+    {
+        private static void Postfix(AbilityInstance __instance, ScalingValue __1, ref DamageData __result)
+        {
+            if (__instance == null) return;
+            TelemetryRuntime.RecordCreatedScaling(__result.actor, __1, __instance.statEntity, __instance.effectiveLevel);
+        }
+    }
+
+    [HarmonyPatch(typeof(SkillTrigger), "CreateDamage", new[]
+    {
+        typeof(DamageData.SourceType),
+        typeof(ScalingValue),
+        typeof(float),
+    })]
+    internal static class SkillCreateDamagePatch
+    {
+        private static void Postfix(SkillTrigger __instance, ScalingValue __1, ref DamageData __result)
+        {
+            if (__instance == null) return;
+            TelemetryRuntime.RecordCreatedScaling(__result.actor, __1, __instance.statEntity, __instance.effectiveLevel);
+        }
+    }
+
+    [HarmonyPatch(typeof(Summon), "CreateDamage", new[]
+    {
+        typeof(DamageData.SourceType),
+        typeof(ScalingValue),
+        typeof(float),
+    })]
+    internal static class SummonCreateDamagePatch
+    {
+        private static void Postfix(Summon __instance, ScalingValue __1, ref DamageData __result)
+        {
+            if (__instance == null) return;
+            TelemetryRuntime.RecordCreatedScaling(__result.actor, __1, __instance.statEntity, __instance.effectiveLevel);
+        }
+    }
+
+    [HarmonyPatch]
+    internal static class DamageInstanceOnHitPatch
+    {
+        private static MethodBase TargetMethod()
+        {
+            return AccessTools.Method(typeof(DamageInstance), "OnHit", new[] { typeof(Entity) });
+        }
+
+        private static void Prefix(DamageInstance __instance, Entity __0, out ScalingCapture __state)
+        {
+            __state = null;
+            if (__instance == null || __0 == null)
+            {
+                return;
+            }
+            float extra = __instance.strengthMultiplier;
+            if (__instance.multiplyDamageByMaxHp)
+            {
+                extra *= __0.maxHealthBeforeOverride;
+            }
+            if (__0 is Hero)
+            {
+                extra *= __instance.heroDamageMultiplier;
+            }
+            if (__0 is Monster)
+            {
+                extra *= __instance.monsterDamageMultiplier;
+            }
+            __state = TelemetryRuntime.BeginScalingCapture(
+                __instance,
+                __instance.dmgFactor,
+                __instance.statEntity,
+                __instance.effectiveLevel,
+                extra);
+        }
+
+        private static Exception Finalizer(Exception __exception, ScalingCapture __state)
+        {
+            TelemetryRuntime.EndScalingCapture(__state);
+            return __exception;
+        }
+    }
+
+    [HarmonyPatch]
+    internal static class BasicAttackHitScalingPatch
+    {
+        private static MethodBase TargetMethod()
+        {
+            return AccessTools.Method(
+                typeof(Actor),
+                "DoBasicAttackHit",
+                new[]
+                {
+                    typeof(Entity),
+                    typeof(Entity),
+                    typeof(bool),
+                    typeof(bool),
+                    typeof(float),
+                    typeof(float),
+                    typeof(ActionRef<DamageData>),
+                });
+        }
+
+        private static void Prefix(Actor __instance, Entity __0, float __4, out ScalingCapture __state)
+        {
+            __state = null;
+            if (__instance == null || __0 == null)
+            {
+                return;
+            }
+            ScalingValue sv = new ScalingValue();
+            sv.adFactor = 1f;
+            __state = TelemetryRuntime.BeginScalingCapture(__instance, sv, __0, 1, __4);
+        }
+
+        private static Exception Finalizer(Exception __exception, ScalingCapture __state)
+        {
+            TelemetryRuntime.EndScalingCapture(__state);
+            return __exception;
+        }
+    }
+
+    [HarmonyPatch(typeof(Actor), "InvokeOnDoHeal", new[] { typeof(EventInfoHeal) })]
+    internal static class HealEventPatch
+    {
+        private static void Prefix(EventInfoHeal __0)
+        {
+            TelemetryRuntime.CompleteHeal(__0);
+        }
+    }
+
+    [HarmonyPatch(typeof(Actor), "InvokeOnGiveShield", new[] { typeof(EventInfoShield) })]
+    internal static class ShieldEventPatch
+    {
+        private static void Prefix(EventInfoShield __0)
+        {
+            TelemetryRuntime.CompleteShield(__0);
+        }
+    }
+
+    [HarmonyPatch(typeof(GameManager), "OnStart")]
+    internal static class RunStartedPatch
+    {
+        private static void Postfix()
+        {
+            ShapeOfDreamsSkillControl mod = ShapeOfDreamsSkillControl.Instance;
+            if (mod != null) mod.NotifyRunStarted();
+        }
+    }
+
+    [HarmonyPatch(typeof(ZoneManager), "InvokeOnZoneLoaded")]
+    internal static class MapLoadedPatch
+    {
+        private static void Prefix()
+        {
+            ShapeOfDreamsSkillControl mod = ShapeOfDreamsSkillControl.Instance;
+            if (mod != null) mod.NotifyMapLoaded();
+        }
+    }
+
+    [HarmonyPatch(typeof(ZoneManager), "InvokeOnRoomLoaded")]
+    internal static class RoomLoadedPatch
+    {
+        private static void Prefix()
+        {
+            ShapeOfDreamsSkillControl mod = ShapeOfDreamsSkillControl.Instance;
+            if (mod != null) mod.NotifyRoomLoaded();
+        }
+    }
+
+    [HarmonyPatch]
+    internal static class LoadoutChangePatch
+    {
+        private static IEnumerable<MethodBase> TargetMethods()
+        {
+            yield return AccessTools.Method(typeof(HeroSkill), "EquipGem");
+            yield return AccessTools.Method(typeof(HeroSkill), "UnequipGem");
+            yield return AccessTools.Method(typeof(HeroSkill), "EquipSkill");
+            yield return AccessTools.Method(typeof(HeroSkill), "UnequipSkill");
+            yield return AccessTools.Method(typeof(Gem), "OnQualityChange");
+            yield return AccessTools.Method(typeof(SkillTrigger), "OnLevelChange");
+        }
+
+        private static void Postfix(object __instance)
+        {
+            ShapeOfDreamsSkillControl mod = ShapeOfDreamsSkillControl.Instance;
+            if (mod == null || mod.Combat == null)
+            {
+                return;
+            }
+            Hero hero = null;
+            HeroSkill hs = __instance as HeroSkill;
+            if (hs != null)
+            {
+                hero = hs.entity as Hero;
+            }
+            else
+            {
+                Gem gem = __instance as Gem;
+                if (gem != null)
+                {
+                    hero = gem.owner;
+                }
+                else
+                {
+                    SkillTrigger st = __instance as SkillTrigger;
+                    if (st != null)
+                    {
+                        hero = st.owner;
+                    }
+                }
+            }
+            mod.Combat.NotifyLoadoutChanged(hero);
+        }
+    }
+}

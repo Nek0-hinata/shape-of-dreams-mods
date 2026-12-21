@@ -1,0 +1,119 @@
+梦痕档案 · Dreamtrace — Save Manager
+
+为《梦之形》管理单人和联机存档，自动保留下一关入口，从主菜单继续或在局内恢复。界面跟随游戏中英文设置，沿用原创意工坊条目。
+
+1.4.4 修复
+
+修复自动存档将未通关房间写为已访问，导致恢复时房间被视为已通关的问题。改用游戏原生入口数据，避免这个原因引起的 Boss 跳过和出口异常。旧状态图标改为回收，并清理失效更新，减少恢复后的反复报错。保留打开窗口的缓存优化。
+
+已用问题双人存档副本、当前游戏程序集和隔离 Unity 验证入口归档及房间分类。完整 Boss、出口、队友重连和其他模组组合仍需对局实测。更新后重启，联机全员使用 1.4.4。
+
+快速上手
+
+
+
+• 订阅，在「自定义模组」启用 Dreamtrace 并重启。主菜单或 Esc → 存档管理；F9 开关窗口。
+
+• 房间通关且结算完成后，F5 快速保存，或在存档页命名保存。战斗或临时存档锁期间会拒绝不安全的快照。联机由房主保存。
+
+• 选中存档后，同页可设为继续游戏或选择局内恢复。F8 在未进行对局时激活当前档案的最新可用存档。
+
+
+
+保存下一关入口
+
+在自动存档页开启「保存下一关入口」，设置单局上限（1–50）并应用。游戏切关时保留原生存档，加载完成后归档；保存上一关已拾取物品，恢复到新关卡事件开始前。本关后来获得的东西需要后续存档。
+
+首次进入与恢复只建立基准，下一次正常推进继续保存。缺少原生入口数据时跳过不安全的替代快照。定时保存是独立可选项，会等待安全状态；轮换只清理本局未保护的自动档。
+
+三种恢复方式
+
+
+
+• 设为继续游戏：主菜单选档并激活，关闭管理器后点官方继续游戏。入口档从该关入口开始。
+
+• 保持连接并加载：房主核对版本与队伍，备份后保留连接与玩家身份，重建游戏场景。支持完整房间档与新版原生入口档。
+
+• 直接局内重载：复用管理器并重载目标房间，可能残留奖励或其他模组状态；有独立确认。局内恢复前须能安全保存当前进度。
+
+
+
+联机与旧档
+
+局内恢复须全员启用相同版本，当前队伍与存档队伍一致；切房或有人进出时暂停或拒绝操作。联机恢复仍为预览能力。
+
+旧版异常过关档仍保留，但更新不能补回未保存的历史内容。建议在正常推进后使用新版入口档；缺少房间数据且并非新版入口档的旧快照不能保证完整重建。
+
+存档库与保护
+
+按名称或标签搜索，筛选自动档、保护档与安全备份。保护可避免轮换和批量清理；删除前须取消保护并确认。未变化的列表和摘要使用缓存，点刷新可重新读盘。
+
+安全备份与文件
+
+恢复前创建安全备份。部分恢复失败会暂停写档，请按提示确认场景，必要时回主菜单恢复备份。恢复只替换当局 Continue，不回滚账号解锁、设置和累计统计。
+
+本地文件位于游戏存档目录 QuickSave/ShapeOfDreamsSaveManager：Slots 为快照，SafetyBackups 为恢复前备份。订阅模组不等于备份个人存档。
+
+语言与实拍图
+
+界面和通知跟随游戏中英文设置，其他语言回退英文；自定义名称与标签保持原文。三张实拍图展示存档、自动存档与更多工具，部分标签沿用旧版本。
+
+梦痕档案 · Dreamtrace — Save Manager — English
+
+Manage solo and co-op saves in Shape of Dreams, preserve next-room entry checkpoints, and resume from the title or recover in-game. Chinese/English UI follows the game setting. Same Workshop item.
+
+1.4.4 fixes
+
+Fixes stage snapshots marking unfinished rooms as visited, which made restores treat them as cleared. Uses native entry data to address boss skipping and exit problems caused by this mismatch. Returns stale status icons to their pool and removes invalid updates to prevent repeated errors. Retains window caching.
+
+Checked with copies of the reported co-op saves, current game assemblies and isolated Unity entry/archive and room-classification tests. Full boss/exit gameplay, teammate reconnects and other-mod combinations still need live testing. Restart after updating; all participants need 1.4.4.
+
+Quick start
+
+
+
+• Subscribe, enable Dreamtrace under Custom Mods and restart. Title/Esc → Save Manager; F9 toggles the window.
+
+• After clearing a room and finishing its events, use F5 or name a save on the Saves page. Combat and temporary save locks block unsafe snapshots. The host saves in co-op.
+
+• Select a save to set Continue or choose in-game recovery on the same page. Outside a run, F8 activates the current profile's newest available save.
+
+
+
+Save the next room's entry
+
+Enable Save the next room's entry on Auto-save, choose a per-run limit of 1–50 and apply. Freezes the game's native transition checkpoint and archives it after loading. Keeps items collected in the previous room and resumes before new-room events. Later gains require a later save.
+
+Initial entry and restoration establish a baseline; saving resumes on the next normal advance. Missing native data never falls back to an unsafe snapshot. Timed saving is optional and waits for a safe state. Rotation removes only this run's unprotected auto-saves.
+
+Three recovery options
+
+
+
+• Set as Continue: select and activate a save at the title, close the manager and choose the official Continue action. Entry saves resume at the room's entrance.
+
+• Restore Together: the host checks versions and party, backs up, then rebuilds the game scene while retaining connections and player identities. Supports complete room snapshots and new native entry saves.
+
+• Direct Restore: reuses managers and reloads the target room. Reward or other-mod state may remain; this has a separate confirmation. In-game recovery requires safely saving the current progress first.
+
+
+
+Co-op and older saves
+
+In-game recovery requires the same mod version on every participant and a party matching the save. Room transitions and players joining/leaving pause or block operations. Co-op recovery remains a preview.
+
+Existing faulty stage saves are preserved, but an update cannot reconstruct unsaved history. Prefer new entry saves after normal progress. Older snapshots missing room data, without a new native entry marker, cannot guarantee complete rebuilding.
+
+Save library and protection
+
+Search names or tags; filter auto-saves, protected saves and safety backups. Protection prevents rotation and bulk cleanup; deletion requires unprotecting and confirming. Unchanged rows and summaries are cached; Refresh rereads disk data.
+
+Safety backups and files
+
+Creates a safety backup before recovery. Partial failures pause writes; follow the prompt and return to the title to recover a backup if needed. Recovery replaces the run's Continue data, without rolling back account unlocks, settings or total statistics.
+
+Local files: QuickSave/ShapeOfDreamsSaveManager in the game's save directory. Slots holds snapshots; SafetyBackups holds pre-recovery backups. Subscribing does not back up personal saves.
+
+Language and real screenshots
+
+UI and messages follow the game's Chinese/English setting; other languages fall back to English. Custom names and tags are preserved. Three real screenshots show Saves, Auto-save and More Tools; some labels reflect the earlier version.

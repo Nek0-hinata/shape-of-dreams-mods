@@ -1,0 +1,13 @@
+{
+  "id": "com.yemengqi.shapeofdreams.savemanager",
+  "name": "Dreamtrace — Save Manager / 梦痕档案",
+  "author": "yemengqi",
+  "modVer": "1.4.4",
+  "supportedGameVer": [
+    "*"
+  ],
+  "assemblies": [
+    "bin/Release/ShapeOfDreamsSaveManager.dll"
+  ]
+}
+

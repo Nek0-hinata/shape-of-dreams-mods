@@ -1,0 +1,9 @@
+* text=auto
+*.cs text eol=lf
+*.ps1 text eol=crlf
+*.md text eol=lf
+*.json text eol=lf
+*.csproj text eol=lf
+*.sln text eol=lf
+*.png binary
+mods/save-manager/assets/savemanager_ui binary

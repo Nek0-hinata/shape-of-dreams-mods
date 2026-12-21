@@ -1,0 +1,33 @@
+# Build outputs & IDE caches
+**/bin/
+**/obj/
+*.dll
+*.pdb
+*.user
+*.suo
+.vs/
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
+
+# Logs & temporary files
+*.log
+*.tmp
+*.bak
+
+# Root historical QA / staging folders
+/build-temp/
+/release/
+/qa-*/
+
+# Per-mod temp, QA, workshop staging, and legacy Unity projects
+mods/*/build-temp/
+mods/*/qa/
+mods/*/workshop/
+mods/*/ui-project/
+
+# skill-control is zero-AssetBundle; save-manager keeps assets/savemanager_ui
+mods/skill-control/assets/
+mods/save-manager/assets/*.manifest
+mods/save-manager/assets/assets

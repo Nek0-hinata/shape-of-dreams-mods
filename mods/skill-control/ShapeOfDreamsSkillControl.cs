@@ -1,0 +1,245 @@
+using System;
+using System.IO;
+using HarmonyLib;
+using Newtonsoft.Json;
+using UnityEngine;
+
+namespace ShapeOfDreamsSkillControl
+{
+    public sealed class ShapeOfDreamsSkillControl : ModBehaviour
+    {
+        private const string ConfigFolderName = "ShapeOfDreamsSkillControl";
+        private const string ConfigFileName = "config.json";
+
+        internal static ShapeOfDreamsSkillControl Instance { get; private set; }
+
+        internal ModConfig Config { get; private set; }
+        internal AutoCastController AutoCast { get; private set; }
+        internal CombatLedger Combat { get; private set; }
+        internal PredictionEngine Predictor { get; private set; }
+        internal RunPersistence Persistence { get; private set; }
+        internal CombatSyncService Sync { get; private set; }
+        internal ModDiagnostics Diagnostics { get; private set; }
+        internal ModUi Ui { get; private set; }
+        internal string Status { get; private set; }
+
+        private string DataFolder
+        {
+            get { return Path.Combine(Application.persistentDataPath, ConfigFolderName); }
+        }
+
+        private string ConfigPath
+        {
+            get { return Path.Combine(DataFolder, ConfigFileName); }
+        }
+
+        internal static Type[] GetAllPatchTypes()
+        {
+            return new[]
+            {
+                // Skill Control
+                typeof(BismuthAutoCastPatch),
+                typeof(ParanoiaAutoCastPatch),
+                typeof(AutoCastQueuePatch),
+                typeof(MassCleanseInstancePatch),
+                // Telemetry
+                typeof(ActorDealDamagePatch),
+                typeof(ProcessDealtDamagePhasePatch),
+                typeof(ProcessReceivedDamagePhasePatch),
+                typeof(FinalDamageDefensePatch),
+                typeof(DealDamageEventPatch),
+                typeof(DamageProcessorGroupPatch),
+                typeof(AbilityCreateDamagePatch),
+                typeof(SkillCreateDamagePatch),
+                typeof(SummonCreateDamagePatch),
+                typeof(DamageInstanceOnHitPatch),
+                typeof(BasicAttackHitScalingPatch),
+                typeof(HealEventPatch),
+                typeof(ShieldEventPatch),
+                typeof(RunStartedPatch),
+                typeof(MapLoadedPatch),
+                typeof(RoomLoadedPatch),
+                typeof(LoadoutChangePatch),
+                // Prediction & Unified Tooltip Hooks
+                typeof(EditSkillShrineTooltipPatch),
+                typeof(SkillDescriptionTooltipPatch),
+                typeof(GemDescriptionTooltipPatch),
+            };
+        }
+
+        private void Awake()
+        {
+            Instance = this;
+            if (instance != null)
+            {
+                instance.isAlteringGameplay = true;
+            }
+
+            Config = LoadConfig();
+            Diagnostics = new ModDiagnostics(DataFolder);
+            Combat = new CombatLedger(delegate { return Config; });
+            Predictor = new PredictionEngine(Combat);
+            Persistence = new RunPersistence(Combat, SetStatus);
+            AutoCast = new AutoCastController(delegate { return Config; }, SetStatus);
+            Sync = new CombatSyncService(Combat, delegate { return Config; }, SetStatus, Diagnostics);
+            Ui = new ModUi(this);
+
+            TelemetryRuntime.Initialize(Combat, delegate { return Config; });
+            RegisterConsoleCommand(typeof(ShapeOfDreamsSkillControl).GetMethod("CmdToggleWindow"), "sod_skill_control", "Toggle Skill Control & Combat Insight.");
+            RegisterConsoleCommand(typeof(ShapeOfDreamsSkillControl).GetMethod("CmdResetStats"), "sod_skill_stats_reset", "Reset all combat insight counters.");
+            RegisterConsoleCommand(typeof(ShapeOfDreamsSkillControl).GetMethod("CmdSaveConfig"), "sod_skill_control_save", "Save settings.");
+
+            Status = Loc.T("v0.5 战斗遥测与反事实预测引擎已启动。", "v0.5 telemetry & counterfactual prediction engine ready.");
+            int failures = ApplyPatchesSafely();
+            bool uiReady = Ui.Initialize();
+            Debug.Log(string.Format(
+                "[ShapeOfDreamsSkillControl] v{0} loaded. UI={1}, patchFailures={2}, game={3}, unity={4}.",
+                typeof(ShapeOfDreamsSkillControl).Assembly.GetName().Version,
+                uiReady ? "ready" : "failed",
+                failures,
+                Application.version,
+                Application.unityVersion));
+        }
+
+        private void OnDestroy()
+        {
+            if (Ui != null) Ui.Dispose();
+            if (Persistence != null) Persistence.Dispose();
+            SaveConfig();
+            if (Sync != null) Sync.Dispose();
+            TelemetryRuntime.Shutdown();
+            NativeExpressionEvaluator.ClearResourceCache();
+            if (harmony != null) harmony.UnpatchAll(harmony.Id);
+            if (Instance == this) Instance = null;
+            if (Diagnostics != null) Diagnostics.Dispose();
+        }
+
+        private void Update()
+        {
+            if (Input.GetKeyDown(Config.ToggleWindowKey)) Ui.ToggleWindow();
+            if (Input.GetKeyDown(Config.ResetStatsKey)) ResetCombatStats();
+
+            bool anyInCombat = IsAnyHeroInCombat();
+            Combat.Tick(Time.time, anyInCombat);
+            Persistence.Update();
+            AutoCast.Update();
+            Sync.Update();
+            Diagnostics.Update();
+            Ui.Update();
+        }
+
+        public void CmdToggleWindow() { Ui.ToggleWindow(); }
+        public void CmdResetStats() { ResetCombatStats(); }
+        public void CmdSaveConfig() { SaveConfig(); }
+
+        internal void ResetCombatStats()
+        {
+            Combat.ResetAll();
+            Sync.MarkDirty();
+            Persistence.SaveSync();
+            SetStatus(Loc.T("战斗统计已重置。", "Combat statistics reset."));
+        }
+
+        internal void NotifyRunStarted()
+        {
+            Persistence.NotifyRunStarted();
+            Sync.MarkDirty();
+        }
+
+        internal void NotifyMapLoaded()
+        {
+            Combat.ResetMap();
+            Sync.MarkDirty();
+            SetStatus(Loc.T("地图和房间统计已重置。", "Map and room stats reset."));
+        }
+
+        internal void NotifyRoomLoaded()
+        {
+            Combat.ResetRoom();
+            Sync.MarkDirty();
+            SetStatus(Loc.T("房间统计已重置。", "Room stats reset."));
+        }
+
+        internal void SaveConfig()
+        {
+            try
+            {
+                Directory.CreateDirectory(DataFolder);
+                File.WriteAllText(ConfigPath, JsonConvert.SerializeObject(Config, Formatting.Indented));
+                SetStatus(Loc.T("设置已保存。", "Settings saved."));
+            }
+            catch (Exception ex)
+            {
+                SetStatus(Loc.T("保存设置失败：", "Failed to save settings: ") + ex.Message);
+            }
+        }
+
+        internal void SetStatus(string value)
+        {
+            Status = value ?? string.Empty;
+        }
+
+        private ModConfig LoadConfig()
+        {
+            try
+            {
+                if (File.Exists(ConfigPath))
+                {
+                    ModConfig loaded = JsonConvert.DeserializeObject<ModConfig>(File.ReadAllText(ConfigPath));
+                    if (loaded != null)
+                    {
+                        loaded.Normalize();
+                        return loaded;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[ShapeOfDreamsSkillControl] Config load failed: " + ex.Message);
+            }
+            ModConfig defaults = new ModConfig();
+            defaults.Normalize();
+            return defaults;
+        }
+
+        private static bool IsAnyHeroInCombat()
+        {
+            try
+            {
+                if (DewPlayer.gamePlayers == null) return false;
+                for (int i = 0; i < DewPlayer.gamePlayers.Count; i++)
+                {
+                    DewPlayer p = DewPlayer.gamePlayers[i];
+                    if (p != null && p.hero != null && p.hero.isInCombat) return true;
+                }
+            }
+            catch
+            {
+            }
+            return false;
+        }
+
+        private int ApplyPatchesSafely()
+        {
+            Type[] patchTypes = GetAllPatchTypes();
+            int failures = 0;
+            for (int i = 0; i < patchTypes.Length; i++)
+            {
+                Type patchType = patchTypes[i];
+                try
+                {
+                    harmony.CreateClassProcessor(patchType).Patch();
+                }
+                catch (Exception ex)
+                {
+                    failures++;
+                    Debug.LogError(string.Format(
+                        "[ShapeOfDreamsSkillControl] Patch {0} failed: {1}",
+                        patchType.Name,
+                        ex));
+                }
+            }
+            return failures;
+        }
+    }
+}
