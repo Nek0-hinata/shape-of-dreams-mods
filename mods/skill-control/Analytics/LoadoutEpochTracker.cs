@@ -24,8 +24,6 @@ namespace ShapeOfDreamsSkillControl
         public float PostArmorRatioChain;
         public float PostArmorIndependent;
 
-        // TODO-v2-wire-strip: still serialized by Network/CombatSyncProtocol.cs
-        public float PreDefenseDirect;
         public float EffectiveHealing;
         public float Overhealing;
         public float ShieldGranted;
@@ -170,8 +168,6 @@ namespace ShapeOfDreamsSkillControl
         public string GemKey;
         public string GemTypeName;
         public int Slot;
-        // TODO-v2-wire-strip: still serialized by Network/CombatSyncProtocol.cs
-        public int GemInstanceId;
         public float DirectProcDamage;
         public float DirectProcChainDamage;
         public float PostArmorDirectProcDamage;
@@ -226,12 +222,8 @@ namespace ShapeOfDreamsSkillControl
         public float TotalBuildPostArmorDamage;
         public float TotalBuildHealing;
         public float TotalBuildShield;
-        // TODO-v2-wire-strip: still serialized by Network/CombatSyncProtocol.cs
-        public float MaxHealthBeforeOverride;
         public Dictionary<int, SlotEpochStats> Slots = new Dictionary<int, SlotEpochStats>();
         public Dictionary<string, GemEpochStats> Gems = new Dictionary<string, GemEpochStats>();
-        // TODO-v2-wire-strip: still serialized by Network/CombatSyncProtocol.cs
-        public Dictionary<string, float> ServerCooldownFactors = new Dictionary<string, float>();
         public Dictionary<string, float> ServerRuntimeValues = new Dictionary<string, float>();
         public Dictionary<int, bool> SlotCanReceiveCdr = new Dictionary<int, bool>();
 
@@ -295,12 +287,12 @@ namespace ShapeOfDreamsSkillControl
         public float TotalBuildPostArmorDamage;
         public float TotalBuildHealing;
         public float TotalBuildShield;
-        public float MaxHealthBeforeOverride;
+        public int RuntimeSignature;
+        public bool HasRuntimeSignature;
         public bool Dirty;
         public readonly Dictionary<int, string> SlotFingerprints = new Dictionary<int, string>();
         public readonly Dictionary<int, SlotEpochStats> Slots = new Dictionary<int, SlotEpochStats>();
         public readonly Dictionary<string, GemEpochStats> Gems = new Dictionary<string, GemEpochStats>();
-        public readonly Dictionary<string, float> ServerCooldownFactors = new Dictionary<string, float>();
         public readonly Dictionary<string, float> ServerRuntimeValues = new Dictionary<string, float>();
         public readonly Dictionary<int, bool> SlotCanReceiveCdr = new Dictionary<int, bool>();
 
@@ -308,6 +300,8 @@ namespace ShapeOfDreamsSkillControl
         {
             Fingerprint = fingerprint ?? string.Empty;
             NeedsAdoption = false;
+            HasRuntimeSignature = false;
+            RuntimeSignature = 0;
             EpochVersion++;
             ActiveCombatSeconds = 0f;
             LastEventTime = -1000f;
@@ -354,10 +348,8 @@ namespace ShapeOfDreamsSkillControl
             s.TotalBuildPostArmorDamage = TotalBuildPostArmorDamage;
             s.TotalBuildHealing = TotalBuildHealing;
             s.TotalBuildShield = TotalBuildShield;
-            s.MaxHealthBeforeOverride = MaxHealthBeforeOverride;
             foreach (KeyValuePair<int, SlotEpochStats> kv in Slots) s.Slots[kv.Key] = kv.Value.Clone();
             foreach (KeyValuePair<string, GemEpochStats> kv in Gems) s.Gems[kv.Key] = kv.Value.Clone();
-            foreach (KeyValuePair<string, float> kv in ServerCooldownFactors) s.ServerCooldownFactors[kv.Key] = kv.Value;
             foreach (KeyValuePair<string, float> kv in ServerRuntimeValues) s.ServerRuntimeValues[kv.Key] = kv.Value;
             foreach (KeyValuePair<int, bool> kv in SlotCanReceiveCdr) s.SlotCanReceiveCdr[kv.Key] = kv.Value;
             return s;
@@ -369,6 +361,8 @@ namespace ShapeOfDreamsSkillControl
             Fingerprint = snap.Fingerprint ?? string.Empty;
             HeroInstanceId = 0;
             NeedsAdoption = true;
+            HasRuntimeSignature = false;
+            RuntimeSignature = 0;
             EpochVersion = snap.EpochVersion;
             ActiveCombatSeconds = Math.Max(0f, snap.ActiveCombatSeconds);
             LastTickTime = now;
@@ -377,11 +371,9 @@ namespace ShapeOfDreamsSkillControl
             TotalBuildPostArmorDamage = Math.Max(0f, snap.TotalBuildPostArmorDamage);
             TotalBuildHealing = Math.Max(0f, snap.TotalBuildHealing);
             TotalBuildShield = Math.Max(0f, snap.TotalBuildShield);
-            MaxHealthBeforeOverride = snap.MaxHealthBeforeOverride;
             SlotFingerprints.Clear();
             Slots.Clear();
             Gems.Clear();
-            ServerCooldownFactors.Clear();
             ServerRuntimeValues.Clear();
             SlotCanReceiveCdr.Clear();
             if (snap.Slots != null)
@@ -408,10 +400,6 @@ namespace ShapeOfDreamsSkillControl
                     if (kv.Value != null) Gems[kv.Key] = kv.Value.Clone();
                 }
             }
-            if (snap.ServerCooldownFactors != null)
-            {
-                foreach (KeyValuePair<string, float> kv in snap.ServerCooldownFactors) ServerCooldownFactors[kv.Key] = kv.Value;
-            }
             if (snap.ServerRuntimeValues != null)
             {
                 foreach (KeyValuePair<string, float> kv in snap.ServerRuntimeValues) ServerRuntimeValues[kv.Key] = kv.Value;
@@ -436,21 +424,6 @@ namespace ShapeOfDreamsSkillControl
             HeroSkillLocation.Movement,
         };
 
-        private static readonly HashSet<string> GlobalGems = new HashSet<string>(StringComparer.Ordinal)
-        {
-            "Gem_E_Apathy",
-            "Gem_L_Supersymmetry",
-            "Gem_L_Perfect",
-            "Gem_E_OurStory_Completed",
-            "Gem_L_MetalCrystal",
-            "Gem_C_Sulfur",
-            "Gem_E_Domination",
-            "Gem_L_DivineFaith",
-            "Gem_E_Might",
-            "Gem_R_Crucible",
-            "Gem_E_Flexibility",
-        };
-
         private static readonly Dictionary<string, FieldInfo> FieldCache =
             new Dictionary<string, FieldInfo>(StringComparer.Ordinal);
 
@@ -460,9 +433,16 @@ namespace ShapeOfDreamsSkillControl
             new Dictionary<string, PlayerEpochSnapshot>(StringComparer.Ordinal);
         private float _nextFingerprintCheck;
 
+        public event Action LocalClientLoadoutChanged;
+
         public void ResetAll()
         {
             _states.Clear();
+            _remoteCache.Clear();
+        }
+
+        public void ClearRemoteCache()
+        {
             _remoteCache.Clear();
         }
 
@@ -496,6 +476,15 @@ namespace ShapeOfDreamsSkillControl
         public void NotifyHeroLoadoutChanged(Hero hero, float gameTime)
         {
             if (hero == null || hero.owner == null) return;
+            if (!NetworkServer.active)
+            {
+                if (NetworkClient.active && hero.owner == DewPlayer.local)
+                {
+                    Action cb = LocalClientLoadoutChanged;
+                    if (cb != null) cb();
+                }
+                return;
+            }
             SyncHeroLoadout(hero, gameTime);
         }
 
@@ -527,6 +516,7 @@ namespace ShapeOfDreamsSkillControl
                     }
                     UpdateSlotCdrAndLevels(state, hero);
                     RefreshServerRuntime(state, hero);
+                    UpdateRuntimeSignature(state, hero, false);
                     state.Dirty = true;
                     return;
                 }
@@ -537,6 +527,7 @@ namespace ShapeOfDreamsSkillControl
                 CaptureSlotFingerprints(state, hero);
                 UpdateSlotCdrAndLevels(state, hero);
                 RefreshServerRuntime(state, hero);
+                UpdateRuntimeSignature(state, hero, false);
                 return;
             }
 
@@ -570,6 +561,7 @@ namespace ShapeOfDreamsSkillControl
             UpdateSlotCdrAndLevels(state, hero);
             state.Fingerprint = stableFp;
             RefreshServerRuntime(state, hero);
+            UpdateRuntimeSignature(state, hero, true);
         }
 
         private static bool CanAdoptRestoredHero(PlayerEpochState state, Hero hero, string stableFp)
@@ -676,7 +668,6 @@ namespace ShapeOfDreamsSkillControl
                 {
                     slot.DirectDamage += eff;
                     slot.PostArmorDirect += postArmor;
-                    slot.PreDefenseDirect += e.PreDefenseDamage;
                     if (eff > 0f) slot.DirectHits++;
                     if (e.Scaling.HasData) slot.AddScaling(e.Scaling);
                 }
@@ -697,7 +688,7 @@ namespace ShapeOfDreamsSkillControl
             {
                 string shortName = ExtractShortTypeName(secondary);
                 int slotId = e.Source.SkillSlot != SkillSlotIds.Unknown ? e.Source.SkillSlot : rootSlot;
-                GemEpochStats gemStats = GetOrCreateGem(state, shortName, slotId, e.Source.GemInstanceId);
+                GemEpochStats gemStats = GetOrCreateGem(state, shortName, slotId);
                 if (e.Source.IsAmountDerived)
                 {
                     gemStats.DirectProcChainDamage += eff;
@@ -718,7 +709,7 @@ namespace ShapeOfDreamsSkillControl
                     ProcessorStep step = e.Steps[i];
                     if (string.IsNullOrEmpty(step.GemTypeName)) continue;
                     int slotId = step.IsGlobal ? SkillSlotIds.Unknown : ExtractSlotFromSourceKey(step.SourceKey);
-                    GemEpochStats gs = GetOrCreateGem(state, step.GemTypeName, slotId, step.GemInstanceId);
+                    GemEpochStats gs = GetOrCreateGem(state, step.GemTypeName, slotId);
                     float m = attributions[i].EffectiveMultiplier;
                     if (m > 0.00001f && !float.IsNaN(m) && !float.IsInfinity(m))
                     {
@@ -746,7 +737,7 @@ namespace ShapeOfDreamsSkillControl
             if (!string.IsNullOrEmpty(e.Source.SecondaryKey) && e.Source.SecondaryKey.IndexOf("Gem_", StringComparison.Ordinal) >= 0)
             {
                 string shortName = ExtractShortTypeName(e.Source.SecondaryKey);
-                GemEpochStats gs = GetOrCreateGem(state, shortName, e.Source.SkillSlot, e.Source.GemInstanceId);
+                GemEpochStats gs = GetOrCreateGem(state, shortName, e.Source.SkillSlot);
                 gs.EffectiveHealing += e.EffectiveAmount;
                 gs.Overhealing += e.OverhealAmount;
             }
@@ -766,7 +757,7 @@ namespace ShapeOfDreamsSkillControl
             if (!string.IsNullOrEmpty(e.Source.SecondaryKey) && e.Source.SecondaryKey.IndexOf("Gem_", StringComparison.Ordinal) >= 0)
             {
                 string shortName = ExtractShortTypeName(e.Source.SecondaryKey);
-                GemEpochStats gs = GetOrCreateGem(state, shortName, e.Source.SkillSlot, e.Source.GemInstanceId);
+                GemEpochStats gs = GetOrCreateGem(state, shortName, e.Source.SkillSlot);
                 gs.ShieldGranted += e.GrantedAmount;
             }
         }
@@ -861,7 +852,10 @@ namespace ShapeOfDreamsSkillControl
                 foreach (KeyValuePair<GemLocation, Gem> pair in hero.Skill.gems)
                 {
                     if (pair.Value == null || pair.Key.skill != loc) continue;
-                    tokens.Add(pair.Value.GetType().Name);
+                    string gName = pair.Value.GetType().Name;
+                    // Moving 100% socket-agnostic Global essences between slots never alters slot-local calibration.
+                    if (GemRegistry.IsGlobalOnly(gName)) continue;
+                    tokens.Add(gName);
                 }
                 tokens.Sort(StringComparer.Ordinal);
                 for (int i = 0; i < tokens.Count; i++) b.Append('|').Append(tokens[i]);
@@ -877,7 +871,7 @@ namespace ShapeOfDreamsSkillControl
             {
                 if (pair.Value == null) continue;
                 string gName = pair.Value.GetType().Name;
-                bool isGlobal = GlobalGems.Contains(gName);
+                bool isGlobal = GemRegistry.HasGlobalEffect(gName);
                 if (!isGlobal)
                 {
                     try { isGlobal = pair.Value.enableStatBonus; } catch { }
@@ -902,8 +896,6 @@ namespace ShapeOfDreamsSkillControl
         private static void RefreshServerRuntime(PlayerEpochState state, Hero hero)
         {
             if (hero == null || hero.Status == null || hero.Skill == null) return;
-            state.MaxHealthBeforeOverride = hero.Status.maxHealthBeforeOverride;
-            state.ServerCooldownFactors.Clear();
             state.ServerRuntimeValues.Clear();
 
             if (hero.Skill.gems == null) return;
@@ -913,12 +905,6 @@ namespace ShapeOfDreamsSkillControl
                 if (gem == null) continue;
                 string gName = gem.GetType().Name;
                 string slotKey = gName + "@slot:" + ((int)pair.Key.skill);
-                object bonusObj = ReadFieldCached(gem, "_bonus");
-                SkillBonus sb = bonusObj as SkillBonus;
-                if (sb != null)
-                {
-                    state.ServerCooldownFactors[slotKey] = sb.cooldownMultiplier;
-                }
                 if (gName == "Gem_L_DivineFaith")
                 {
                     object stacks = ReadFieldCached(gem, "currentStack");
@@ -944,6 +930,77 @@ namespace ShapeOfDreamsSkillControl
                     object baseHp = ReadFieldCached(gem, "_baseMaxHealth");
                     if (baseHp is float && (float)baseHp > 0f) state.ServerRuntimeValues[slotKey + ":baseMaxHp"] = (float)baseHp;
                 }
+            }
+        }
+
+        private static void UpdateRuntimeSignature(PlayerEpochState state, Hero hero, bool markDirtyOnChange)
+        {
+            int sig = ComputeRuntimeSignature(state, hero);
+            if (!state.HasRuntimeSignature)
+            {
+                state.RuntimeSignature = sig;
+                state.HasRuntimeSignature = true;
+                return;
+            }
+            if (sig != state.RuntimeSignature)
+            {
+                state.RuntimeSignature = sig;
+                if (markDirtyOnChange)
+                {
+                    state.EpochVersion++;
+                    state.Dirty = true;
+                }
+            }
+        }
+
+        private static int ComputeRuntimeSignature(PlayerEpochState state, Hero hero)
+        {
+            unchecked
+            {
+                int hash = 17;
+                if (hero != null && hero.Skill != null)
+                {
+                    for (int i = 0; i < AllLocations.Length; i++)
+                    {
+                        int slot = (int)AllLocations[i];
+                        SkillTrigger st = hero.Skill.GetSkill(AllLocations[i]);
+                        int lvl = st != null ? st.level : 0;
+                        bool canCdr;
+                        state.SlotCanReceiveCdr.TryGetValue(slot, out canCdr);
+                        hash = hash * 31 + slot;
+                        hash = hash * 31 + lvl;
+                        hash = hash * 31 + (canCdr ? 1 : 0);
+                    }
+
+                    if (hero.Skill.gems != null)
+                    {
+                        int gemAcc = 0;
+                        foreach (KeyValuePair<GemLocation, Gem> pair in hero.Skill.gems)
+                        {
+                            Gem gem = pair.Value;
+                            if (gem == null) continue;
+                            int entry = 23;
+                            entry = entry * 31 + (int)pair.Key.skill;
+                            entry = entry * 31 + pair.Key.index;
+                            entry = entry * 31 + StringComparer.Ordinal.GetHashCode(gem.GetType().Name);
+                            entry = entry * 31 + gem.quality;
+                            gemAcc += entry;
+                        }
+                        hash = hash * 31 + gemAcc;
+                    }
+                }
+
+                int rtAcc = 0;
+                foreach (KeyValuePair<string, float> kv in state.ServerRuntimeValues)
+                {
+                    int entry = 29;
+                    entry = entry * 31 + StringComparer.Ordinal.GetHashCode(kv.Key);
+                    // Quantize floats to 0.01 precision to avoid spurious churn on sub-cent jitter.
+                    entry = entry * 31 + Mathf.RoundToInt(kv.Value * 100f);
+                    rtAcc += entry;
+                }
+                hash = hash * 31 + rtAcc;
+                return hash;
             }
         }
 
@@ -1019,7 +1076,7 @@ namespace ShapeOfDreamsSkillControl
             return s;
         }
 
-        private static GemEpochStats GetOrCreateGem(PlayerEpochState state, string gemTypeName, int slot, int instanceId)
+        private static GemEpochStats GetOrCreateGem(PlayerEpochState state, string gemTypeName, int slot)
         {
             string key = slot == SkillSlotIds.Unknown ? (gemTypeName + "@global") : (gemTypeName + "@slot:" + slot);
             GemEpochStats g;
@@ -1029,7 +1086,6 @@ namespace ShapeOfDreamsSkillControl
                 g.GemKey = key;
                 g.GemTypeName = gemTypeName;
                 g.Slot = slot;
-                g.GemInstanceId = instanceId;
                 state.Gems[key] = g;
             }
             return g;

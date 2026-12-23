@@ -8,27 +8,219 @@ namespace ShapeOfDreamsSkillControl
 {
     public sealed class CombatSyncRequest
     {
-        public int protocol = 6;
-        public byte kind; // 1 = FullSnapshot, 2 = PlayerEpoch
+        public int protocol = CombatSyncProtocol.ProtocolVersion;
+        public byte kind; // 1 = FullSnapshot, 2 = PlayerEpoch, 3 = Hello
         public long lastSequence;
     }
 
     public sealed class CombatSyncPacket
     {
-        public int protocol = 6;
-        public byte kind; // 1 = Snapshot, 2 = Delta, 3 = Epoch
+        public int protocol = CombatSyncProtocol.ProtocolVersion;
+        public byte kind; // 1 = Snapshot, 2 = Delta, 3 = Epoch, 4 = Encounters, 5 = DeathRecaps, 6 = VersionMismatch
         public long sequence;
+        public int transferId;
+        public short chunkIndex;
+        public short chunkCount;
         public string data;
+    }
+
+    internal sealed class SyncChunkReassembler
+    {
+        private const int MaxPendingTransfers = 8;
+        private const float TransferTimeoutSeconds = 12f;
+
+        private sealed class PendingTransfer
+        {
+            public byte Kind;
+            public long Sequence;
+            public int TransferId;
+            public string[] Chunks;
+            public int Received;
+            public float CreatedAt;
+        }
+
+        private readonly Dictionary<int, PendingTransfer> _pending = new Dictionary<int, PendingTransfer>();
+
+        public void Clear()
+        {
+            _pending.Clear();
+        }
+
+        public void Prune(float now)
+        {
+            if (_pending.Count == 0) return;
+            List<int> expired = null;
+            foreach (KeyValuePair<int, PendingTransfer> kv in _pending)
+            {
+                if (now - kv.Value.CreatedAt > TransferTimeoutSeconds)
+                {
+                    if (expired == null) expired = new List<int>();
+                    expired.Add(kv.Key);
+                }
+            }
+            if (expired != null)
+            {
+                for (int i = 0; i < expired.Count; i++) _pending.Remove(expired[i]);
+            }
+        }
+
+        /// <summary>
+        /// Accepts a single packet or chunk. Returns true with full payload when complete.
+        /// </summary>
+        public bool TryAccept(CombatSyncPacket packet, float now, out string completeData)
+        {
+            completeData = null;
+            if (packet == null) return false;
+
+            // Single-chunk fast path (zero buffer allocation).
+            if (packet.chunkCount <= 1)
+            {
+                if (packet.chunkIndex != 0) return false;
+                completeData = packet.data ?? string.Empty;
+                return true;
+            }
+
+            if (packet.chunkCount > CombatSyncProtocol.MaxChunksPerTransfer
+                || packet.chunkIndex < 0
+                || packet.chunkIndex >= packet.chunkCount
+                || packet.transferId == 0)
+            {
+                throw new InvalidDataException("Invalid sync chunk header.");
+            }
+
+            Prune(now);
+
+            PendingTransfer transfer;
+            if (!_pending.TryGetValue(packet.transferId, out transfer))
+            {
+                if (_pending.Count >= MaxPendingTransfers)
+                {
+                    EvictOldest();
+                }
+                transfer = new PendingTransfer();
+                transfer.Kind = packet.kind;
+                transfer.Sequence = packet.sequence;
+                transfer.TransferId = packet.transferId;
+                transfer.Chunks = new string[packet.chunkCount];
+                transfer.Received = 0;
+                transfer.CreatedAt = now;
+                _pending[packet.transferId] = transfer;
+            }
+            else if (transfer.Kind != packet.kind
+                || transfer.Sequence != packet.sequence
+                || transfer.Chunks.Length != packet.chunkCount)
+            {
+                _pending.Remove(packet.transferId);
+                throw new InvalidDataException("Conflicting sync chunk metadata.");
+            }
+
+            if (transfer.Chunks[packet.chunkIndex] == null)
+            {
+                transfer.Chunks[packet.chunkIndex] = packet.data ?? string.Empty;
+                transfer.Received++;
+            }
+
+            if (transfer.Received < transfer.Chunks.Length)
+            {
+                return false;
+            }
+
+            _pending.Remove(packet.transferId);
+            completeData = string.Concat(transfer.Chunks);
+            return true;
+        }
+
+        private void EvictOldest()
+        {
+            int oldestKey = 0;
+            float oldestTime = float.MaxValue;
+            bool found = false;
+            foreach (KeyValuePair<int, PendingTransfer> kv in _pending)
+            {
+                if (kv.Value.CreatedAt < oldestTime)
+                {
+                    oldestTime = kv.Value.CreatedAt;
+                    oldestKey = kv.Key;
+                    found = true;
+                }
+            }
+            if (found) _pending.Remove(oldestKey);
+        }
     }
 
     public static class CombatSyncProtocol
     {
-        public const int ProtocolVersion = 6;
+        public const int ProtocolVersion = 7;
+
         public const byte ReqFullSnapshot = 1;
         public const byte ReqPlayerEpoch = 2;
+        public const byte ReqHello = 3;
+
         public const byte PacketSnapshot = 1;
         public const byte PacketDelta = 2;
         public const byte PacketEpoch = 3;
+        public const byte PacketEncounters = 4;
+        public const byte PacketDeathRecaps = 5;
+        public const byte PacketVersionMismatch = 6;
+
+        // Well below Mirror's 65,534-byte NetworkWriter.WriteString hard cap (leaving ample JSON envelope margin).
+        public const int MaxChunkChars = 40000;
+        public const int MaxChunksPerTransfer = 64;
+
+        private const int MaxScopesPerPacket = 8;
+        private const int MaxRowsPerSection = 4096;
+        private const int MaxEpochSlots = 32;
+        private const int MaxEpochGems = 128;
+        private const int MaxRuntimeValues = 128;
+        private const int MaxEncounters = 20;
+        private const int MaxDeathRecaps = 10;
+        private const int MaxDeathEvents = 32;
+
+        // Compact caps for archived encounter snapshots sent to clients.
+        private const int CompactEncounterDamageRows = 24;
+        private const int CompactEncounterSlotRows = 64;
+        private const int CompactEncounterModifierRows = 32;
+        private const int CompactEncounterSupportRows = 20;
+
+        public static CombatSyncPacket[] SplitIntoPackets(byte kind, long sequence, int transferId, string data)
+        {
+            string payload = data ?? string.Empty;
+            if (payload.Length <= MaxChunkChars)
+            {
+                CombatSyncPacket single = new CombatSyncPacket();
+                single.protocol = ProtocolVersion;
+                single.kind = kind;
+                single.sequence = sequence;
+                single.transferId = transferId;
+                single.chunkIndex = 0;
+                single.chunkCount = 1;
+                single.data = payload;
+                return new[] { single };
+            }
+
+            int totalChunks = (payload.Length + MaxChunkChars - 1) / MaxChunkChars;
+            if (totalChunks > MaxChunksPerTransfer)
+            {
+                throw new InvalidDataException("Sync payload exceeds maximum chunk limit (" + totalChunks + " chunks).");
+            }
+
+            CombatSyncPacket[] packets = new CombatSyncPacket[totalChunks];
+            for (int i = 0; i < totalChunks; i++)
+            {
+                int start = i * MaxChunkChars;
+                int len = Math.Min(MaxChunkChars, payload.Length - start);
+                CombatSyncPacket p = new CombatSyncPacket();
+                p.protocol = ProtocolVersion;
+                p.kind = kind;
+                p.sequence = sequence;
+                p.transferId = transferId;
+                p.chunkIndex = (short)i;
+                p.chunkCount = (short)totalChunks;
+                p.data = payload.Substring(start, len);
+                packets[i] = p;
+            }
+            return packets;
+        }
 
         public static string EncodeScopes(ScopeSnapshot[] scopes)
         {
@@ -36,7 +228,7 @@ namespace ShapeOfDreamsSkillControl
             {
                 using (BinaryWriter w = new BinaryWriter(raw, Encoding.UTF8, true))
                 {
-                    int n = scopes == null ? 0 : scopes.Length;
+                    int n = scopes == null ? 0 : Math.Min(MaxScopesPerPacket, scopes.Length);
                     w.Write((byte)n);
                     for (int i = 0; i < n; i++) WriteScope(w, scopes[i]);
                 }
@@ -50,7 +242,7 @@ namespace ShapeOfDreamsSkillControl
             using (MemoryStream ms = new MemoryStream(data))
             using (BinaryReader r = new BinaryReader(ms, Encoding.UTF8))
             {
-                int n = r.ReadByte();
+                int n = ReadBoundedCount(r.ReadByte(), MaxScopesPerPacket, "scopes");
                 ScopeSnapshot[] result = new ScopeSnapshot[n];
                 for (int i = 0; i < n; i++) result[i] = ReadScope(r);
                 return result;
@@ -71,86 +263,93 @@ namespace ShapeOfDreamsSkillControl
                     w.Write(epoch.TotalBuildPostArmorDamage);
                     w.Write(epoch.TotalBuildHealing);
                     w.Write(epoch.TotalBuildShield);
-                    w.Write(epoch.MaxHealthBeforeOverride);
 
-                    w.Write(epoch.Slots.Count);
-                    foreach (KeyValuePair<int, SlotEpochStats> kv in epoch.Slots)
+                    int slotCount = epoch.Slots == null ? 0 : epoch.Slots.Count;
+                    w.Write(slotCount);
+                    if (epoch.Slots != null)
                     {
-                        SlotEpochStats s = kv.Value;
-                        w.Write(s.Slot);
-                        WriteStr(w, s.SkillKey);
-                        w.Write(s.SkillLevel);
-                        w.Write(s.DirectDamage);
-                        w.Write(s.RatioChainDamage);
-                        w.Write(s.IndependentProcDamage);
-                        w.Write(s.PostArmorDirect);
-                        w.Write(s.PostArmorRatioChain);
-                        w.Write(s.PostArmorIndependent);
-                        w.Write(s.PreDefenseDirect);
-                        w.Write(s.EffectiveHealing);
-                        w.Write(s.Overhealing);
-                        w.Write(s.ShieldGranted);
-                        w.Write(s.DirectHits);
-                        w.Write(s.TotalHits);
-                        w.Write(s.Crits);
-                        w.Write(s.ScalingSamples);
-                        w.Write(s.SumBaseW);
-                        w.Write(s.SumLvlW);
-                        w.Write(s.SumAdW);
-                        w.Write(s.SumApW);
-                        w.Write(s.SumArmorW);
-                        w.Write(s.SumAddedHpW);
-                        w.Write(s.SumCritPctW);
-                        w.Write(s.SumBaseWL);
-                        w.Write(s.SumLvlWL);
-                        w.Write(s.SumAdWL);
-                        w.Write(s.SumApWL);
-                        w.Write(s.SumArmorWL);
-                        w.Write(s.SumAddedHpWL);
-                        w.Write(s.SumCritPctWL);
+                        foreach (KeyValuePair<int, SlotEpochStats> kv in epoch.Slots)
+                        {
+                            SlotEpochStats s = kv.Value;
+                            w.Write(s.Slot);
+                            WriteStr(w, s.SkillKey);
+                            w.Write(s.SkillLevel);
+                            w.Write(s.SlotActiveSeconds);
+                            w.Write(s.DirectDamage);
+                            w.Write(s.RatioChainDamage);
+                            w.Write(s.IndependentProcDamage);
+                            w.Write(s.PostArmorDirect);
+                            w.Write(s.PostArmorRatioChain);
+                            w.Write(s.PostArmorIndependent);
+                            w.Write(s.EffectiveHealing);
+                            w.Write(s.Overhealing);
+                            w.Write(s.ShieldGranted);
+                            w.Write(s.DirectHits);
+                            w.Write(s.TotalHits);
+                            w.Write(s.Crits);
+                            w.Write(s.ScalingSamples);
+                            w.Write(s.SumBaseW);
+                            w.Write(s.SumLvlW);
+                            w.Write(s.SumAdW);
+                            w.Write(s.SumApW);
+                            w.Write(s.SumArmorW);
+                            w.Write(s.SumAddedHpW);
+                            w.Write(s.SumCritPctW);
+                            w.Write(s.SumBaseWL);
+                            w.Write(s.SumLvlWL);
+                            w.Write(s.SumAdWL);
+                            w.Write(s.SumApWL);
+                            w.Write(s.SumArmorWL);
+                            w.Write(s.SumAddedHpWL);
+                            w.Write(s.SumCritPctWL);
+                        }
                     }
 
-                    w.Write(epoch.Gems.Count);
-                    foreach (KeyValuePair<string, GemEpochStats> kv in epoch.Gems)
+                    int gemCount = epoch.Gems == null ? 0 : epoch.Gems.Count;
+                    w.Write(gemCount);
+                    if (epoch.Gems != null)
                     {
-                        GemEpochStats g = kv.Value;
-                        WriteStr(w, g.GemKey);
-                        WriteStr(w, g.GemTypeName);
-                        w.Write(g.Slot);
-                        w.Write(g.GemInstanceId);
-                        w.Write(g.DirectProcDamage);
-                        w.Write(g.DirectProcChainDamage);
-                        w.Write(g.PostArmorDirectProcDamage);
-                        w.Write(g.PostArmorDirectProcChainDamage);
-                        w.Write(g.AffectedHitDamage);
-                        w.Write(g.PostArmorAffectedHitDamage);
-                        w.Write(g.AffectedHits);
-                        w.Write(g.LogMultiplierSum);
-                        w.Write(g.EffectiveHealing);
-                        w.Write(g.Overhealing);
-                        w.Write(g.ShieldGranted);
-                        w.Write(g.ProcHits);
+                        foreach (KeyValuePair<string, GemEpochStats> kv in epoch.Gems)
+                        {
+                            GemEpochStats g = kv.Value;
+                            WriteStr(w, g.GemKey);
+                            WriteStr(w, g.GemTypeName);
+                            w.Write(g.Slot);
+                            w.Write(g.DirectProcDamage);
+                            w.Write(g.DirectProcChainDamage);
+                            w.Write(g.PostArmorDirectProcDamage);
+                            w.Write(g.PostArmorDirectProcChainDamage);
+                            w.Write(g.AffectedHitDamage);
+                            w.Write(g.PostArmorAffectedHitDamage);
+                            w.Write(g.AffectedHits);
+                            w.Write(g.LogMultiplierSum);
+                            w.Write(g.EffectiveHealing);
+                            w.Write(g.Overhealing);
+                            w.Write(g.ShieldGranted);
+                            w.Write(g.ProcHits);
+                        }
                     }
 
-                    w.Write(epoch.ServerCooldownFactors.Count);
-                    foreach (KeyValuePair<string, float> kv in epoch.ServerCooldownFactors)
+                    int rtCount = epoch.ServerRuntimeValues == null ? 0 : epoch.ServerRuntimeValues.Count;
+                    w.Write(rtCount);
+                    if (epoch.ServerRuntimeValues != null)
                     {
-                        WriteStr(w, kv.Key);
-                        w.Write(kv.Value);
+                        foreach (KeyValuePair<string, float> kv in epoch.ServerRuntimeValues)
+                        {
+                            WriteStr(w, kv.Key);
+                            w.Write(kv.Value);
+                        }
                     }
 
-                    w.Write(epoch.ServerRuntimeValues.Count);
-                    foreach (KeyValuePair<string, float> kv in epoch.ServerRuntimeValues)
+                    int cdrCount = epoch.SlotCanReceiveCdr == null ? 0 : epoch.SlotCanReceiveCdr.Count;
+                    w.Write(cdrCount);
+                    if (epoch.SlotCanReceiveCdr != null)
                     {
-                        WriteStr(w, kv.Key);
-                        w.Write(kv.Value);
-                    }
-
-                    w.Write(epoch.SlotCanReceiveCdr.Count);
-                    foreach (KeyValuePair<int, bool> kv in epoch.SlotCanReceiveCdr)
-                    {
-                        w.Write(kv.Key);
-                        w.Write(kv.Value);
+                        foreach (KeyValuePair<int, bool> kv in epoch.SlotCanReceiveCdr)
+                        {
+                            w.Write(kv.Key);
+                            w.Write(kv.Value);
+                        }
                     }
                 }
                 return CompressToBase64(raw.ToArray());
@@ -172,22 +371,21 @@ namespace ShapeOfDreamsSkillControl
                 e.TotalBuildPostArmorDamage = r.ReadSingle();
                 e.TotalBuildHealing = r.ReadSingle();
                 e.TotalBuildShield = r.ReadSingle();
-                e.MaxHealthBeforeOverride = r.ReadSingle();
 
-                int slotCount = r.ReadInt32();
+                int slotCount = ReadBoundedCount(r.ReadInt32(), MaxEpochSlots, "epoch slots");
                 for (int i = 0; i < slotCount; i++)
                 {
                     SlotEpochStats s = new SlotEpochStats();
                     s.Slot = r.ReadInt32();
                     s.SkillKey = ReadStr(r);
                     s.SkillLevel = r.ReadInt32();
+                    s.SlotActiveSeconds = r.ReadSingle();
                     s.DirectDamage = r.ReadSingle();
                     s.RatioChainDamage = r.ReadSingle();
                     s.IndependentProcDamage = r.ReadSingle();
                     s.PostArmorDirect = r.ReadSingle();
                     s.PostArmorRatioChain = r.ReadSingle();
                     s.PostArmorIndependent = r.ReadSingle();
-                    s.PreDefenseDirect = r.ReadSingle();
                     s.EffectiveHealing = r.ReadSingle();
                     s.Overhealing = r.ReadSingle();
                     s.ShieldGranted = r.ReadSingle();
@@ -212,14 +410,13 @@ namespace ShapeOfDreamsSkillControl
                     e.Slots[s.Slot] = s;
                 }
 
-                int gemCount = r.ReadInt32();
+                int gemCount = ReadBoundedCount(r.ReadInt32(), MaxEpochGems, "epoch gems");
                 for (int i = 0; i < gemCount; i++)
                 {
                     GemEpochStats g = new GemEpochStats();
                     g.GemKey = ReadStr(r);
                     g.GemTypeName = ReadStr(r);
                     g.Slot = r.ReadInt32();
-                    g.GemInstanceId = r.ReadInt32();
                     g.DirectProcDamage = r.ReadSingle();
                     g.DirectProcChainDamage = r.ReadSingle();
                     g.PostArmorDirectProcDamage = r.ReadSingle();
@@ -235,21 +432,14 @@ namespace ShapeOfDreamsSkillControl
                     e.Gems[g.GemKey] = g;
                 }
 
-                int cdCount = r.ReadInt32();
-                for (int i = 0; i < cdCount; i++)
-                {
-                    string k = ReadStr(r);
-                    e.ServerCooldownFactors[k] = r.ReadSingle();
-                }
-
-                int rtCount = r.ReadInt32();
+                int rtCount = ReadBoundedCount(r.ReadInt32(), MaxRuntimeValues, "epoch runtime values");
                 for (int i = 0; i < rtCount; i++)
                 {
                     string k = ReadStr(r);
                     e.ServerRuntimeValues[k] = r.ReadSingle();
                 }
 
-                int cdrCount = r.ReadInt32();
+                int cdrCount = ReadBoundedCount(r.ReadInt32(), MaxEpochSlots, "epoch cdr flags");
                 for (int i = 0; i < cdrCount; i++)
                 {
                     int k = r.ReadInt32();
@@ -257,6 +447,224 @@ namespace ShapeOfDreamsSkillControl
                 }
                 return e;
             }
+        }
+
+        public static string EncodeEncounters(List<EncounterRecord> encounters)
+        {
+            using (MemoryStream raw = new MemoryStream())
+            {
+                using (BinaryWriter w = new BinaryWriter(raw, Encoding.UTF8, true))
+                {
+                    int count = encounters == null ? 0 : Math.Min(MaxEncounters, encounters.Count);
+                    w.Write((byte)count);
+                    for (int i = 0; i < count; i++)
+                    {
+                        EncounterRecord rec = encounters[i];
+                        if (rec == null)
+                        {
+                            w.Write(false);
+                            continue;
+                        }
+                        w.Write(true);
+                        w.Write(rec.Id);
+                        WriteStr(w, rec.Label);
+                        w.Write(rec.ZoneIndex);
+                        w.Write(rec.RoomIndex);
+                        w.Write(rec.HasBoss);
+                        WriteStr(w, rec.BossName);
+                        w.Write(rec.BossTtkSeconds);
+                        w.Write(rec.ActiveCombatSeconds);
+                        w.Write(rec.TotalDamage);
+                        w.Write(rec.BossDamage);
+                        w.Write(rec.ActiveDps);
+                        WriteScope(w, CompactEncounterSnapshot(rec.Snapshot));
+                    }
+                }
+                return CompressToBase64(raw.ToArray());
+            }
+        }
+
+        public static List<EncounterRecord> DecodeEncounters(string base64)
+        {
+            byte[] data = DecompressFromBase64(base64);
+            using (MemoryStream ms = new MemoryStream(data))
+            using (BinaryReader r = new BinaryReader(ms, Encoding.UTF8))
+            {
+                int count = ReadBoundedCount(r.ReadByte(), MaxEncounters, "encounters");
+                List<EncounterRecord> list = new List<EncounterRecord>(count);
+                for (int i = 0; i < count; i++)
+                {
+                    if (!r.ReadBoolean()) continue;
+                    EncounterRecord rec = new EncounterRecord();
+                    rec.Id = r.ReadInt32();
+                    rec.Label = ReadStr(r);
+                    rec.ZoneIndex = r.ReadInt32();
+                    rec.RoomIndex = r.ReadInt32();
+                    rec.HasBoss = r.ReadBoolean();
+                    rec.BossName = ReadStr(r);
+                    rec.BossTtkSeconds = r.ReadSingle();
+                    rec.ActiveCombatSeconds = r.ReadSingle();
+                    rec.TotalDamage = r.ReadSingle();
+                    rec.BossDamage = r.ReadSingle();
+                    rec.ActiveDps = r.ReadSingle();
+                    rec.Snapshot = ReadScope(r);
+                    list.Add(rec);
+                }
+                return list;
+            }
+        }
+
+        public static string EncodeDeathRecaps(List<DeathRecapRecord> recaps)
+        {
+            using (MemoryStream raw = new MemoryStream())
+            {
+                using (BinaryWriter w = new BinaryWriter(raw, Encoding.UTF8, true))
+                {
+                    int count = recaps == null ? 0 : Math.Min(MaxDeathRecaps, recaps.Count);
+                    w.Write((byte)count);
+                    for (int i = 0; i < count; i++)
+                    {
+                        DeathRecapRecord rec = recaps[i];
+                        if (rec == null)
+                        {
+                            w.Write(false);
+                            continue;
+                        }
+                        w.Write(true);
+                        w.Write(rec.Id);
+                        w.Write(rec.GameTime);
+                        WriteStr(w, rec.PlayerKey);
+                        WriteStr(w, rec.PlayerName);
+                        w.Write(rec.ZoneIndex);
+                        w.Write(rec.RoomIndex);
+                        WriteStr(w, rec.KillerName);
+                        w.Write(rec.TotalWindowDamage);
+
+                        int evCount = rec.Events == null ? 0 : Math.Min(MaxDeathEvents, rec.Events.Count);
+                        w.Write((byte)evCount);
+                        for (int j = 0; j < evCount; j++)
+                        {
+                            DeathRecapEvent ev = rec.Events[j];
+                            if (ev == null)
+                            {
+                                w.Write(false);
+                                continue;
+                            }
+                            w.Write(true);
+                            w.Write(ev.GameTime);
+                            WriteStr(w, ev.SourceKey);
+                            WriteStr(w, ev.SourceName);
+                            w.Write(ev.Damage);
+                            w.Write(ev.IsSelfDamage);
+                            w.Write(ev.IsFatal);
+                            w.Write(ev.HpAfter);
+                        }
+                    }
+                }
+                return CompressToBase64(raw.ToArray());
+            }
+        }
+
+        public static List<DeathRecapRecord> DecodeDeathRecaps(string base64)
+        {
+            byte[] data = DecompressFromBase64(base64);
+            using (MemoryStream ms = new MemoryStream(data))
+            using (BinaryReader r = new BinaryReader(ms, Encoding.UTF8))
+            {
+                int count = ReadBoundedCount(r.ReadByte(), MaxDeathRecaps, "death recaps");
+                List<DeathRecapRecord> list = new List<DeathRecapRecord>(count);
+                for (int i = 0; i < count; i++)
+                {
+                    if (!r.ReadBoolean()) continue;
+                    DeathRecapRecord rec = new DeathRecapRecord();
+                    rec.Id = r.ReadInt32();
+                    rec.GameTime = r.ReadSingle();
+                    rec.PlayerKey = ReadStr(r);
+                    rec.PlayerName = ReadStr(r);
+                    rec.ZoneIndex = r.ReadInt32();
+                    rec.RoomIndex = r.ReadInt32();
+                    rec.KillerName = ReadStr(r);
+                    rec.TotalWindowDamage = r.ReadSingle();
+
+                    int evCount = ReadBoundedCount(r.ReadByte(), MaxDeathEvents, "death recap events");
+                    for (int j = 0; j < evCount; j++)
+                    {
+                        if (!r.ReadBoolean()) continue;
+                        DeathRecapEvent ev = new DeathRecapEvent();
+                        ev.GameTime = r.ReadSingle();
+                        ev.SourceKey = ReadStr(r);
+                        ev.SourceName = ReadStr(r);
+                        ev.Damage = r.ReadSingle();
+                        ev.IsSelfDamage = r.ReadBoolean();
+                        ev.IsFatal = r.ReadBoolean();
+                        ev.HpAfter = r.ReadSingle();
+                        rec.Events.Add(ev);
+                    }
+                    list.Add(rec);
+                }
+                return list;
+            }
+        }
+
+        private static ScopeSnapshot CompactEncounterSnapshot(ScopeSnapshot src)
+        {
+            if (src == null) return null;
+            ScopeSnapshot dst = new ScopeSnapshot();
+            dst.Summary = src.Summary != null ? src.Summary.Clone() : new ScopeSummary();
+            dst.LastBossName = src.LastBossName ?? string.Empty;
+            if (src.TimelineBuckets != null && src.TimelineBuckets.Length > 0)
+            {
+                int n = Math.Min(30, src.TimelineBuckets.Length);
+                dst.TimelineBuckets = new float[n];
+                Array.Copy(src.TimelineBuckets, src.TimelineBuckets.Length - n, dst.TimelineBuckets, 0, n);
+            }
+
+            if (src.Damage != null && src.Damage.Count > 0)
+            {
+                List<DamageSourceRow> sorted = new List<DamageSourceRow>(src.Damage);
+                sorted.Sort(delegate(DamageSourceRow a, DamageSourceRow b)
+                {
+                    return b.EffectiveDamage.CompareTo(a.EffectiveDamage);
+                });
+                int limit = Math.Min(CompactEncounterDamageRows, sorted.Count);
+                for (int i = 0; i < limit; i++) dst.Damage.Add(sorted[i]);
+            }
+
+            if (src.Slots != null && src.Slots.Count > 0)
+            {
+                List<CausalSlotRow> sorted = new List<CausalSlotRow>(src.Slots);
+                sorted.Sort(delegate(CausalSlotRow a, CausalSlotRow b)
+                {
+                    int cmp = b.TotalDamage.CompareTo(a.TotalDamage);
+                    return cmp != 0 ? cmp : (b.EffectiveHealing + b.ShieldGranted).CompareTo(a.EffectiveHealing + a.ShieldGranted);
+                });
+                int limit = Math.Min(CompactEncounterSlotRows, sorted.Count);
+                for (int i = 0; i < limit; i++) dst.Slots.Add(sorted[i]);
+            }
+
+            if (src.Modifiers != null && src.Modifiers.Count > 0)
+            {
+                List<ModifierAttributionRow> sorted = new List<ModifierAttributionRow>(src.Modifiers);
+                sorted.Sort(delegate(ModifierAttributionRow a, ModifierAttributionRow b)
+                {
+                    return Math.Abs(b.CounterfactualDelta).CompareTo(Math.Abs(a.CounterfactualDelta));
+                });
+                int limit = Math.Min(CompactEncounterModifierRows, sorted.Count);
+                for (int i = 0; i < limit; i++) dst.Modifiers.Add(sorted[i]);
+            }
+
+            if (src.Support != null && src.Support.Count > 0)
+            {
+                List<SupportRow> sorted = new List<SupportRow>(src.Support);
+                sorted.Sort(delegate(SupportRow a, SupportRow b)
+                {
+                    return b.TotalValue.CompareTo(a.TotalValue);
+                });
+                int limit = Math.Min(CompactEncounterSupportRows, sorted.Count);
+                for (int i = 0; i < limit; i++) dst.Support.Add(sorted[i]);
+            }
+
+            return dst;
         }
 
         private static void WriteScope(BinaryWriter w, ScopeSnapshot s)
@@ -271,6 +679,7 @@ namespace ShapeOfDreamsSkillControl
             w.Write(ScopeKeys.ToCode(sum.Scope));
             w.Write(sum.EffectiveDamage);
             w.Write(sum.BossDamage);
+            w.Write(sum.BossCombatSeconds);
             w.Write(sum.HealthDamage);
             w.Write(sum.ShieldDamage);
             w.Write(sum.OverkillDamage);
@@ -288,26 +697,26 @@ namespace ShapeOfDreamsSkillControl
             w.Write(sum.Hits);
             w.Write(sum.Crits);
             w.Write(sum.ActiveCombatSeconds);
-            w.Write(sum.ScopeSeconds);
             w.Write(sum.WindowDps);
+            WriteStr(w, s.LastBossName);
 
             int tn = s.TimelineBuckets == null ? 0 : Math.Min(30, s.TimelineBuckets.Length);
             w.Write((byte)tn);
             for (int i = 0; i < tn; i++) w.Write(s.TimelineBuckets[i]);
 
-            int dn = s.Damage == null ? 0 : s.Damage.Count;
+            int dn = s.Damage == null ? 0 : Math.Min(MaxRowsPerSection, s.Damage.Count);
             w.Write(dn);
             for (int i = 0; i < dn; i++) WriteDamageRow(w, s.Damage[i]);
 
-            int sn = s.Slots == null ? 0 : s.Slots.Count;
+            int sn = s.Slots == null ? 0 : Math.Min(MaxRowsPerSection, s.Slots.Count);
             w.Write(sn);
             for (int i = 0; i < sn; i++) WriteSlotRow(w, s.Slots[i]);
 
-            int mn = s.Modifiers == null ? 0 : s.Modifiers.Count;
+            int mn = s.Modifiers == null ? 0 : Math.Min(MaxRowsPerSection, s.Modifiers.Count);
             w.Write(mn);
             for (int i = 0; i < mn; i++) WriteModifierRow(w, s.Modifiers[i]);
 
-            int pn = s.Support == null ? 0 : s.Support.Count;
+            int pn = s.Support == null ? 0 : Math.Min(MaxRowsPerSection, s.Support.Count);
             w.Write(pn);
             for (int i = 0; i < pn; i++) WriteSupportRow(w, s.Support[i]);
         }
@@ -320,6 +729,7 @@ namespace ShapeOfDreamsSkillControl
             sum.Scope = ScopeKeys.FromCode(r.ReadByte());
             sum.EffectiveDamage = r.ReadSingle();
             sum.BossDamage = r.ReadSingle();
+            sum.BossCombatSeconds = r.ReadSingle();
             sum.HealthDamage = r.ReadSingle();
             sum.ShieldDamage = r.ReadSingle();
             sum.OverkillDamage = r.ReadSingle();
@@ -337,27 +747,27 @@ namespace ShapeOfDreamsSkillControl
             sum.Hits = r.ReadInt32();
             sum.Crits = r.ReadInt32();
             sum.ActiveCombatSeconds = r.ReadSingle();
-            sum.ScopeSeconds = r.ReadSingle();
             sum.WindowDps = r.ReadSingle();
             s.Summary = sum;
+            s.LastBossName = ReadStr(r);
 
-            int tn = r.ReadByte();
+            int tn = ReadBoundedCount(r.ReadByte(), 30, "timeline");
             if (tn > 0)
             {
                 s.TimelineBuckets = new float[tn];
                 for (int i = 0; i < tn; i++) s.TimelineBuckets[i] = r.ReadSingle();
             }
 
-            int dn = r.ReadInt32();
+            int dn = ReadBoundedCount(r.ReadInt32(), MaxRowsPerSection, "damage rows");
             for (int i = 0; i < dn; i++) s.Damage.Add(ReadDamageRow(r));
 
-            int sn = r.ReadInt32();
+            int sn = ReadBoundedCount(r.ReadInt32(), MaxRowsPerSection, "slot rows");
             for (int i = 0; i < sn; i++) s.Slots.Add(ReadSlotRow(r));
 
-            int mn = r.ReadInt32();
+            int mn = ReadBoundedCount(r.ReadInt32(), MaxRowsPerSection, "modifier rows");
             for (int i = 0; i < mn; i++) s.Modifiers.Add(ReadModifierRow(r));
 
-            int pn = r.ReadInt32();
+            int pn = ReadBoundedCount(r.ReadInt32(), MaxRowsPerSection, "support rows");
             for (int i = 0; i < pn; i++) s.Support.Add(ReadSupportRow(r));
             return s;
         }
@@ -398,21 +808,13 @@ namespace ShapeOfDreamsSkillControl
             w.Write(d.FormulaArmor);
             w.Write(d.FormulaBonusHp);
             w.Write(d.FormulaCrit);
-            w.Write(d.FormulaResidual);
             w.Write(d.FormulaTotal);
-            w.Write(d.FormulaPreviousLevelTotal);
             w.Write(d.DirectLevelGain);
             w.Write(d.FormulaSamples);
-            w.Write(d.FormulaMinLevel);
-            w.Write(d.FormulaMaxLevel);
             w.Write(d.Attempts);
             w.Write(d.Hits);
             w.Write(d.Crits);
-            w.Write(d.DotHits);
-            w.Write(d.AoeHits);
-            w.Write(d.ImmuneHits);
             w.Write(d.MaxHit);
-            w.Write(d.LastHit);
         }
 
         private static DamageSourceRow ReadDamageRow(BinaryReader r)
@@ -452,21 +854,13 @@ namespace ShapeOfDreamsSkillControl
             d.FormulaArmor = r.ReadSingle();
             d.FormulaBonusHp = r.ReadSingle();
             d.FormulaCrit = r.ReadSingle();
-            d.FormulaResidual = r.ReadSingle();
             d.FormulaTotal = r.ReadSingle();
-            d.FormulaPreviousLevelTotal = r.ReadSingle();
             d.DirectLevelGain = r.ReadSingle();
             d.FormulaSamples = r.ReadInt32();
-            d.FormulaMinLevel = r.ReadInt32();
-            d.FormulaMaxLevel = r.ReadInt32();
             d.Attempts = r.ReadInt32();
             d.Hits = r.ReadInt32();
             d.Crits = r.ReadInt32();
-            d.DotHits = r.ReadInt32();
-            d.AoeHits = r.ReadInt32();
-            d.ImmuneHits = r.ReadInt32();
             d.MaxHit = r.ReadSingle();
-            d.LastHit = r.ReadSingle();
             return d;
         }
 
@@ -530,13 +924,10 @@ namespace ShapeOfDreamsSkillControl
             WriteStr(w, m.TechnicalName);
             WriteStr(w, m.Stage);
             w.Write(m.Count);
+            w.Write(m.ValidMultCount);
             w.Write(m.CounterfactualDelta);
             w.Write(m.ShapleyDelta);
-            w.Write(m.PositiveShapley);
-            w.Write(m.NegativeShapley);
             w.Write(m.LogMultiplierSum);
-            w.Write(m.LastMultiplier);
-            w.Write(m.GemInstanceId);
         }
 
         private static ModifierAttributionRow ReadModifierRow(BinaryReader r)
@@ -552,13 +943,10 @@ namespace ShapeOfDreamsSkillControl
             m.TechnicalName = ReadStr(r);
             m.Stage = ReadStr(r);
             m.Count = r.ReadInt32();
+            m.ValidMultCount = r.ReadInt32();
             m.CounterfactualDelta = r.ReadSingle();
             m.ShapleyDelta = r.ReadSingle();
-            m.PositiveShapley = r.ReadSingle();
-            m.NegativeShapley = r.ReadSingle();
             m.LogMultiplierSum = r.ReadDouble();
-            m.LastMultiplier = r.ReadSingle();
-            m.GemInstanceId = r.ReadInt32();
             return m;
         }
 
@@ -571,6 +959,7 @@ namespace ShapeOfDreamsSkillControl
             w.Write(p.SkillConfigIndex);
             WriteStr(w, p.SecondaryKey);
             w.Write(p.IsTakenRow);
+            w.Write(p.IsSelfDamage);
             WriteStr(w, p.SourceName);
             WriteStr(w, p.TechnicalName);
             w.Write(p.EffectiveHeal);
@@ -582,9 +971,6 @@ namespace ShapeOfDreamsSkillControl
             w.Write(p.DamageTaken);
             w.Write(p.ArmorPrevented);
             w.Write(p.ImmunityPrevented);
-            w.Write(p.HealCount);
-            w.Write(p.ShieldCount);
-            w.Write(p.DamageTakenHits);
             w.Write(p.Crits);
         }
 
@@ -598,6 +984,7 @@ namespace ShapeOfDreamsSkillControl
             p.SkillConfigIndex = r.ReadInt32();
             p.SecondaryKey = ReadStr(r);
             p.IsTakenRow = r.ReadBoolean();
+            p.IsSelfDamage = r.ReadBoolean();
             p.SourceName = ReadStr(r);
             p.TechnicalName = ReadStr(r);
             p.EffectiveHeal = r.ReadSingle();
@@ -609,11 +996,17 @@ namespace ShapeOfDreamsSkillControl
             p.DamageTaken = r.ReadSingle();
             p.ArmorPrevented = r.ReadSingle();
             p.ImmunityPrevented = r.ReadSingle();
-            p.HealCount = r.ReadInt32();
-            p.ShieldCount = r.ReadInt32();
-            p.DamageTakenHits = r.ReadInt32();
             p.Crits = r.ReadInt32();
             return p;
+        }
+
+        private static int ReadBoundedCount(int count, int max, string label)
+        {
+            if (count < 0 || count > max)
+            {
+                throw new InvalidDataException("Invalid " + label + " count: " + count);
+            }
+            return count;
         }
 
         private static void WriteStr(BinaryWriter w, string s) { w.Write(s ?? string.Empty); }

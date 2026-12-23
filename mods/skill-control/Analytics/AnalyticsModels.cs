@@ -28,8 +28,6 @@ namespace ShapeOfDreamsSkillControl
         public int Hits;
         public int Crits;
         public float ActiveCombatSeconds;
-        // TODO-v2-wire-strip: still serialized by Network/CombatSyncProtocol.cs
-        public float ScopeSeconds;
         public float WindowDps;
 
         public float ActiveDps
@@ -83,7 +81,6 @@ namespace ShapeOfDreamsSkillControl
             Hits = s.Hits;
             Crits = s.Crits;
             ActiveCombatSeconds = s.ActiveCombatSeconds;
-            ScopeSeconds = s.ScopeSeconds;
             WindowDps = s.WindowDps;
         }
     }
@@ -127,30 +124,14 @@ namespace ShapeOfDreamsSkillControl
         public float FormulaArmor;
         public float FormulaBonusHp;
         public float FormulaCrit;
-        // TODO-v2-wire-strip: still serialized by Network/CombatSyncProtocol.cs
-        public float FormulaResidual;
         public float FormulaTotal;
-        // TODO-v2-wire-strip: still serialized by Network/CombatSyncProtocol.cs
-        public float FormulaPreviousLevelTotal;
         public float DirectLevelGain;
         public int FormulaSamples;
-        // TODO-v2-wire-strip: still serialized by Network/CombatSyncProtocol.cs
-        public int FormulaMinLevel;
-        // TODO-v2-wire-strip: still serialized by Network/CombatSyncProtocol.cs
-        public int FormulaMaxLevel;
 
         public int Attempts;
         public int Hits;
         public int Crits;
-        // TODO-v2-wire-strip: still serialized by Network/CombatSyncProtocol.cs
-        public int DotHits;
-        // TODO-v2-wire-strip: still serialized by Network/CombatSyncProtocol.cs
-        public int AoeHits;
-        // TODO-v2-wire-strip: still serialized by Network/CombatSyncProtocol.cs
-        public int ImmuneHits;
         public float MaxHit;
-        // TODO-v2-wire-strip: still serialized by Network/CombatSyncProtocol.cs
-        public float LastHit;
 
         public float AverageHit
         {
@@ -213,13 +194,9 @@ namespace ShapeOfDreamsSkillControl
             if (e.EffectiveDamage > 0f)
             {
                 Hits++;
-                LastHit = e.EffectiveDamage;
                 if (e.EffectiveDamage > MaxHit) MaxHit = e.EffectiveDamage;
                 if (e.IsCrit) Crits++;
-                if (e.IsDamageOverTime) DotHits++;
-                if (e.IsAreaOfEffect) AoeHits++;
             }
-            if (e.WasImmune) ImmuneHits++;
 
             if (e.DamageType == "Physical") PhysicalDamage += e.EffectiveDamage;
             else if (e.DamageType == "Magic") MagicDamage += e.EffectiveDamage;
@@ -240,16 +217,10 @@ namespace ShapeOfDreamsSkillControl
                 FormulaArmor += e.Scaling.Armor;
                 FormulaBonusHp += e.Scaling.BonusHealth;
                 FormulaCrit += e.Scaling.CritChance;
-                float known = e.Scaling.Base + e.Scaling.Level + e.Scaling.AttackDamage
-                    + e.Scaling.AbilityPower + e.Scaling.Armor + e.Scaling.BonusHealth + e.Scaling.CritChance;
-                FormulaResidual += (e.Scaling.ScaledTotal - known);
                 FormulaTotal += e.Scaling.ScaledTotal;
                 float prev = e.Scaling.EvaluatePreviousLevel();
-                FormulaPreviousLevelTotal += prev;
                 DirectLevelGain += (e.Scaling.ScaledTotal - prev);
                 FormulaSamples++;
-                if (FormulaMinLevel <= 0 || e.Scaling.EffectiveLevel < FormulaMinLevel) FormulaMinLevel = e.Scaling.EffectiveLevel;
-                if (e.Scaling.EffectiveLevel > FormulaMaxLevel) FormulaMaxLevel = e.Scaling.EffectiveLevel;
             }
         }
 
@@ -292,22 +263,14 @@ namespace ShapeOfDreamsSkillControl
             FormulaArmor += d.FormulaArmor;
             FormulaBonusHp += d.FormulaBonusHp;
             FormulaCrit += d.FormulaCrit;
-            FormulaResidual += d.FormulaResidual;
             FormulaTotal += d.FormulaTotal;
-            FormulaPreviousLevelTotal += d.FormulaPreviousLevelTotal;
             DirectLevelGain += d.DirectLevelGain;
             FormulaSamples += d.FormulaSamples;
-            if (d.FormulaMinLevel > 0 && (FormulaMinLevel <= 0 || d.FormulaMinLevel < FormulaMinLevel)) FormulaMinLevel = d.FormulaMinLevel;
-            if (d.FormulaMaxLevel > FormulaMaxLevel) FormulaMaxLevel = d.FormulaMaxLevel;
 
             Attempts += d.Attempts;
             Hits += d.Hits;
             Crits += d.Crits;
-            DotHits += d.DotHits;
-            AoeHits += d.AoeHits;
-            ImmuneHits += d.ImmuneHits;
             if (d.MaxHit > MaxHit) MaxHit = d.MaxHit;
-            LastHit = d.LastHit;
         }
     }
 
@@ -458,15 +421,7 @@ namespace ShapeOfDreamsSkillControl
         public int ValidMultCount;
         public float CounterfactualDelta;
         public float ShapleyDelta;
-        // TODO-v2-wire-strip: still serialized by Network/CombatSyncProtocol.cs
-        public float PositiveShapley;
-        // TODO-v2-wire-strip: still serialized by Network/CombatSyncProtocol.cs
-        public float NegativeShapley;
         public double LogMultiplierSum;
-        // TODO-v2-wire-strip: still serialized by Network/CombatSyncProtocol.cs
-        public float LastMultiplier;
-        // TODO-v2-wire-strip: still serialized by Network/CombatSyncProtocol.cs
-        public int GemInstanceId;
 
         public float GeometricMeanMultiplier
         {
@@ -501,13 +456,10 @@ namespace ShapeOfDreamsSkillControl
             SourceName = step.SourceName;
             TechnicalName = step.TechnicalName;
             Stage = step.Stage == TracePhase.Incoming ? "Incoming" : "Outgoing";
-            GemInstanceId = step.GemInstanceId;
 
             Count++;
             CounterfactualDelta += attr.CounterfactualDelta;
             ShapleyDelta += attr.ShapleyDelta;
-            if (attr.ShapleyDelta >= 0f) PositiveShapley += attr.ShapleyDelta;
-            else NegativeShapley += attr.ShapleyDelta;
 
             float mult = attr.EffectiveMultiplier;
             if (mult > 0.00001f && !float.IsNaN(mult) && !float.IsInfinity(mult))
@@ -515,7 +467,6 @@ namespace ShapeOfDreamsSkillControl
                 LogMultiplierSum += Math.Log(mult);
                 ValidMultCount++;
             }
-            LastMultiplier = mult;
         }
 
         public void Merge(ModifierAttributionRow d)
@@ -530,15 +481,11 @@ namespace ShapeOfDreamsSkillControl
             SourceName = d.SourceName;
             TechnicalName = d.TechnicalName;
             Stage = d.Stage;
-            GemInstanceId = d.GemInstanceId;
             Count += d.Count;
             ValidMultCount += d.ValidMultCount;
             CounterfactualDelta += d.CounterfactualDelta;
             ShapleyDelta += d.ShapleyDelta;
-            PositiveShapley += d.PositiveShapley;
-            NegativeShapley += d.NegativeShapley;
             LogMultiplierSum += d.LogMultiplierSum;
-            LastMultiplier = d.LastMultiplier;
         }
     }
 
@@ -564,12 +511,6 @@ namespace ShapeOfDreamsSkillControl
         public float DamageTaken;
         public float ArmorPrevented;
         public float ImmunityPrevented;
-        // TODO-v2-wire-strip: still serialized by Network/CombatSyncProtocol.cs
-        public int HealCount;
-        // TODO-v2-wire-strip: still serialized by Network/CombatSyncProtocol.cs
-        public int ShieldCount;
-        // TODO-v2-wire-strip: still serialized by Network/CombatSyncProtocol.cs
-        public int DamageTakenHits;
         public int Crits;
 
         public float TotalValue
@@ -614,9 +555,6 @@ namespace ShapeOfDreamsSkillControl
             DamageTaken += d.DamageTaken;
             ArmorPrevented += d.ArmorPrevented;
             ImmunityPrevented += d.ImmunityPrevented;
-            HealCount += d.HealCount;
-            ShieldCount += d.ShieldCount;
-            DamageTakenHits += d.DamageTakenHits;
             Crits += d.Crits;
         }
     }
@@ -674,6 +612,7 @@ namespace ShapeOfDreamsSkillControl
     public sealed class ScopeSnapshot
     {
         public ScopeSummary Summary;
+        public string LastBossName;
         public float[] TimelineBuckets;
         public List<DamageSourceRow> Damage = new List<DamageSourceRow>();
         public List<CausalSlotRow> Slots = new List<CausalSlotRow>();

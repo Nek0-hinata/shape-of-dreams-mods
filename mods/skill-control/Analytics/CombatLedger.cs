@@ -32,6 +32,8 @@ namespace ShapeOfDreamsSkillControl
         private readonly ScopeSummary _summary;
         private readonly CombatClock _clock = new CombatClock();
         private float[] _remoteTimeline = new float[30];
+        private float _remoteTimelineLastTick = -1f;
+        private float _remoteTimelineCarry;
         private float _bossFirstHitTime = -1f;
         private float _bossLastHitTime = -1f;
         public string LastBossName = string.Empty;
@@ -57,6 +59,8 @@ namespace ShapeOfDreamsSkillControl
             LastBossName = string.Empty;
             _bossFirstHitTime = -1f;
             _bossLastHitTime = -1f;
+            _remoteTimelineLastTick = gameTime;
+            _remoteTimelineCarry = 0f;
             for (int i = 0; i < _remoteTimeline.Length; i++) _remoteTimeline[i] = 0f;
             _clock.Reset(gameTime);
         }
@@ -69,6 +73,65 @@ namespace ShapeOfDreamsSkillControl
         public void Tick(float gameTime, bool inCombat, bool paused)
         {
             _clock.Tick(gameTime, inCombat, paused);
+        }
+
+        public bool TickRemoteTimeline(float gameTime, bool paused)
+        {
+            if (float.IsNaN(gameTime) || float.IsInfinity(gameTime)) return false;
+            if (_remoteTimelineLastTick < 0f || gameTime < _remoteTimelineLastTick)
+            {
+                _remoteTimelineLastTick = gameTime;
+                return false;
+            }
+            float dt = gameTime - _remoteTimelineLastTick;
+            _remoteTimelineLastTick = gameTime;
+            if (paused || dt <= 0f) return false;
+            if (dt > 5f) dt = 5f;
+
+            _remoteTimelineCarry += dt;
+            if (_remoteTimelineCarry < 1f) return false;
+
+            int shift = (int)Math.Floor(_remoteTimelineCarry);
+            _remoteTimelineCarry -= shift;
+            if (shift <= 0) return false;
+
+            bool hadNonZero = _summary.WindowDps > 0.01f;
+            int len = _remoteTimeline.Length;
+            for (int i = 0; i < len; i++)
+            {
+                if (_remoteTimeline[i] > 0.001f)
+                {
+                    hadNonZero = true;
+                    break;
+                }
+            }
+            if (!hadNonZero) return false;
+
+            if (shift >= len)
+            {
+                for (int i = 0; i < len; i++) _remoteTimeline[i] = 0f;
+            }
+            else
+            {
+                for (int i = 0; i < len - shift; i++)
+                {
+                    _remoteTimeline[i] = _remoteTimeline[i + shift];
+                }
+                for (int i = len - shift; i < len; i++)
+                {
+                    _remoteTimeline[i] = 0f;
+                }
+            }
+
+            float windowSum = 0f;
+            int start = Math.Max(0, len - 5);
+            for (int i = start; i < len; i++)
+            {
+                windowSum += _remoteTimeline[i];
+            }
+            float denom = Math.Max(0.25f, 4f + _remoteTimelineCarry);
+            _summary.WindowDps = windowSum > 0.001f ? (windowSum / denom) : 0f;
+            return true;
         }
 
         public void RecordOutgoingDamage(TelemetryDamageEvent e, StepAttribution[] attributions, bool trackDelta)
@@ -186,7 +249,6 @@ namespace ShapeOfDreamsSkillControl
             row.ShieldAbsorbed += e.ShieldDamage;
             row.ArmorPrevented += e.ArmorPrevented;
             row.ImmunityPrevented += e.ImmunityPrevented;
-            row.DamageTakenHits++;
 
             if (trackDelta)
             {
@@ -195,7 +257,6 @@ namespace ShapeOfDreamsSkillControl
                 dRow.ShieldAbsorbed += e.ShieldDamage;
                 dRow.ArmorPrevented += e.ArmorPrevented;
                 dRow.ImmunityPrevented += e.ImmunityPrevented;
-                dRow.DamageTakenHits++;
                 PendingDelta.HasChanges = true;
             }
         }
@@ -217,7 +278,6 @@ namespace ShapeOfDreamsSkillControl
             row.Overheal += e.OverhealAmount;
             if (e.IsSelfHeal) row.SelfHeal += e.EffectiveAmount;
             else if (e.HealerIsPlayer && e.TargetIsPlayer) row.AllyHeal += e.EffectiveAmount;
-            row.HealCount++;
             if (e.IsCrit) row.Crits++;
 
             if (trackDelta)
@@ -227,7 +287,6 @@ namespace ShapeOfDreamsSkillControl
                 dRow.Overheal += e.OverhealAmount;
                 if (e.IsSelfHeal) dRow.SelfHeal += e.EffectiveAmount;
                 else if (e.HealerIsPlayer && e.TargetIsPlayer) dRow.AllyHeal += e.EffectiveAmount;
-                dRow.HealCount++;
                 if (e.IsCrit) dRow.Crits++;
                 PendingDelta.HasChanges = true;
             }
@@ -267,13 +326,11 @@ namespace ShapeOfDreamsSkillControl
 
             SupportRow row = GetOrCreateSupport(_support, key, pk, pn, e.Source.SkillKey, e.Source.SkillConfigIndex, e.Source.SecondaryKey, false, false, sName, e.Source.TechnicalName);
             row.ShieldGranted += e.GrantedAmount;
-            row.ShieldCount++;
 
             if (trackDelta)
             {
                 SupportRow dRow = GetOrCreateSupport(PendingDelta.Support, key, pk, pn, e.Source.SkillKey, e.Source.SkillConfigIndex, e.Source.SecondaryKey, false, false, sName, e.Source.TechnicalName);
                 dRow.ShieldGranted += e.GrantedAmount;
-                dRow.ShieldCount++;
                 PendingDelta.HasChanges = true;
             }
 
@@ -307,7 +364,6 @@ namespace ShapeOfDreamsSkillControl
             if (!isRemote)
             {
                 s.ActiveCombatSeconds = _clock.ActiveCombatSeconds;
-                s.ScopeSeconds = _clock.ScopeSeconds;
                 s.WindowDps = _clock.GetWindowDps(gameTime, 5);
             }
             return s;
@@ -424,6 +480,7 @@ namespace ShapeOfDreamsSkillControl
         {
             ScopeSnapshot snap = new ScopeSnapshot();
             snap.Summary = GetSummary(gameTime, isRemote);
+            snap.LastBossName = LastBossName ?? string.Empty;
             snap.TimelineBuckets = new float[30];
             CopyTimeline(gameTime, isRemote, snap.TimelineBuckets);
             foreach (DamageSourceRow r in _damage.Values) snap.Damage.Add(r.Clone());
@@ -479,13 +536,14 @@ namespace ShapeOfDreamsSkillControl
                     if (r != null && !string.IsNullOrEmpty(r.Key)) _support[r.Key] = r.Clone();
                 }
             }
-            CopyRemoteTimeline(snap.TimelineBuckets);
+            LastBossName = snap.LastBossName ?? string.Empty;
+            CopyRemoteTimeline(snap.TimelineBuckets, gameTime);
             if (snap.Summary != null)
             {
                 string scope = _summary.Scope;
                 _summary.CopyFrom(snap.Summary);
                 _summary.Scope = scope;
-                _clock.Restore(gameTime, snap.Summary.ActiveCombatSeconds, snap.Summary.ScopeSeconds);
+                _clock.Restore(gameTime, snap.Summary.ActiveCombatSeconds, snap.Summary.ActiveCombatSeconds);
             }
             else
             {
@@ -493,7 +551,7 @@ namespace ShapeOfDreamsSkillControl
             }
         }
 
-        public void ApplyDelta(ScopeSnapshot delta)
+        public void ApplyDelta(ScopeSnapshot delta, float gameTime)
         {
             if (delta == null) return;
             if (delta.Damage != null)
@@ -556,7 +614,11 @@ namespace ShapeOfDreamsSkillControl
                     target.Merge(d);
                 }
             }
-            CopyRemoteTimeline(delta.TimelineBuckets);
+            if (!string.IsNullOrEmpty(delta.LastBossName))
+            {
+                LastBossName = delta.LastBossName;
+            }
+            CopyRemoteTimeline(delta.TimelineBuckets, gameTime);
             if (delta.Summary != null)
             {
                 string scope = _summary.Scope;
@@ -565,7 +627,7 @@ namespace ShapeOfDreamsSkillControl
             }
         }
 
-        private void CopyRemoteTimeline(float[] buckets)
+        private void CopyRemoteTimeline(float[] buckets, float gameTime)
         {
             if (buckets == null || buckets.Length == 0) return;
             int n = Math.Min(buckets.Length, _remoteTimeline.Length);
@@ -573,6 +635,8 @@ namespace ShapeOfDreamsSkillControl
             for (int i = 0; i < _remoteTimeline.Length; i++) _remoteTimeline[i] = 0f;
             int dstOff = _remoteTimeline.Length - n;
             for (int i = 0; i < n; i++) _remoteTimeline[dstOff + i] = buckets[srcOff + i];
+            _remoteTimelineLastTick = gameTime;
+            _remoteTimelineCarry = 0f;
         }
 
         private static SupportRow GetOrCreateSupport(
@@ -639,6 +703,8 @@ namespace ShapeOfDreamsSkillControl
         public bool TrackPendingDeltas { get; set; }
         public bool UsesRemoteData { get; private set; }
         public long Revision { get; private set; }
+        public int EncountersRevision { get; private set; }
+        public int DeathRecapsRevision { get; private set; }
         public event Action ScopeReset;
 
         public List<DeathRecapRecord> DeathRecaps
@@ -660,7 +726,25 @@ namespace ShapeOfDreamsSkillControl
                 _map.Tick(gameTime, anyHeroInCombat, paused);
                 _room.Tick(gameTime, anyHeroInCombat, paused);
             }
+            else
+            {
+                TickRemoteTimeline(gameTime, paused);
+            }
             Epochs.Update(gameTime, paused);
+        }
+
+        public void TickRemoteTimeline(float gameTime, bool paused)
+        {
+            bool changed = false;
+            if (_run.TickRemoteTimeline(gameTime, paused)) changed = true;
+            if (_map.TickRemoteTimeline(gameTime, paused)) changed = true;
+            if (_room.TickRemoteTimeline(gameTime, paused)) changed = true;
+            if (changed) Revision++;
+        }
+
+        public string GetLastBossName(string scope)
+        {
+            return GetScope(scope).LastBossName ?? string.Empty;
         }
 
         public void NotifyLoadoutChanged(Hero hero)
@@ -778,6 +862,7 @@ namespace ShapeOfDreamsSkillControl
                 _deathRecaps.RemoveAt(_deathRecaps.Count - 1);
             }
             UsesRemoteData = false;
+            DeathRecapsRevision++;
             Revision++;
         }
 
@@ -871,14 +956,36 @@ namespace ShapeOfDreamsSkillControl
         {
             _encounters.Clear();
             _nextEncounterId = 1;
-            if (records == null) return;
-            for (int i = 0; i < records.Count && _encounters.Count < MaxEncounters; i++)
+            if (records != null)
             {
-                EncounterRecord r = records[i];
-                if (r == null || r.Snapshot == null) continue;
-                _encounters.Add(r);
-                if (r.Id >= _nextEncounterId) _nextEncounterId = r.Id + 1;
+                for (int i = 0; i < records.Count && _encounters.Count < MaxEncounters; i++)
+                {
+                    EncounterRecord r = records[i];
+                    if (r == null || r.Snapshot == null) continue;
+                    _encounters.Add(r);
+                    if (r.Id >= _nextEncounterId) _nextEncounterId = r.Id + 1;
+                }
             }
+            EncountersRevision++;
+        }
+
+        public void ApplyRemoteEncounters(List<EncounterRecord> records)
+        {
+            _encounters.Clear();
+            _nextEncounterId = 1;
+            if (records != null)
+            {
+                for (int i = 0; i < records.Count && _encounters.Count < MaxEncounters; i++)
+                {
+                    EncounterRecord r = records[i];
+                    if (r == null) continue;
+                    _encounters.Add(r);
+                    if (r.Id >= _nextEncounterId) _nextEncounterId = r.Id + 1;
+                }
+            }
+            EncountersRevision++;
+            UsesRemoteData = true;
+            Revision++;
         }
 
         public List<DeathRecapRecord> GetDeathRecaps()
@@ -895,14 +1002,24 @@ namespace ShapeOfDreamsSkillControl
         {
             _deathRecaps.Clear();
             _nextDeathRecapId = 1;
-            if (records == null) return;
-            for (int i = 0; i < records.Count && _deathRecaps.Count < MaxDeathRecaps; i++)
+            if (records != null)
             {
-                DeathRecapRecord r = records[i];
-                if (r == null) continue;
-                _deathRecaps.Add(r.Clone());
-                if (r.Id >= _nextDeathRecapId) _nextDeathRecapId = r.Id + 1;
+                for (int i = 0; i < records.Count && _deathRecaps.Count < MaxDeathRecaps; i++)
+                {
+                    DeathRecapRecord r = records[i];
+                    if (r == null) continue;
+                    _deathRecaps.Add(r.Clone());
+                    if (r.Id >= _nextDeathRecapId) _nextDeathRecapId = r.Id + 1;
+                }
             }
+            DeathRecapsRevision++;
+        }
+
+        public void ApplyRemoteDeathRecaps(List<DeathRecapRecord> records)
+        {
+            LoadDeathRecaps(records);
+            UsesRemoteData = true;
+            Revision++;
         }
 
         public ScopeSnapshot CreateSnapshot(string scope)
@@ -932,6 +1049,7 @@ namespace ShapeOfDreamsSkillControl
                 if (!buf.HasChanges) continue;
                 ScopeSnapshot snap = new ScopeSnapshot();
                 snap.Summary = all[i].GetSummary(now, false);
+                snap.LastBossName = all[i].LastBossName ?? string.Empty;
                 snap.TimelineBuckets = new float[30];
                 all[i].CopyTimeline(now, false, snap.TimelineBuckets);
                 foreach (DamageSourceRow r in buf.Damage.Values) snap.Damage.Add(r.Clone());
@@ -966,11 +1084,12 @@ namespace ShapeOfDreamsSkillControl
         public void ApplyRemoteDeltas(ScopeSnapshot[] deltas)
         {
             if (deltas == null) return;
+            float now = SafeTime();
             for (int i = 0; i < deltas.Length; i++)
             {
                 ScopeSnapshot d = deltas[i];
                 if (d == null || d.Summary == null || !ScopeKeys.IsValid(d.Summary.Scope)) continue;
-                GetScope(d.Summary.Scope).ApplyDelta(d);
+                GetScope(d.Summary.Scope).ApplyDelta(d, now);
             }
             UsesRemoteData = true;
             Revision++;
@@ -979,10 +1098,21 @@ namespace ShapeOfDreamsSkillControl
         public void ClearRemoteData()
         {
             if (!UsesRemoteData) return;
+            ClearRemoteState();
+        }
+
+        public void ClearRemoteState()
+        {
             float now = SafeTime();
             _run.Reset(now);
             _map.Reset(now);
             _room.Reset(now);
+            _encounters.Clear();
+            _deathRecaps.Clear();
+            _nextEncounterId = 1;
+            _nextDeathRecapId = 1;
+            EncountersRevision++;
+            DeathRecapsRevision++;
             Epochs.ResetAll();
             UsesRemoteData = false;
             Revision++;
@@ -1000,6 +1130,8 @@ namespace ShapeOfDreamsSkillControl
             _lastDownedTime.Clear();
             _nextEncounterId = 1;
             _nextDeathRecapId = 1;
+            EncountersRevision++;
+            DeathRecapsRevision++;
             Epochs.ResetAll();
             TelemetryRuntime.ClearTransientCaches();
             CaptureCurrentRoomLocation();
@@ -1062,6 +1194,7 @@ namespace ShapeOfDreamsSkillControl
 
             _encounters.Insert(0, rec);
             while (_encounters.Count > MaxEncounters) _encounters.RemoveAt(_encounters.Count - 1);
+            EncountersRevision++;
         }
 
         private void CaptureCurrentRoomLocation()

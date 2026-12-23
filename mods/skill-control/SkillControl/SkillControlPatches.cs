@@ -80,12 +80,12 @@ namespace ShapeOfDreamsSkillControl
     })]
     internal static class AutoCastQueuePatch
     {
-        private static void Prefix(AbilityTrigger trigger, int configIndex, ref CastInfo info)
+        private static void Prefix(AbilityTrigger __0, int __1, ref CastInfo __2, bool __5)
         {
             ShapeOfDreamsSkillControl mod = ShapeOfDreamsSkillControl.Instance;
             if (mod != null)
             {
-                mod.AutoCast.RewriteQueuedCast(trigger, configIndex, ref info);
+                mod.AutoCast.RewriteQueuedCast(__0, __1, ref __2, __5);
             }
         }
     }
