@@ -248,10 +248,29 @@ namespace ShapeOfDreamsSkillControl
             List<EvaluatedDescExpr> list = new List<EvaluatedDescExpr>();
             if (nodes == null) return list;
 
+            bool isInGame = IsInGameContext();
+            bool isEquipped = isInGame && IsEquippedContext(contextObject);
+            bool inIngame = false;
+            bool inEquipped = false;
+
             for (int i = 0; i < nodes.Count; i++)
             {
                 LocaleNode node = nodes[i];
-                if (node == null || node.type != LocaleNodeType.Expression || node.expressionData == null) continue;
+                if (node == null) continue;
+
+                if (node.type == LocaleNodeType.Tag)
+                {
+                    string tag = node.textData;
+                    if (tag == "equipped") inEquipped = true;
+                    else if (tag == "/equipped") inEquipped = false;
+                    else if (tag == "ingame") inIngame = true;
+                    else if (tag == "/ingame") inIngame = false;
+                    continue;
+                }
+
+                if ((inIngame && !isInGame) || (inEquipped && !isEquipped)) continue;
+                if (node.type != LocaleNodeType.Expression || node.expressionData == null) continue;
+
                 ExpressionData exp = node.expressionData;
                 float curVal;
                 float nextVal;
@@ -310,7 +329,7 @@ namespace ShapeOfDreamsSkillControl
 
             level = Math.Max(1, level);
             StringBuilder expr = new StringBuilder(64);
-            float bonusHp = Math.Max(0f, stats.maxHealth - stats.maxHealthWithoutBonus);
+            float bonusHp = ResolveBonusHealth(contextObject, stats);
 
             for (int i = 0; i < exp.nodes.Count; i++)
             {
@@ -347,10 +366,23 @@ namespace ShapeOfDreamsSkillControl
             FinalStats stats,
             out float result)
         {
+            float bonusHp = ResolveBonusHealth(contextObject, stats);
+            return TryReadField(contextObject, explicitTypeName, fieldPath, level, stats, bonusHp, out result);
+        }
+
+        public static bool TryReadField(
+            object contextObject,
+            string explicitTypeName,
+            string fieldPath,
+            int level,
+            FinalStats stats,
+            float explicitBonusHp,
+            out float result)
+        {
             result = 0f;
             if (string.IsNullOrEmpty(fieldPath)) return false;
             level = Math.Max(1, level);
-            float bonusHp = Math.Max(0f, stats.maxHealth - stats.maxHealthWithoutBonus);
+            float bonusHp = Math.Max(0f, explicitBonusHp);
 
             string typeName = explicitTypeName;
             string path = fieldPath;
@@ -430,14 +462,103 @@ namespace ShapeOfDreamsSkillControl
             {
                 found = null;
             }
-            ResourceCache[shortTypeName] = found;
+            if (found != null)
+            {
+                ResourceCache[shortTypeName] = found;
+            }
             return found;
         }
 
         internal static bool TryConvertScaling(object raw, int level, FinalStats stats, out float result)
         {
-            float bonusHp = Math.Max(0f, stats.maxHealth - stats.maxHealthWithoutBonus);
+            float bonusHp = ResolveBonusHealth(null, stats);
             return TryConvertValue(raw, Math.Max(1, level), stats, bonusHp, 1f, out result);
+        }
+
+        internal static bool TryConvertScaling(object raw, int level, FinalStats stats, float explicitBonusHp, out float result)
+        {
+            return TryConvertValue(raw, Math.Max(1, level), stats, Math.Max(0f, explicitBonusHp), 1f, out result);
+        }
+
+        /// <summary>
+        /// Resolves bonus health via EntityStatus.GetBonusHealth() when an entity context matches
+        /// (preserving bonus HP under Gem_L_Supersymmetry where maxHealth == 1), with safe fallback
+        /// to max(0, maxHealth - maxHealthWithoutBonus).
+        /// </summary>
+        internal static float ResolveBonusHealth(object contextObject, FinalStats stats)
+        {
+            EntityStatus status = TryGetMatchingStatus(contextObject, stats);
+            return NativeStatProjector.GetEffectiveBonusHealth(status, stats);
+        }
+
+        private static EntityStatus TryGetMatchingStatus(object contextObject, FinalStats stats)
+        {
+            try
+            {
+                Entity owner = null;
+                SkillTrigger st = contextObject as SkillTrigger;
+                if (st != null && st.owner != null) owner = st.owner;
+                else
+                {
+                    Gem g = contextObject as Gem;
+                    if (g != null && g.owner != null) owner = g.owner;
+                    else owner = contextObject as Entity;
+                }
+
+                if (owner != null && owner.Status != null)
+                {
+                    return owner.Status;
+                }
+
+                DewPlayer local = DewPlayer.local;
+                if (local != null && local.hero != null && local.hero.Status != null)
+                {
+                    FinalStats ls = local.hero.Status.finalStats;
+                    if (Math.Abs(stats.maxHealth - ls.maxHealth) < 0.5f
+                        && Math.Abs(stats.maxHealthWithoutBonus - ls.maxHealthWithoutBonus) < 0.5f)
+                    {
+                        return local.hero.Status;
+                    }
+                }
+            }
+            catch
+            {
+            }
+            return null;
+        }
+
+        private static bool IsInGameContext()
+        {
+            try
+            {
+                return GameManager.softInstance != null;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static bool IsEquippedContext(object contextObject)
+        {
+            if (contextObject == null) return false;
+            try
+            {
+                SkillTrigger st = contextObject as SkillTrigger;
+                if (st != null)
+                {
+                    return st.netIdentity != null && st.owner != null;
+                }
+                Gem g = contextObject as Gem;
+                if (g != null)
+                {
+                    return g.netIdentity != null && g.owner != null;
+                }
+            }
+            catch
+            {
+            }
+            return false;
         }
 
         private static bool TryInvokeFieldInfo(string key, DewFieldInfo info, object contextObject, int level, out object result)

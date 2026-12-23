@@ -9,37 +9,50 @@ namespace ShapeOfDreamsSkillControl
     {
         public FinalStats Current;
         public FinalStats Next;
-        public float CurrentMaxHealthBeforeOverride;
-        public float NextMaxHealthBeforeOverride;
         public bool HasAnyStatChange;
-        public BonusStats AppliedDelta;
     }
 
+    /// <summary>
+    /// Client-safe, zero-side-effect stat projector replicating EntityStatus.CalculateStats
+    /// and all 6 Dew.Contents.dll finalStatsProcessors in exact priority order without
+    /// ever invoking live server processors or dirtying Mirror SyncVars.
+    /// </summary>
     internal static class NativeStatProjector
     {
-        private static readonly FieldInfo SupersymmetryBaseHpField =
-            typeof(Gem_L_Supersymmetry).GetField("_baseMaxHealth", BindingFlags.Instance | BindingFlags.NonPublic);
+        private static readonly FieldInfo VesperRatioField =
+            typeof(Se_Star_Vesper_D_ConvertAPToAD).GetField("ratio", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+        private static readonly FieldInfo YubarRatioField =
+            typeof(Se_Star_Yubar_D_ConvertADToAP).GetField("ratio", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+        private static readonly FieldInfo KillingFlowRatioField =
+            typeof(Se_D_TheKillingFlow).GetField("atkSpdPercentageToAdRatio", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+        private static readonly FieldInfo AnnihilationAtkSpdField =
+            typeof(Se_R_AnnihilationStance).GetField("atkSpdPercentage", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+        private static readonly FieldInfo CetusAmpField =
+            typeof(Se_Star_Cetus_D_AdApUpByBonusHp).GetField("ampValue", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
 
         public static ProjectedStats Project(Hero hero, BonusStats delta)
         {
             ProjectedStats result = new ProjectedStats();
-            result.AppliedDelta = delta;
             if (hero == null || hero.Status == null) return result;
 
             EntityStatus status = hero.Status;
             result.Current = status.finalStats;
-            result.CurrentMaxHealthBeforeOverride = status.maxHealthBeforeOverride;
 
             if (IsZeroDelta(delta))
             {
                 result.Next = result.Current;
-                result.NextMaxHealthBeforeOverride = result.CurrentMaxHealthBeforeOverride;
                 return result;
             }
 
-            float nextBeforeOverride;
-            result.Next = ComputeFinalStatsWithProcessors(hero, status, delta, out nextBeforeOverride);
-            result.NextMaxHealthBeforeOverride = nextBeforeOverride;
+            // Compute pure managed baselines with identical read-only processor replicas
+            // so clients (where status.finalStatsProcessors is empty) and servers produce
+            // exact incremental deltas with zero SyncVar mutation and zero phantom jumps.
+            bool hasSupersymmetry;
+            FinalStats simCurrent = ComputeFinalStatsPure(hero, status, default(BonusStats), out hasSupersymmetry);
+            bool hasSupersymmetryNext;
+            FinalStats simNext = ComputeFinalStatsPure(hero, status, delta, out hasSupersymmetryNext);
+
+            result.Next = ApplySimulatedDelta(result.Current, simCurrent, simNext, hasSupersymmetry || hasSupersymmetryNext);
             result.HasAnyStatChange = HasDifference(result.Current, result.Next);
             return result;
         }
@@ -50,83 +63,75 @@ namespace ShapeOfDreamsSkillControl
             if (gem == null || curQ == nextQ) return delta;
 
             string key = gem.GetType().Name;
-            FinalStats stats = owner != null && owner.Status != null ? owner.Status.finalStats : default(FinalStats);
+            EntityStatus status = owner != null ? owner.Status : null;
+            FinalStats stats = status != null ? status.finalStats : default(FinalStats);
+            float bonusHp = GetEffectiveBonusHealth(status, stats);
             int curLvl = Math.Max(1, curQ) + 1;
             int nextLvl = Math.Max(1, nextQ) + 1;
 
+            // Only the 3 essences with quality-scaling permanent StatBonus fields in Dew.Contents.dll:
+            // Gem_L_Perfect, Gem_E_Might, Gem_C_Sulfur.
             if (key == "Gem_L_Perfect")
             {
                 float d;
-                if (TryDiff(gem, "adAmount", curLvl, nextLvl, stats, out d)) delta.attackDamageFlat += d;
-                if (TryDiff(gem, "apAmount", curLvl, nextLvl, stats, out d)) delta.abilityPowerFlat += d;
-                if (TryDiff(gem, "healthAmount", curLvl, nextLvl, stats, out d)) delta.maxHealthFlat += d;
-                if (TryDiff(gem, "attackSpeedAmount", curLvl, nextLvl, stats, out d)) delta.attackSpeedPercentage += d;
-                if (TryDiff(gem, "criticalChanceAmount", curLvl, nextLvl, stats, out d)) delta.critChanceFlat += d;
-                if (TryDiff(gem, "skillHasteAmount", curLvl, nextLvl, stats, out d)) delta.abilityHasteFlat += d;
+                if (TryDiff(gem, "adAmount", curLvl, nextLvl, stats, bonusHp, out d)) delta.attackDamageFlat += d;
+                if (TryDiff(gem, "apAmount", curLvl, nextLvl, stats, bonusHp, out d)) delta.abilityPowerFlat += d;
+                if (TryDiff(gem, "healthAmount", curLvl, nextLvl, stats, bonusHp, out d)) delta.maxHealthFlat += d;
+                if (TryDiff(gem, "attackSpeedAmount", curLvl, nextLvl, stats, bonusHp, out d)) delta.attackSpeedPercentage += d;
+                if (TryDiff(gem, "criticalChanceAmount", curLvl, nextLvl, stats, bonusHp, out d)) delta.critChanceFlat += d;
+                if (TryDiff(gem, "skillHasteAmount", curLvl, nextLvl, stats, bonusHp, out d)) delta.abilityHasteFlat += d;
             }
             else if (key == "Gem_E_Might")
             {
                 float d;
-                if (TryDiff(gem, "healthBonus", curLvl, nextLvl, stats, out d)) delta.maxHealthFlat += d;
-            }
-            else if (key == "Gem_E_OurStory_Completed")
-            {
-                float d;
-                if (TryDiff(gem, "statPercentage", curLvl, nextLvl, stats, out d))
-                {
-                    delta.attackDamagePercentage += d;
-                    delta.abilityPowerPercentage += d;
-                }
+                if (TryDiff(gem, "healthBonus", curLvl, nextLvl, stats, bonusHp, out d)) delta.maxHealthFlat += d;
             }
             else if (key == "Gem_C_Sulfur")
             {
                 float d;
-                if (TryDiff(gem, "fireAmpBonus", curLvl, nextLvl, stats, out d)) delta.fireEffectAmpFlat += d;
-            }
-            else if (key == "Gem_L_DivineFaith")
-            {
-                float stacks = ReadRuntimeValue(epoch, gem, "stack", 0f);
-                if (stacks <= 0f)
-                {
-                    object stObj = NativeExpressionEvaluator.ReadFieldPath(gem, "currentStack");
-                    if (stObj is int) stacks = (int)stObj;
-                    else if (stObj is float) stacks = (float)stObj;
-                }
-                if (stacks > 0f)
-                {
-                    float d;
-                    if (TryDiff(gem, "maxHealthPerStack", curLvl, nextLvl, stats, out d))
-                    {
-                        delta.maxHealthFlat += d * stacks;
-                    }
-                }
-            }
-            else if (key == "Gem_E_Domination")
-            {
-                float d;
-                if (TryDiff(gem, "critChanceBonusAmount", curLvl, nextLvl, stats, out d)) delta.critChanceFlat += d;
-            }
-            else if (key == "Gem_R_Crucible")
-            {
-                // critChanceBonus is constant across quality; ampPerStack is handled in GemCatalogAnalyzer.
-                float d;
-                if (TryDiff(gem, "critChanceBonus", curLvl, nextLvl, stats, out d)) delta.critChanceFlat += d;
-            }
-            else if (key == "Gem_L_MetalCrystal")
-            {
-                float d;
-                if (TryDiff(gem, "healthBonusPercentage", curLvl, nextLvl, stats, out d)) delta.maxHealthPercentage += d;
+                if (TryDiff(gem, "fireAmpBonus", curLvl, nextLvl, stats, bonusHp, out d)) delta.fireEffectAmpFlat += d;
             }
             return delta;
         }
 
-        private static float ReadRuntimeValue(PlayerEpochSnapshot epoch, Gem gem, string suffix, float fallback)
+        /// <summary>
+        /// Computes effective bonus health matching EntityStatus.GetBonusHealth(),
+        /// preserving flat bonus HP even when Gem_L_Supersymmetry overrides maxHealth to 1.
+        /// </summary>
+        public static float GetEffectiveBonusHealth(EntityStatus status, FinalStats stats)
         {
-            if (epoch == null || epoch.ServerRuntimeValues == null || gem == null) return fallback;
-            int slot = gem.skill != null ? (int)gem.skill.skillType : SkillSlotIds.Unknown;
-            string key = gem.GetType().Name + "@slot:" + slot + ":" + suffix;
-            float val;
-            return epoch.ServerRuntimeValues.TryGetValue(key, out val) ? val : fallback;
+            if (status != null)
+            {
+                try
+                {
+                    if (Math.Abs(stats.maxHealth - status.finalStats.maxHealth) < 0.5f)
+                    {
+                        return Math.Max(0f, status.GetBonusHealth());
+                    }
+                }
+                catch
+                {
+                }
+                return CalculateBonusHealth(stats.maxHealth, stats.maxHealthWithoutBonus, status.bonusStats);
+            }
+            return Math.Max(0f, stats.maxHealth - stats.maxHealthWithoutBonus);
+        }
+
+        /// <summary>
+        /// Replicates EntityStatus.CalculateTotalBonusStat(maxHealth, maxHealthFlat, maxHealthPercentage).
+        /// </summary>
+        public static float CalculateBonusHealth(float maxHealth, float maxHealthWithoutBonus, BonusStats bonus)
+        {
+            float pctFactor = 1f + bonus.maxHealthPercentage * 0.01f;
+            if (pctFactor > 0.0001f)
+            {
+                float val = bonus.maxHealthFlat + maxHealth * (1f - 1f / pctFactor);
+                if (!float.IsNaN(val) && !float.IsInfinity(val))
+                {
+                    return Math.Max(0f, val);
+                }
+            }
+            return Math.Max(0f, maxHealth - maxHealthWithoutBonus);
         }
 
         public static bool IsZeroDelta(BonusStats d)
@@ -170,23 +175,50 @@ namespace ShapeOfDreamsSkillControl
                 || Math.Abs(a.darkEffectAmp - b.darkEffectAmp) > 0.0001f;
         }
 
-        private static bool TryDiff(object obj, string fieldPath, int curLvl, int nextLvl, FinalStats stats, out float diff)
+        private static bool TryDiff(object obj, string fieldPath, int curLvl, int nextLvl, FinalStats stats, float bonusHp, out float diff)
         {
             diff = 0f;
             float a;
             float b;
-            if (!NativeExpressionEvaluator.TryReadField(obj, null, fieldPath, curLvl, stats, out a)) return false;
-            if (!NativeExpressionEvaluator.TryReadField(obj, null, fieldPath, nextLvl, stats, out b)) return false;
+            if (!NativeExpressionEvaluator.TryReadField(obj, null, fieldPath, curLvl, stats, bonusHp, out a)) return false;
+            if (!NativeExpressionEvaluator.TryReadField(obj, null, fieldPath, nextLvl, stats, bonusHp, out b)) return false;
             diff = b - a;
             return true;
         }
 
-        private static FinalStats ComputeFinalStatsWithProcessors(
+        private static FinalStats ApplySimulatedDelta(FinalStats liveCurrent, FinalStats simCurrent, FinalStats simNext, bool hasSupersymmetry)
+        {
+            FinalStats next = liveCurrent;
+            next.attackDamage = Mathf.Max(1f, liveCurrent.attackDamage + (simNext.attackDamage - simCurrent.attackDamage));
+            next.abilityPower = Mathf.Max(1f, liveCurrent.abilityPower + (simNext.abilityPower - simCurrent.abilityPower));
+            next.maxHealth = hasSupersymmetry
+                ? 1f
+                : Mathf.Max(1f, liveCurrent.maxHealth + (simNext.maxHealth - simCurrent.maxHealth));
+            next.maxHealthWithoutBonus = liveCurrent.maxHealthWithoutBonus;
+            next.maxMana = liveCurrent.maxMana + (simNext.maxMana - simCurrent.maxMana);
+            next.healthRegen = Mathf.Max(0f, liveCurrent.healthRegen + (simNext.healthRegen - simCurrent.healthRegen));
+            next.manaRegen = liveCurrent.manaRegen + (simNext.manaRegen - simCurrent.manaRegen);
+            next.attackSpeedMultiplier = Mathf.Max(0f, liveCurrent.attackSpeedMultiplier + (simNext.attackSpeedMultiplier - simCurrent.attackSpeedMultiplier));
+            next.critAmp = liveCurrent.critAmp + (simNext.critAmp - simCurrent.critAmp);
+            next.critChance = liveCurrent.critChance + (simNext.critChance - simCurrent.critChance);
+            next.tenacity = liveCurrent.tenacity + (simNext.tenacity - simCurrent.tenacity);
+            next.abilityHaste = liveCurrent.abilityHaste + (simNext.abilityHaste - simCurrent.abilityHaste);
+            next.movementSpeedMultiplier = Mathf.Max(0f, liveCurrent.movementSpeedMultiplier + (simNext.movementSpeedMultiplier - simCurrent.movementSpeedMultiplier));
+            next.fireEffectAmp = liveCurrent.fireEffectAmp + (simNext.fireEffectAmp - simCurrent.fireEffectAmp);
+            next.coldEffectAmp = liveCurrent.coldEffectAmp + (simNext.coldEffectAmp - simCurrent.coldEffectAmp);
+            next.lightEffectAmp = liveCurrent.lightEffectAmp + (simNext.lightEffectAmp - simCurrent.lightEffectAmp);
+            next.darkEffectAmp = liveCurrent.darkEffectAmp + (simNext.darkEffectAmp - simCurrent.darkEffectAmp);
+            next.armor = liveCurrent.armor + (simNext.armor - simCurrent.armor);
+            return next;
+        }
+
+        private static FinalStats ComputeFinalStatsPure(
             Hero hero,
             EntityStatus status,
             BonusStats extra,
-            out float maxHealthBeforeOverride)
+            out bool hasSupersymmetry)
         {
+            hasSupersymmetry = false;
             BaseStats baseS = status.baseStats;
             BonusStats scale = status.scalingStats;
             BonusStats bonus = status.bonusStats + extra;
@@ -270,38 +302,166 @@ namespace ShapeOfDreamsSkillControl
             s.attackDamage = Mathf.Max(1f, s.attackDamage);
             s.maxHealth = Mathf.Max(1f, s.maxHealth);
             s.healthRegen = Mathf.Max(0f, s.healthRegen);
-            maxHealthBeforeOverride = s.maxHealth;
 
-            List<KeyValuePair<Gem_L_Supersymmetry, float>> savedSupersymmetry = new List<KeyValuePair<Gem_L_Supersymmetry, float>>();
-            List<KeyValuePair<St_D_TheKillingFlow, int>> savedKillingFlow = new List<KeyValuePair<St_D_TheKillingFlow, int>>();
+            ApplyManagedFinalStatsProcessors(hero, status, bonus, ref s, out hasSupersymmetry);
+            return s;
+        }
 
+        /// <summary>
+        /// Pure read-only replicas of all 6 Dew.Contents.dll finalStatsProcessors in exact
+        /// IL registration priority order:
+        ///   0   : Se_Star_Vesper_D_ConvertAPToAD, Se_Star_Yubar_D_ConvertADToAP
+        ///   10  : Se_D_TheKillingFlow
+        ///   11  : Se_R_AnnihilationStance
+        ///   100 : Gem_L_Supersymmetry
+        ///   101 : Se_Star_Cetus_D_AdApUpByBonusHp
+        /// </summary>
+        private static void ApplyManagedFinalStatsProcessors(
+            Hero hero,
+            EntityStatus status,
+            BonusStats projectedBonus,
+            ref FinalStats s,
+            out bool hasSupersymmetry)
+        {
+            hasSupersymmetry = false;
+            Se_D_TheKillingFlow killingFlow = null;
+            Se_R_AnnihilationStance annihilationStance = null;
+            Se_Star_Cetus_D_AdApUpByBonusHp cetusBonusHp = null;
+
+            List<StatusEffect> effects = status.statusEffects;
+            if (effects != null)
+            {
+                // Priority 0: Vesper AP->AD and Yubar AD->AP (processed in statusEffect list order)
+                for (int i = 0; i < effects.Count; i++)
+                {
+                    StatusEffect se = effects[i];
+                    if (se == null || !se.isActive) continue;
+
+                    Se_Star_Vesper_D_ConvertAPToAD vesper = se as Se_Star_Vesper_D_ConvertAPToAD;
+                    if (vesper != null)
+                    {
+                        float ratio;
+                        if (TryReadStarScaling(vesper, VesperRatioField, out ratio))
+                        {
+                            s.attackDamage += s.abilityPower * ratio * (1f + projectedBonus.attackDamagePercentage * 0.01f);
+                        }
+                        continue;
+                    }
+
+                    Se_Star_Yubar_D_ConvertADToAP yubar = se as Se_Star_Yubar_D_ConvertADToAP;
+                    if (yubar != null)
+                    {
+                        float ratio;
+                        if (TryReadStarScaling(yubar, YubarRatioField, out ratio))
+                        {
+                            s.abilityPower += s.attackDamage * ratio * (1f + projectedBonus.abilityPowerPercentage * 0.01f);
+                        }
+                        continue;
+                    }
+
+                    if (killingFlow == null) killingFlow = se as Se_D_TheKillingFlow;
+                    if (annihilationStance == null) annihilationStance = se as Se_R_AnnihilationStance;
+                    if (cetusBonusHp == null) cetusBonusHp = se as Se_Star_Cetus_D_AdApUpByBonusHp;
+                }
+            }
+
+            // Priority 10: Se_D_TheKillingFlow (clamps attackSpeedMultiplier to 1f, converts excess to AD)
+            if (killingFlow != null && s.attackSpeedMultiplier > 1f)
+            {
+                float ratio;
+                if (TryReadAbilityScaling(killingFlow, KillingFlowRatioField, s, projectedBonus, out ratio))
+                {
+                    float extraPct = (s.attackSpeedMultiplier - 1f) * 100f;
+                    s.attackSpeedMultiplier = 1f;
+                    float gainedAd = extraPct * ratio;
+                    s.attackDamage += gainedAd * (1f + projectedBonus.attackDamagePercentage * 0.01f);
+                }
+            }
+
+            // Priority 11: Se_R_AnnihilationStance (adds atkSpdPercentage * 0.01f AFTER KillingFlow)
+            if (annihilationStance != null)
+            {
+                float atkSpdPct;
+                if (TryReadAbilityScaling(annihilationStance, AnnihilationAtkSpdField, s, projectedBonus, out atkSpdPct))
+                {
+                    s.attackSpeedMultiplier += atkSpdPct * 0.01f;
+                }
+            }
+
+            // Priority 100: Gem_L_Supersymmetry (overrides maxHealth to 1f BEFORE Cetus priority 101)
+            if (hero != null && hero.Skill != null && hero.Skill.gems != null)
+            {
+                foreach (KeyValuePair<GemLocation, Gem> pair in hero.Skill.gems)
+                {
+                    Gem_L_Supersymmetry ss = pair.Value as Gem_L_Supersymmetry;
+                    if (ss != null && !ActorCheck.IsNullOrInactive(ss))
+                    {
+                        hasSupersymmetry = true;
+                        s.maxHealth = 1f;
+                        break;
+                    }
+                }
+            }
+
+            // Priority 101: Se_Star_Cetus_D_AdApUpByBonusHp (uses post-Supersymmetry s.maxHealth - s.maxHealthWithoutBonus)
+            if (cetusBonusHp != null)
+            {
+                float amp;
+                if (TryReadStarScaling(cetusBonusHp, CetusAmpField, out amp))
+                {
+                    float bonusHpGain = Mathf.Max(0f, s.maxHealth - s.maxHealthWithoutBonus) * amp;
+                    s.abilityPower += bonusHpGain * (1f + projectedBonus.abilityPowerPercentage * 0.01f);
+                    s.attackDamage += bonusHpGain * (1f + projectedBonus.attackDamagePercentage * 0.01f);
+                }
+            }
+        }
+
+        private static bool TryReadStarScaling(StarEffect star, FieldInfo field, out float value)
+        {
+            value = 0f;
+            if (star == null || field == null) return false;
             try
             {
-                if (hero.Skill != null && hero.Skill.gems != null && SupersymmetryBaseHpField != null)
+                object raw = field.GetValue(star);
+                if (raw is StarScalingValue)
                 {
-                    foreach (KeyValuePair<GemLocation, Gem> pair in hero.Skill.gems)
-                    {
-                        Gem_L_Supersymmetry ss = pair.Value as Gem_L_Supersymmetry;
-                        if (ss != null)
-                        {
-                            object val = SupersymmetryBaseHpField.GetValue(ss);
-                            if (val is float) savedSupersymmetry.Add(new KeyValuePair<Gem_L_Supersymmetry, float>(ss, (float)val));
-                        }
-                    }
+                    StarScalingValue ssv = (StarScalingValue)raw;
+                    value = ssv.GetValue(Math.Max(1, star.effectiveLevel), star.strength);
+                    return !float.IsNaN(value) && !float.IsInfinity(value);
                 }
-                if (hero.Skill != null)
-                {
-                    SkillTrigger[] triggers = { hero.Skill.Q, hero.Skill.W, hero.Skill.E, hero.Skill.R, hero.Skill.Identity, hero.Skill.Movement };
-                    for (int i = 0; i < triggers.Length; i++)
-                    {
-                        St_D_TheKillingFlow kf = triggers[i] as St_D_TheKillingFlow;
-                        if (kf != null) savedKillingFlow.Add(new KeyValuePair<St_D_TheKillingFlow, int>(kf, kf.gainedAd));
-                    }
-                }
+            }
+            catch
+            {
+            }
+            return false;
+        }
 
-                if (status.finalStatsProcessors != null && status.finalStatsProcessors.count > 0)
+        private static bool TryReadAbilityScaling(
+            AbilityInstance instance,
+            FieldInfo field,
+            FinalStats stats,
+            BonusStats projectedBonus,
+            out float value)
+        {
+            value = 0f;
+            if (instance == null || field == null) return false;
+            int? prevOverride = ScalingValue.levelOverride;
+            try
+            {
+                object raw = field.GetValue(instance);
+                if (raw is ScalingValue)
                 {
-                    status.finalStatsProcessors.Process(ref s);
+                    ScalingValue sv = (ScalingValue)raw;
+                    ScalingValue.levelOverride = null;
+                    float bonusHp = CalculateBonusHealth(stats.maxHealth, stats.maxHealthWithoutBonus, projectedBonus);
+                    value = sv.GetValue(
+                        Math.Max(1, instance.effectiveLevel),
+                        stats.attackDamage,
+                        stats.abilityPower,
+                        stats.armor,
+                        bonusHp,
+                        stats.critChance);
+                    return !float.IsNaN(value) && !float.IsInfinity(value);
                 }
             }
             catch
@@ -309,17 +469,9 @@ namespace ShapeOfDreamsSkillControl
             }
             finally
             {
-                for (int i = 0; i < savedSupersymmetry.Count; i++)
-                {
-                    try { SupersymmetryBaseHpField.SetValue(savedSupersymmetry[i].Key, savedSupersymmetry[i].Value); } catch { }
-                }
-                for (int i = 0; i < savedKillingFlow.Count; i++)
-                {
-                    try { savedKillingFlow[i].Key.gainedAd = savedKillingFlow[i].Value; } catch { }
-                }
+                ScalingValue.levelOverride = prevOverride;
             }
-
-            return s;
+            return false;
         }
     }
 }

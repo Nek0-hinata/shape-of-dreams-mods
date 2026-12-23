@@ -6,7 +6,6 @@ namespace ShapeOfDreamsSkillControl
     public enum PredictionMode
     {
         TelemetryCalibrated = 0,
-        NativeExact = 1,
         ColdStartModel = 2,
     }
 
@@ -63,6 +62,13 @@ namespace ShapeOfDreamsSkillControl
         public int DreamDustCost;
         public float? DustRoiPercentPer100;
 
+        /// <summary>Currency label for upgrade cost: "Dust", "Gold", "Free", or "".</summary>
+        public string CostCurrency;
+        public int GoldCost;
+        public float? GoldRoiPercentPer100;
+        /// <summary>True when upgrade only adds burst charge capacity (e.g. Gem_E_Virtuousness) rather than sustained DPS.</summary>
+        public bool IsUtilityChargeOnly;
+
         public MetricChange PrimaryHit;
         public MetricChange CooldownChange;
         public MetricChange CycleDpsChange;
@@ -116,9 +122,14 @@ namespace ShapeOfDreamsSkillControl
         public string FromSkillName;
         public string ToSkillName;
         public float BuildDpsGainPercent;
+        // Kept for current SocketOptimizer.cs compile compatibility; Wave 2 cleanup target.
         public float FromSlotImpactPercent;
         public float ToSlotImpactPercent;
         public string Reason;
+
+        public bool IsTwoWaySwap;
+        public string SwapBackGemTypeKey;
+        public string SwapBackGemDisplayName;
     }
 
     public sealed class GroundGemAdvice
@@ -133,5 +144,40 @@ namespace ShapeOfDreamsSkillControl
         public string RunnerUpSkillName;
         public float RunnerUpBuildDpsPercent;
         public string StatSummary;
+
+        public bool HasDuplicateEquipped;
+        public int DuplicateSlot;
+        public string DuplicateSkillName;
+        public int DuplicateCurrentQuality;
+        public int MergedQuality;
+        public float? MergeBuildDpsPercent;
+
+        public int DismantleDustAmount;
+        public string BestUpgradeWithDismantleName;
+        public float? DismantleEquivalentBuildDpsPercent;
+
+        public int ShopGoldCost;
+        public float? ShopGoldRoiPer100;
+    }
+
+    public sealed class DustBudgetStep
+    {
+        public bool IsSkill;
+        public int Slot;
+        public string TypeKey;
+        public string DisplayName;
+        public int FromValue;
+        public int ToValue;
+        public int DustCost;
+        public float GainBuildDpsPercent;
+    }
+
+    public sealed class DustBudgetPlan
+    {
+        public int AvailableDust;
+        public int TotalDustSpent;
+        public int RemainingDust;
+        public float TotalBuildDpsPercent;
+        public readonly List<DustBudgetStep> Steps = new List<DustBudgetStep>();
     }
 }
