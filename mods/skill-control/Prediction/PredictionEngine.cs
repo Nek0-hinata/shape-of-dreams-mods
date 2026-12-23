@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using UnityEngine;
 
 namespace ShapeOfDreamsSkillControl
@@ -8,12 +9,34 @@ namespace ShapeOfDreamsSkillControl
     {
         private const float CacheSeconds = 0.25f;
         private const float RankCacheSeconds = 0.50f;
-        private const int MaxCacheEntries = 32;
+        private const int MaxCacheEntries = 48;
+        private const int MaxBudgetSteps = 24;
+
+        private static readonly HeroSkillLocation[] UpgradeSlots =
+        {
+            HeroSkillLocation.Q,
+            HeroSkillLocation.W,
+            HeroSkillLocation.E,
+            HeroSkillLocation.R,
+            HeroSkillLocation.Identity,
+            HeroSkillLocation.Movement,
+        };
 
         private sealed class CacheEntry
         {
             public float Expiry;
             public ImpactReport Report;
+        }
+
+        private sealed class BudgetCandidate
+        {
+            public bool IsSkill;
+            public int Slot;
+            public SkillTrigger Skill;
+            public Gem Gem;
+            public string TypeKey;
+            public string DisplayName;
+            public int VirtualValue;
         }
 
         private readonly CombatLedger _ledger;
@@ -31,30 +54,94 @@ namespace ShapeOfDreamsSkillControl
 
         public ImpactReport PredictSkillUpgrade(DewPlayer player, SkillTrigger skill, int nextLevel, int knownCost = -1)
         {
+            return PredictSkillUpgrade(player, skill, nextLevel, knownCost, 0, knownCost == 0 ? "Free" : null);
+        }
+
+        public ImpactReport PredictSkillUpgrade(
+            DewPlayer player,
+            SkillTrigger skill,
+            int nextLevel,
+            int knownDustCost,
+            int knownGoldCost,
+            string costCurrency)
+        {
             if (skill == null) return null;
             int curLevel;
             try { curLevel = skill.level; } catch { return null; }
             if (nextLevel <= curLevel) return null;
 
-            Hero hero = skill.owner != null ? skill.owner : (player != null ? player.hero : null);
             string pk = player != null ? IdentityResolver.PlayerKey(player) : string.Empty;
             PlayerEpochSnapshot epoch = _ledger.Epochs.GetSnapshot(pk);
 
-            int dustCost = knownCost >= 0 ? knownCost : TryGetSkillDustCost(skill);
-            string cacheKey = BuildCacheKey("sk", skill.GetInstanceID(), curLevel, nextLevel, dustCost, epoch == null ? -1 : epoch.EpochVersion, hero);
-            ImpactReport cached = TryGetCache(cacheKey);
-            if (cached != null) return cached;
+            int dustCost;
+            int goldCost;
+            string currency;
+            ResolveUpgradeCost(true, skill, null, curLevel, knownDustCost, knownGoldCost, costCurrency, out dustCost, out goldCost, out currency);
+
+            return PredictSkillUpgradeRange(player, skill, curLevel, nextLevel, dustCost, goldCost, currency, epoch, true);
+        }
+
+        public ImpactReport PredictGemUpgrade(DewPlayer player, Gem gem, int nextQuality, int knownCost = -1)
+        {
+            return PredictGemUpgrade(player, gem, nextQuality, knownCost, 0, knownCost == 0 ? "Free" : null);
+        }
+
+        public ImpactReport PredictGemUpgrade(
+            DewPlayer player,
+            Gem gem,
+            int nextQuality,
+            int knownDustCost,
+            int knownGoldCost,
+            string costCurrency)
+        {
+            if (gem == null) return null;
+            int curQ;
+            try { curQ = gem.quality; } catch { return null; }
+            if (nextQuality <= curQ) return null;
+
+            string pk = player != null ? IdentityResolver.PlayerKey(player) : string.Empty;
+            PlayerEpochSnapshot epoch = _ledger.Epochs.GetSnapshot(pk);
+
+            int dustCost;
+            int goldCost;
+            string currency;
+            ResolveUpgradeCost(false, null, gem, curQ, knownDustCost, knownGoldCost, costCurrency, out dustCost, out goldCost, out currency);
+
+            return PredictGemUpgradeRange(player, gem, curQ, nextQuality, dustCost, goldCost, currency, epoch, true);
+        }
+
+        private ImpactReport PredictSkillUpgradeRange(
+            DewPlayer player,
+            SkillTrigger skill,
+            int fromLevel,
+            int toLevel,
+            int dustCost,
+            int goldCost,
+            string currency,
+            PlayerEpochSnapshot epoch,
+            bool useCache)
+        {
+            if (skill == null || toLevel <= fromLevel) return null;
+
+            Hero hero = skill.owner != null ? skill.owner : (player != null ? player.hero : null);
+            string cacheKey = null;
+            if (useCache)
+            {
+                cacheKey = BuildCacheKey("sk", skill.GetInstanceID(), fromLevel, toLevel, currency, dustCost, goldCost, epoch, hero, player);
+                ImpactReport cached = TryGetCache(cacheKey);
+                if (cached != null) return cached;
+            }
 
             ImpactReport report = null;
             try
             {
-                float curCd = skill.GetCooldownTimeOnLevel(curLevel);
-                float nextCd = skill.GetCooldownTimeOnLevel(nextLevel);
+                float curCd = GetSkillCooldownOnLevel(skill, fromLevel);
+                float nextCd = GetSkillCooldownOnLevel(skill, toLevel);
                 bool canCdr = GetSkillCanReceiveCdr(skill);
                 FinalStats curStats = hero != null && hero.Status != null ? hero.Status.finalStats : default(FinalStats);
 
                 float fallbackRatio = 0f;
-                List<EvaluatedDescExpr> exprs = NativeExpressionEvaluator.ReadSkillExpressions(skill, curLevel, curStats, nextLevel, curStats);
+                List<EvaluatedDescExpr> exprs = NativeExpressionEvaluator.ReadSkillExpressions(skill, fromLevel, curStats, toLevel, curStats);
                 float cSum, nSum;
                 int cnt;
                 if (ColdStartSolver.TryAggregateDirectDamage(exprs, out cSum, out nSum, out cnt) && cSum > 0.0001f)
@@ -64,45 +151,51 @@ namespace ShapeOfDreamsSkillControl
 
                 int slot = (int)skill.skillType;
                 report = EmpiricalImpactSolver.SolveSkillUpgradeWithStats(
-                    epoch, slot, curLevel, nextLevel, curStats, curCd, nextCd, canCdr, fallbackRatio,
+                    epoch, slot, fromLevel, toLevel, curStats, curCd, nextCd, canCdr, fallbackRatio,
                     Loc.T("升级收益", "Upgrade Impact"));
 
                 if (report == null)
                 {
-                    report = ColdStartSolver.SolveSkillUpgrade(hero, skill, curLevel, nextLevel, curCd, nextCd, curStats);
+                    report = ColdStartSolver.SolveSkillUpgrade(hero, skill, fromLevel, toLevel, curCd, nextCd, canCdr, curStats);
                 }
 
-                if (report != null) AttachCostAndRoi(report, dustCost);
+                if (report != null) AttachCostAndRoi(report, dustCost, goldCost, currency);
             }
             catch
             {
                 report = null;
             }
 
-            if (report != null) StoreCache(cacheKey, report);
+            if (useCache && report != null && cacheKey != null) StoreCache(cacheKey, report);
             return report;
         }
 
-        public ImpactReport PredictGemUpgrade(DewPlayer player, Gem gem, int nextQuality, int knownCost = -1)
+        private ImpactReport PredictGemUpgradeRange(
+            DewPlayer player,
+            Gem gem,
+            int fromQ,
+            int toQ,
+            int dustCost,
+            int goldCost,
+            string currency,
+            PlayerEpochSnapshot epoch,
+            bool useCache)
         {
-            if (gem == null) return null;
-            int curQ;
-            try { curQ = gem.quality; } catch { return null; }
-            if (nextQuality <= curQ) return null;
+            if (gem == null || toQ <= fromQ) return null;
 
             Hero hero = gem.owner != null ? gem.owner : (player != null ? player.hero : null);
-            string pk = player != null ? IdentityResolver.PlayerKey(player) : string.Empty;
-            PlayerEpochSnapshot epoch = _ledger.Epochs.GetSnapshot(pk);
-
-            int dustCost = knownCost >= 0 ? knownCost : TryGetGemDustCost(gem);
-            string cacheKey = BuildCacheKey("gm", gem.GetInstanceID(), curQ, nextQuality, dustCost, epoch == null ? -1 : epoch.EpochVersion, hero);
-            ImpactReport cached = TryGetCache(cacheKey);
-            if (cached != null) return cached;
+            string cacheKey = null;
+            if (useCache)
+            {
+                cacheKey = BuildCacheKey("gm", gem.GetInstanceID(), fromQ, toQ, currency, dustCost, goldCost, epoch, hero, player);
+                ImpactReport cached = TryGetCache(cacheKey);
+                if (cached != null) return cached;
+            }
 
             ImpactReport report = null;
             try
             {
-                BonusStats delta = NativeStatProjector.ComputeGemStatDelta(gem, hero, curQ, nextQuality, epoch);
+                BonusStats delta = NativeStatProjector.ComputeGemStatDelta(gem, hero, fromQ, toQ, epoch);
                 ProjectedStats projected = NativeStatProjector.Project(hero, delta);
                 SkillTrigger skill = gem.skill;
                 int boundSlot = skill != null ? (int)skill.skillType : SkillSlotIds.Unknown;
@@ -111,7 +204,7 @@ namespace ShapeOfDreamsSkillControl
                 float curHasteCd = AbilityTrigger.GetCooldownTimeMultiplierByAbilityHaste(projected.Current.abilityHaste);
                 float nextHasteCd = AbilityTrigger.GetCooldownTimeMultiplierByAbilityHaste(projected.Next.abilityHaste);
 
-                GemUpgradeProfile prof = GemCatalogAnalyzer.Analyze(gem, curQ, nextQuality, projected.Current, projected.Next, epoch);
+                GemUpgradeProfile prof = GemCatalogAnalyzer.Analyze(gem, fromQ, toQ, projected.Current, projected.Next, epoch, hero);
 
                 report = EmpiricalImpactSolver.SolveGemUpgradeCore(
                     epoch,
@@ -121,40 +214,28 @@ namespace ShapeOfDreamsSkillControl
                     projected.HasAnyStatChange,
                     curHasteCd,
                     nextHasteCd,
-                    prof.OldCdFactor,
-                    prof.NewCdFactor,
+                    prof,
                     canCdr,
-                    prof.CurModValue,
-                    prof.NextModValue,
-                    prof.IsReductionMod,
-                    prof.CurFlatBonus,
-                    prof.NextFlatBonus,
-                    prof.CurProcValue,
-                    prof.NextProcValue,
-                    prof.CurHealValue,
-                    prof.NextHealValue,
-                    prof.CurShieldValue,
-                    prof.NextShieldValue,
                     Loc.T("精粹升级收益", "Essence Upgrade Impact"));
 
                 if (report != null && projected.HasAnyStatChange)
                 {
-                    AddProjectedStats(report, projected.Current, projected.Next);
+                    AppendProjectedStats(report, projected.Current, projected.Next);
                 }
 
                 if (report == null)
                 {
-                    report = ColdStartSolver.SolveGemUpgrade(hero, gem, curQ, nextQuality, projected, epoch);
+                    report = ColdStartSolver.SolveGemUpgrade(hero, gem, fromQ, toQ, projected, prof, epoch);
                 }
 
-                if (report != null) AttachCostAndRoi(report, dustCost);
+                if (report != null) AttachCostAndRoi(report, dustCost, goldCost, currency);
             }
             catch
             {
                 report = null;
             }
 
-            if (report != null) StoreCache(cacheKey, report);
+            if (useCache && report != null && cacheKey != null) StoreCache(cacheKey, report);
             return report;
         }
 
@@ -172,7 +253,13 @@ namespace ShapeOfDreamsSkillControl
             r.Mode = PredictionMode.TelemetryCalibrated;
             r.SampleCount = s.TotalHits;
             r.IsUpgrade = false;
-            float share = s.TotalDamage / epoch.TotalBuildDamage * 100f;
+
+            float epochSec = Math.Max(1f, epoch.ActiveCombatSeconds);
+            float buildDps = epoch.CalibrationTotalBuildDps;
+            float share = buildDps > 0.001f
+                ? (s.CalibrationTotalDps(epochSec) / buildDps * 100f)
+                : (s.TotalDamage / epoch.TotalBuildDamage * 100f);
+
             r.Notes.Add(string.Format(
                 Loc.T("本槽总伤 {0}（占整套 {1:0.#}%）", "Slot total {0} ({1:0.#}% of build)"),
                 UiFactory.FormatAmount(s.TotalDamage),
@@ -195,23 +282,53 @@ namespace ShapeOfDreamsSkillControl
             string pk = player != null ? IdentityResolver.PlayerKey(player) : IdentityResolver.PlayerKey(gem.owner.owner);
             PlayerEpochSnapshot epoch = _ledger.Epochs.GetSnapshot(pk);
             if (epoch == null) return null;
+
+            string key = gem.GetType().Name;
             int slot = gem.skill != null ? (int)gem.skill.skillType : SkillSlotIds.Unknown;
-            GemEpochStats gs = epoch.FindGem(gem.GetType().Name, slot);
-            if (gs == null || (gs.AffectedHits == 0 && gs.ProcHits == 0 && gs.EffectiveHealing <= 0.01f && gs.ShieldGranted <= 0.01f)) return null;
+            GemEpochStats slotGs = null;
+            if (slot != SkillSlotIds.Unknown) epoch.Gems.TryGetValue(key + "@slot:" + slot, out slotGs);
+            GemEpochStats globalGs = null;
+            epoch.Gems.TryGetValue(key + "@slot:" + SkillSlotIds.Unknown, out globalGs);
+
+            GemEpochStats gs = slotGs != null ? slotGs : globalGs;
+            if (gs == null) gs = epoch.FindGem(key, slot);
+            if (gs == null) return null;
+
+            int affectedHits = gs.AffectedHits;
+            int procHits = gs.ProcHits;
+            float procDmg = gs.DirectProcDamage + gs.DirectProcChainDamage;
+            float effHeal = gs.EffectiveHealing;
+            float shield = gs.ShieldGranted;
+            float meanMult = gs.GeometricMeanMultiplier;
+
+            if (slotGs != null && globalGs != null && !ReferenceEquals(slotGs, globalGs))
+            {
+                procHits += globalGs.ProcHits;
+                procDmg += globalGs.DirectProcDamage + globalGs.DirectProcChainDamage;
+                effHeal += globalGs.EffectiveHealing;
+                shield += globalGs.ShieldGranted;
+                if (affectedHits == 0 && globalGs.AffectedHits > 0)
+                {
+                    affectedHits = globalGs.AffectedHits;
+                    meanMult = globalGs.GeometricMeanMultiplier;
+                }
+            }
+
+            if (affectedHits == 0 && procHits == 0 && effHeal <= 0.01f && shield <= 0.01f) return null;
 
             ImpactReport r = new ImpactReport();
             r.HeaderTitle = Loc.T("精粹当前实测", "Live Essence Results");
             r.Mode = PredictionMode.TelemetryCalibrated;
-            r.SampleCount = Math.Max(gs.AffectedHits, gs.ProcHits);
+            r.SampleCount = Math.Max(affectedHits, procHits);
             r.IsUpgrade = false;
-            if (gs.AffectedHits > 0)
-                r.PrimaryMetrics.Add(MetricChange.Create(Loc.T("实测均倍率", "Observed mean mult"), MetricKind.Number, gs.GeometricMeanMultiplier, gs.GeometricMeanMultiplier));
-            if ((gs.DirectProcDamage + gs.DirectProcChainDamage) > 0.01f)
-                r.PrimaryMetrics.Add(MetricChange.Create(Loc.T("直接触发伤害", "Direct proc damage"), MetricKind.Damage, gs.DirectProcDamage + gs.DirectProcChainDamage, gs.DirectProcDamage + gs.DirectProcChainDamage));
-            if (gs.EffectiveHealing > 0.01f)
-                r.PrimaryMetrics.Add(MetricChange.Create(Loc.T("有效治疗", "Effective heal"), MetricKind.Heal, gs.EffectiveHealing, gs.EffectiveHealing));
-            if (gs.ShieldGranted > 0.01f)
-                r.PrimaryMetrics.Add(MetricChange.Create(Loc.T("授予护盾", "Shields granted"), MetricKind.Shield, gs.ShieldGranted, gs.ShieldGranted));
+            if (affectedHits > 0)
+                r.PrimaryMetrics.Add(MetricChange.Create(Loc.T("实测均倍率", "Observed mean mult"), MetricKind.Number, meanMult, meanMult));
+            if (procDmg > 0.01f)
+                r.PrimaryMetrics.Add(MetricChange.Create(Loc.T("直接触发伤害", "Direct proc damage"), MetricKind.Damage, procDmg, procDmg));
+            if (effHeal > 0.01f)
+                r.PrimaryMetrics.Add(MetricChange.Create(Loc.T("有效治疗", "Effective heal"), MetricKind.Heal, effHeal, effHeal));
+            if (shield > 0.01f)
+                r.PrimaryMetrics.Add(MetricChange.Create(Loc.T("授予护盾", "Shields granted"), MetricKind.Shield, shield, shield));
             return r;
         }
 
@@ -224,13 +341,91 @@ namespace ShapeOfDreamsSkillControl
             return SocketOptimizer.OptimizeEquippedSockets(hero, epoch);
         }
 
-        public GroundGemAdvice EvaluateGroundGem(DewPlayer player, Gem gem)
+        public GroundGemAdvice EvaluateGroundGem(DewPlayer player, Gem gem, int overrideQuality = -1, int shopGoldCost = -1)
         {
             Hero hero = player != null ? player.hero : null;
             if (hero == null || gem == null) return null;
             string pk = IdentityResolver.PlayerKey(player);
             PlayerEpochSnapshot epoch = _ledger.Epochs.GetSnapshot(pk);
-            return SocketOptimizer.EvaluateGroundGem(hero, gem, epoch);
+            return SocketOptimizer.EvaluateGroundGem(hero, gem, epoch, overrideQuality, shopGoldCost, player, this);
+        }
+
+        public ImpactReport EvaluateGemEquipDelta(DewPlayer player, SkillTrigger targetSkill, Gem prevGem, Gem newGem)
+        {
+            Hero hero = player != null ? player.hero : null;
+            if (hero == null || targetSkill == null || newGem == null) return null;
+            string pk = IdentityResolver.PlayerKey(player);
+            PlayerEpochSnapshot epoch = _ledger.Epochs.GetSnapshot(pk);
+            return SocketOptimizer.EvaluateGemEquipDelta(hero, targetSkill, prevGem, newGem, epoch, player, this);
+        }
+
+        public ImpactReport EvaluateSkillEquipDelta(DewPlayer player, SkillTrigger prevSkill, SkillTrigger newSkill)
+        {
+            Hero hero = player != null ? player.hero : null;
+            if (hero == null || newSkill == null || prevSkill == null || ReferenceEquals(prevSkill, newSkill)) return null;
+
+            try
+            {
+                // Same-type higher-level replacement acts like an upgrade comparison.
+                if (prevSkill.GetType() == newSkill.GetType() && newSkill.level > prevSkill.level)
+                {
+                    ImpactReport sameRep = PredictSkillUpgrade(player, prevSkill, newSkill.level, 0, 0, "Free");
+                    if (sameRep != null)
+                    {
+                        sameRep.HeaderTitle = Loc.T("记忆替换对比", "Memory Swap Preview");
+                        return sameRep;
+                    }
+                }
+
+                FinalStats stats = hero.Status != null ? hero.Status.finalStats : default(FinalStats);
+                string pk = IdentityResolver.PlayerKey(player);
+                PlayerEpochSnapshot epoch = _ledger.Epochs.GetSnapshot(pk);
+
+                float prevCd = GetSkillCooldownOnLevel(prevSkill, Math.Max(1, prevSkill.level));
+                float newCd = GetSkillCooldownOnLevel(newSkill, Math.Max(1, newSkill.level));
+                float prevCycle = EstimateSkillColdCycleDps(prevSkill, stats, prevCd);
+                float newCycle = EstimateSkillColdCycleDps(newSkill, stats, newCd);
+                if (prevCycle <= 0.001f || newCycle <= 0.001f) return null;
+
+                float slotPct = (newCycle / prevCycle - 1f) * 100f;
+                float? buildPct = null;
+                bool calibrated = false;
+                int samples = 0;
+
+                if (epoch != null && epoch.CalibrationTotalBuildDps > 0.001f && prevSkill.owner == hero)
+                {
+                    SlotEpochStats prevSlot;
+                    if (epoch.Slots.TryGetValue((int)prevSkill.skillType, out prevSlot) && prevSlot != null)
+                    {
+                        float slotDps = prevSlot.CalibrationTotalDps(Math.Max(1f, epoch.ActiveCombatSeconds));
+                        if (slotDps > 0.001f)
+                        {
+                            buildPct = (slotDps / epoch.CalibrationTotalBuildDps) * slotPct;
+                            calibrated = true;
+                            samples = prevSlot.TotalHits;
+                        }
+                    }
+                }
+
+                ImpactReport report = new ImpactReport();
+                report.HeaderTitle = Loc.T("记忆替换对比", "Memory Swap Preview");
+                report.Mode = calibrated ? PredictionMode.TelemetryCalibrated : PredictionMode.ColdStartModel;
+                report.SampleCount = samples;
+                report.IsUpgrade = false;
+                report.SlotOutputPercent = slotPct;
+                report.WholeBuildDpsPercent = buildPct;
+                report.CycleDpsChange = MetricChange.Create(Loc.T("理论循环 DPS", "Theoretical cycle DPS"), MetricKind.Dps, prevCycle, newCycle);
+                if (prevCd > 0.05f && newCd > 0.05f && Math.Abs(newCd - prevCd) > 0.02f)
+                {
+                    report.CooldownChange = MetricChange.Create(Loc.T("冷却时间", "Cooldown"), MetricKind.Cooldown, prevCd, newCd);
+                }
+                report.Notes.Add(Loc.T("按两项记忆理论循环输出对比（继承现有精粹槽）。", "Compares theoretical cycle DPS across both memories (keeps socketed essences)."));
+                return report;
+            }
+            catch
+            {
+                return null;
+            }
         }
 
         public List<UpgradeRecommendation> RankBuildUpgrades(DewPlayer player, int skillDelta, int gemQualityDelta, string sortMode = AdvisorSortModes.BuildDps)
@@ -245,27 +440,18 @@ namespace ShapeOfDreamsSkillControl
             string pk = IdentityResolver.PlayerKey(player);
             PlayerEpochSnapshot epoch = _ledger.Epochs.GetSnapshot(pk);
             int epVer = epoch == null ? -1 : epoch.EpochVersion;
-            string rankKey = pk + ":" + epVer + ":" + skillDelta + ":" + gemQualityDelta + ":" + sortMode + ":" + Loc.CurrentLanguage();
+            string rankKey = BuildRankCacheKey(pk, epVer, skillDelta, gemQualityDelta, sortMode, hero, player, epoch);
             if (_rankCacheList != null && Time.unscaledTime <= _rankCacheExpiry && _rankCacheKey == rankKey)
             {
                 return _rankCacheList;
             }
 
             List<UpgradeRecommendation> list = new List<UpgradeRecommendation>();
-            HeroSkillLocation[] slots =
-            {
-                HeroSkillLocation.Q,
-                HeroSkillLocation.W,
-                HeroSkillLocation.E,
-                HeroSkillLocation.R,
-                HeroSkillLocation.Identity,
-                HeroSkillLocation.Movement,
-            };
-            for (int i = 0; i < slots.Length; i++)
+            for (int i = 0; i < UpgradeSlots.Length; i++)
             {
                 try
                 {
-                    SkillTrigger skill = hero.Skill.GetSkill(slots[i]);
+                    SkillTrigger skill = hero.Skill.GetSkill(UpgradeSlots[i]);
                     if (skill == null || ActorCheck.IsNullOrInactive(skill) || !skill.isLevelUpEnabled) continue;
                     int nextLvl = skill.level + skillDelta;
                     ImpactReport rep = PredictSkillUpgrade(player, skill, nextLvl);
@@ -273,7 +459,7 @@ namespace ShapeOfDreamsSkillControl
                     UpgradeRecommendation rec = new UpgradeRecommendation();
                     rec.IsSkill = true;
                     rec.IsCalibrated = rep.Mode == PredictionMode.TelemetryCalibrated;
-                    rec.Slot = (int)slots[i];
+                    rec.Slot = (int)UpgradeSlots[i];
                     rec.GemIndex = -1;
                     rec.InstanceId = skill.GetInstanceID();
                     rec.TypeKey = skill.GetType().Name;
@@ -353,6 +539,142 @@ namespace ShapeOfDreamsSkillControl
             return list;
         }
 
+        /// <summary>
+        /// Greedily plans the highest-ROI multi-step upgrade sequence within a Dream Dust budget,
+        /// accounting for rising per-level/per-quality Dream Dust costs and diminishing marginal scaling.
+        /// </summary>
+        public DustBudgetPlan PlanDustBudget(DewPlayer player, int availableDust, int gemQualityStep = 100)
+        {
+            DustBudgetPlan plan = new DustBudgetPlan();
+            plan.AvailableDust = Math.Max(0, availableDust);
+            plan.RemainingDust = plan.AvailableDust;
+
+            Hero hero = player != null ? player.hero : null;
+            if (hero == null || hero.Skill == null || plan.AvailableDust <= 0) return plan;
+
+            int stepQ = gemQualityStep > 0 ? gemQualityStep : GetDefaultGemUpgradeStep(100);
+            string pk = IdentityResolver.PlayerKey(player);
+            PlayerEpochSnapshot epoch = _ledger.Epochs.GetSnapshot(pk);
+            bool hasCalibratedBuild = epoch != null && epoch.CalibrationTotalBuildDps > 0.001f;
+
+            List<BudgetCandidate> candidates = new List<BudgetCandidate>();
+            for (int i = 0; i < UpgradeSlots.Length; i++)
+            {
+                try
+                {
+                    SkillTrigger skill = hero.Skill.GetSkill(UpgradeSlots[i]);
+                    if (skill == null || ActorCheck.IsNullOrInactive(skill) || !skill.isLevelUpEnabled) continue;
+                    BudgetCandidate c = new BudgetCandidate();
+                    c.IsSkill = true;
+                    c.Slot = (int)UpgradeSlots[i];
+                    c.Skill = skill;
+                    c.TypeKey = skill.GetType().Name;
+                    c.DisplayName = IdentityResolver.LocalizeSkill(skill, skill.currentConfigIndex);
+                    c.VirtualValue = skill.level;
+                    candidates.Add(c);
+                }
+                catch { }
+            }
+
+            if (hero.Skill.gems != null)
+            {
+                foreach (KeyValuePair<GemLocation, Gem> pair in hero.Skill.gems)
+                {
+                    try
+                    {
+                        Gem gem = pair.Value;
+                        if (gem == null || ActorCheck.IsNullOrInactive(gem)) continue;
+                        BudgetCandidate c = new BudgetCandidate();
+                        c.IsSkill = false;
+                        c.Slot = (int)pair.Key.skill;
+                        c.Gem = gem;
+                        c.TypeKey = gem.GetType().Name;
+                        c.DisplayName = IdentityResolver.LocalizeGem(gem);
+                        c.VirtualValue = gem.quality;
+                        candidates.Add(c);
+                    }
+                    catch { }
+                }
+            }
+
+            if (candidates.Count == 0) return plan;
+
+            int remaining = plan.AvailableDust;
+            float cumFactor = 1f;
+
+            for (int iter = 0; iter < MaxBudgetSteps && remaining > 0; iter++)
+            {
+                BudgetCandidate best = null;
+                int bestNextVal = 0;
+                int bestCost = 0;
+                float bestGainPct = 0f;
+                float bestRoi = 0f;
+
+                for (int i = 0; i < candidates.Count; i++)
+                {
+                    BudgetCandidate cand = candidates[i];
+                    int cost = cand.IsSkill
+                        ? TryGetSkillDustCostForLevel(cand.VirtualValue)
+                        : TryGetGemDustCostForQuality(cand.VirtualValue);
+                    if (cost <= 0 || cost > remaining) continue;
+
+                    int nextVal = cand.IsSkill ? (cand.VirtualValue + 1) : (cand.VirtualValue + stepQ);
+                    ImpactReport rep = cand.IsSkill
+                        ? PredictSkillUpgradeRange(player, cand.Skill, cand.VirtualValue, nextVal, cost, 0, "Dust", epoch, false)
+                        : PredictGemUpgradeRange(player, cand.Gem, cand.VirtualValue, nextVal, cost, 0, "Dust", epoch, false);
+
+                    if (rep == null || rep.IsUtilityChargeOnly) continue;
+
+                    float gainPct;
+                    if (hasCalibratedBuild)
+                    {
+                        if (!rep.WholeBuildDpsPercent.HasValue) continue;
+                        gainPct = rep.WholeBuildDpsPercent.Value;
+                    }
+                    else
+                    {
+                        if (rep.WholeBuildDpsPercent.HasValue) gainPct = rep.WholeBuildDpsPercent.Value;
+                        else if (rep.SlotOutputPercent.HasValue) gainPct = rep.SlotOutputPercent.Value;
+                        else continue;
+                    }
+
+                    if (gainPct <= 0.01f) continue;
+
+                    float roi = gainPct / cost;
+                    if (best == null || roi > bestRoi + 0.00001f || (Math.Abs(roi - bestRoi) <= 0.00001f && gainPct > bestGainPct))
+                    {
+                        best = cand;
+                        bestNextVal = nextVal;
+                        bestCost = cost;
+                        bestGainPct = gainPct;
+                        bestRoi = roi;
+                    }
+                }
+
+                if (best == null) break;
+
+                DustBudgetStep step = new DustBudgetStep();
+                step.IsSkill = best.IsSkill;
+                step.Slot = best.Slot;
+                step.TypeKey = best.TypeKey;
+                step.DisplayName = best.DisplayName;
+                step.FromValue = best.VirtualValue;
+                step.ToValue = bestNextVal;
+                step.DustCost = bestCost;
+                step.GainBuildDpsPercent = bestGainPct;
+                plan.Steps.Add(step);
+
+                best.VirtualValue = bestNextVal;
+                remaining -= bestCost;
+                plan.TotalDustSpent += bestCost;
+                cumFactor *= (1f + bestGainPct / 100f);
+            }
+
+            plan.RemainingDust = remaining;
+            plan.TotalBuildDpsPercent = (cumFactor - 1f) * 100f;
+            return plan;
+        }
+
         public void AttachBuildRank(
             DewPlayer player,
             int instanceId,
@@ -365,7 +687,8 @@ namespace ShapeOfDreamsSkillControl
             if (player == null || report == null) return;
             try
             {
-                List<UpgradeRecommendation> ranked = RankBuildUpgrades(player, Math.Max(1, skillDelta), Math.Max(10, gemQualityStep), sortMode);
+                int step = gemQualityStep > 0 ? gemQualityStep : GetDefaultGemUpgradeStep(100);
+                List<UpgradeRecommendation> ranked = RankBuildUpgrades(player, Math.Max(1, skillDelta), Math.Max(10, step), sortMode);
                 if (ranked == null || ranked.Count < 2) return;
                 for (int i = 0; i < ranked.Count; i++)
                 {
@@ -382,7 +705,22 @@ namespace ShapeOfDreamsSkillControl
             }
         }
 
-        private static bool GetSkillCanReceiveCdr(SkillTrigger skill)
+        public static int GetDefaultGemUpgradeStep(int configFallback)
+        {
+            try
+            {
+                GameManager gm = GameManager.softInstance;
+                if (gm != null)
+                {
+                    int nativeStep = gm.GetGemUpgradeAddedQuality();
+                    if (nativeStep > 0) return nativeStep;
+                }
+            }
+            catch { }
+            return configFallback > 0 ? configFallback : 100;
+        }
+
+        internal static bool GetSkillCanReceiveCdr(SkillTrigger skill)
         {
             if (skill == null || skill.configs == null || skill.configs.Length == 0) return false;
             int idx = skill.currentConfigIndex;
@@ -390,40 +728,59 @@ namespace ShapeOfDreamsSkillControl
             return skill.configs[idx] != null && skill.configs[idx].canReceiveCooldownReduction;
         }
 
-        private static int TryGetSkillDustCost(SkillTrigger skill)
+        /// <summary>
+        /// Multi-config safe cooldown computation (native SkillTrigger.GetCooldownTimeOnLevel hardcodes configs[0]).
+        /// </summary>
+        internal static float GetSkillCooldownOnLevel(SkillTrigger skill, int level)
         {
+            if (skill == null) return 0f;
             try
             {
+                if (skill.configs == null || skill.configs.Length == 0)
+                {
+                    return skill.GetCooldownTimeOnLevel(level);
+                }
+
+                int idx = skill.currentConfigIndex;
+                if (idx <= 0 || idx >= skill.configs.Length)
+                {
+                    return skill.GetCooldownTimeOnLevel(level);
+                }
+
+                TriggerConfig cfg = skill.configs[idx];
+                if (cfg == null) return skill.GetCooldownTimeOnLevel(level);
+                if (!cfg.canReceiveCooldownReduction)
+                {
+                    return Mathf.Max(0f, skill.GetMaxCooldownTime(idx, false));
+                }
+
+                Hero h = (skill.netIdentity != null && skill.owner != null)
+                    ? skill.owner
+                    : (DewPlayer.local != null ? DewPlayer.local.hero : null);
+                float hasteMult = (h != null && h.Status != null)
+                    ? AbilityTrigger.GetCooldownTimeMultiplierByAbilityHaste(h.Status.abilityHaste)
+                    : 1f;
+                float floor = 0f;
                 GameManager gm = GameManager.softInstance;
-                if (gm != null && skill != null) return gm.GetSkillUpgradeDreamDustCost(skill);
+                if (gm != null && gm.ges != null)
+                {
+                    floor = gm.ges.cooldownFloorRatioBySkillUpgrade;
+                }
+                float lvlMult = floor + (1f - floor) / (1f + skill.skillHastePerLevel * Math.Max(0, level - 1) * 0.01f);
+                float raw = (cfg.cooldownTime + skill.sbCooldownOffset) * hasteMult * lvlMult * skill.sbCooldownMultiplier;
+                float grantMult = skill.Network_skillHasteGrantedByLevelMultiplier;
+                if (grantMult > 0.0001f) raw /= grantMult;
+                return Mathf.Max(0f, raw);
             }
-            catch { }
-            return 0;
-        }
-
-        private static int TryGetGemDustCost(Gem gem)
-        {
-            try
+            catch
             {
-                GameManager gm = GameManager.softInstance;
-                if (gm != null && gem != null) return gm.GetGemUpgradeDreamDustCost(gem);
-            }
-            catch { }
-            return 0;
-        }
-
-        private static void AttachCostAndRoi(ImpactReport report, int dustCost)
-        {
-            if (dustCost <= 0) return;
-            report.DreamDustCost = dustCost;
-            if (report.WholeBuildDpsPercent.HasValue)
-            {
-                report.DustRoiPercentPer100 = report.WholeBuildDpsPercent.Value / (dustCost / 100f);
+                try { return skill.GetCooldownTimeOnLevel(level); } catch { return 0f; }
             }
         }
 
-        private static void AddProjectedStats(ImpactReport r, FinalStats a, FinalStats b)
+        internal static void AppendProjectedStats(ImpactReport r, FinalStats a, FinalStats b)
         {
+            if (r == null) return;
             if (Math.Abs(b.attackDamage - a.attackDamage) > 0.05f)
                 r.StatChanges.Add(MetricChange.Create(Loc.T("攻击力", "AD"), MetricKind.Stat, a.attackDamage, b.attackDamage));
             if (Math.Abs(b.abilityPower - a.abilityPower) > 0.05f)
@@ -432,22 +789,279 @@ namespace ShapeOfDreamsSkillControl
                 r.StatChanges.Add(MetricChange.Create(Loc.T("最大生命", "Max HP"), MetricKind.Stat, a.maxHealth, b.maxHealth));
             if (Math.Abs(b.critChance - a.critChance) > 0.001f)
                 r.StatChanges.Add(MetricChange.Create(Loc.T("暴击率", "Crit"), MetricKind.Percent, a.critChance, b.critChance));
+            if (Math.Abs(b.critAmp - a.critAmp) > 0.001f)
+                r.StatChanges.Add(MetricChange.Create(Loc.T("暴击增幅", "Crit Amp"), MetricKind.Percent, a.critAmp, b.critAmp));
             if (Math.Abs(b.abilityHaste - a.abilityHaste) > 0.1f)
                 r.StatChanges.Add(MetricChange.Create(Loc.T("急速", "Haste"), MetricKind.Stat, a.abilityHaste, b.abilityHaste));
+            if (Math.Abs(b.attackSpeedMultiplier - a.attackSpeedMultiplier) > 0.002f)
+                r.StatChanges.Add(MetricChange.Create(Loc.T("攻速", "Atk Spd"), MetricKind.Percent, a.attackSpeedMultiplier, b.attackSpeedMultiplier));
+            if (Math.Abs(b.armor - a.armor) > 0.25f)
+                r.StatChanges.Add(MetricChange.Create(Loc.T("护甲", "Armor"), MetricKind.Stat, a.armor, b.armor));
         }
 
-        private static string BuildCacheKey(string kind, int id, int a, int b, int cost, int epochVer, Hero hero)
+        private static float EstimateSkillColdCycleDps(SkillTrigger skill, FinalStats stats, float cooldown)
+        {
+            if (skill == null) return 0f;
+            int lvl = Math.Max(1, skill.level);
+            List<EvaluatedDescExpr> exprs = NativeExpressionEvaluator.ReadSkillExpressions(skill, lvl, stats, lvl, stats);
+            float cSum, nSum;
+            int cnt;
+            if (!ColdStartSolver.TryAggregateDirectDamage(exprs, out cSum, out nSum, out cnt) || cSum <= 0.001f)
+            {
+                return 0f;
+            }
+            float effCd = cooldown > 0.05f ? cooldown : 1f;
+            return cSum / effCd;
+        }
+
+        private static void ResolveUpgradeCost(
+            bool isSkill,
+            SkillTrigger skill,
+            Gem gem,
+            int curVal,
+            int knownDustCost,
+            int knownGoldCost,
+            string costCurrency,
+            out int dustCost,
+            out int goldCost,
+            out string currency)
+        {
+            if (string.Equals(costCurrency, "Free", StringComparison.Ordinal))
+            {
+                dustCost = 0;
+                goldCost = 0;
+                currency = "Free";
+                return;
+            }
+            if (string.Equals(costCurrency, "Gold", StringComparison.Ordinal))
+            {
+                dustCost = 0;
+                goldCost = Math.Max(0, knownGoldCost);
+                currency = goldCost > 0 ? "Gold" : "Free";
+                return;
+            }
+            if (string.Equals(costCurrency, "Dust", StringComparison.Ordinal))
+            {
+                dustCost = knownDustCost >= 0
+                    ? knownDustCost
+                    : (isSkill ? TryGetSkillDustCost(skill, curVal) : TryGetGemDustCost(gem, curVal));
+                goldCost = 0;
+                currency = dustCost > 0 ? "Dust" : "Free";
+                return;
+            }
+            if (costCurrency != null && costCurrency.Length == 0)
+            {
+                dustCost = 0;
+                goldCost = 0;
+                currency = string.Empty;
+                return;
+            }
+
+            if (knownGoldCost > 0 && knownDustCost <= 0)
+            {
+                dustCost = 0;
+                goldCost = knownGoldCost;
+                currency = "Gold";
+                return;
+            }
+            if (knownDustCost == 0 && knownGoldCost <= 0)
+            {
+                dustCost = 0;
+                goldCost = 0;
+                currency = "Free";
+                return;
+            }
+
+            dustCost = knownDustCost >= 0
+                ? knownDustCost
+                : (isSkill ? TryGetSkillDustCost(skill, curVal) : TryGetGemDustCost(gem, curVal));
+            goldCost = 0;
+            currency = dustCost > 0 ? "Dust" : string.Empty;
+        }
+
+        private static int TryGetSkillDustCost(SkillTrigger skill, int fallbackLevel)
+        {
+            try
+            {
+                GameManager gm = GameManager.softInstance;
+                if (gm != null)
+                {
+                    if (skill != null) return gm.GetSkillUpgradeDreamDustCost(skill);
+                    if (fallbackLevel > 0) return gm.GetSkillUpgradeDreamDustCost(fallbackLevel);
+                }
+            }
+            catch { }
+            return 0;
+        }
+
+        private static int TryGetGemDustCost(Gem gem, int fallbackQuality)
+        {
+            try
+            {
+                GameManager gm = GameManager.softInstance;
+                if (gm != null)
+                {
+                    if (gem != null) return gm.GetGemUpgradeDreamDustCost(gem);
+                    if (fallbackQuality > 0) return gm.GetGemUpgradeDreamDustCost(fallbackQuality);
+                }
+            }
+            catch { }
+            return 0;
+        }
+
+        private static int TryGetSkillDustCostForLevel(int level)
+        {
+            try
+            {
+                GameManager gm = GameManager.softInstance;
+                if (gm != null && level > 0) return gm.GetSkillUpgradeDreamDustCost(level);
+            }
+            catch { }
+            return 0;
+        }
+
+        private static int TryGetGemDustCostForQuality(int quality)
+        {
+            try
+            {
+                GameManager gm = GameManager.softInstance;
+                if (gm != null && quality > 0) return gm.GetGemUpgradeDreamDustCost(quality);
+            }
+            catch { }
+            return 0;
+        }
+
+        private static void AttachCostAndRoi(ImpactReport report, int dustCost, int goldCost, string currency)
+        {
+            if (report == null) return;
+            report.CostCurrency = currency ?? string.Empty;
+            report.DreamDustCost = Math.Max(0, dustCost);
+            report.GoldCost = Math.Max(0, goldCost);
+            report.DustRoiPercentPer100 = null;
+            report.GoldRoiPercentPer100 = null;
+
+            if (!report.WholeBuildDpsPercent.HasValue) return;
+
+            if (string.Equals(report.CostCurrency, "Gold", StringComparison.Ordinal) && report.GoldCost > 0)
+            {
+                report.GoldRoiPercentPer100 = report.WholeBuildDpsPercent.Value / (report.GoldCost / 100f);
+            }
+            else if (report.DreamDustCost > 0 && !string.Equals(report.CostCurrency, "Free", StringComparison.Ordinal))
+            {
+                report.DustRoiPercentPer100 = report.WholeBuildDpsPercent.Value / (report.DreamDustCost / 100f);
+            }
+        }
+
+        private static int ComputeRuntimeValuesHash(PlayerEpochSnapshot epoch)
+        {
+            if (epoch == null || epoch.ServerRuntimeValues == null || epoch.ServerRuntimeValues.Count == 0) return 0;
+            unchecked
+            {
+                int acc = 17;
+                foreach (KeyValuePair<string, float> kv in epoch.ServerRuntimeValues)
+                {
+                    int kh = kv.Key != null ? kv.Key.GetHashCode() : 0;
+                    int vh = Mathf.RoundToInt(kv.Value * 100f);
+                    // Order-independent combine so dictionary iteration order never invalidates cache.
+                    acc ^= (kh * 397) ^ vh;
+                }
+                return acc;
+            }
+        }
+
+        private static string ComputeHeroStatAndRuntimeSignature(Hero hero, DewPlayer player, PlayerEpochSnapshot epoch)
         {
             int ad = 0, ap = 0, hp = 0, crit = 0, haste = 0;
+            int atkSpd = 0, critAmp = 0, moveSpd = 0, armor = 0, fireAmp = 0;
             if (hero != null && hero.Status != null)
             {
-                ad = Mathf.RoundToInt(hero.Status.attackDamage);
-                ap = Mathf.RoundToInt(hero.Status.abilityPower);
-                hp = Mathf.RoundToInt(hero.Status.maxHealth);
-                crit = Mathf.RoundToInt(hero.Status.critChance * 100f);
-                haste = Mathf.RoundToInt(hero.Status.abilityHaste);
+                FinalStats st = hero.Status.finalStats;
+                ad = Mathf.RoundToInt(st.attackDamage);
+                ap = Mathf.RoundToInt(st.abilityPower);
+                hp = Mathf.RoundToInt(st.maxHealth);
+                crit = Mathf.RoundToInt(st.critChance * 100f);
+                haste = Mathf.RoundToInt(st.abilityHaste);
+                atkSpd = Mathf.RoundToInt(st.attackSpeedMultiplier * 100f);
+                critAmp = Mathf.RoundToInt(st.critAmp * 100f);
+                moveSpd = Mathf.RoundToInt(st.movementSpeedMultiplier * 100f);
+                armor = Mathf.RoundToInt(st.armor * 10f);
+                fireAmp = Mathf.RoundToInt(st.fireEffectAmp * 100f);
             }
-            return kind + ":" + id + ":" + a + ":" + b + ":" + cost + ":" + epochVer + ":" + ad + ":" + ap + ":" + hp + ":" + crit + ":" + haste + ":" + Loc.CurrentLanguage();
+            int gold = 0;
+            try
+            {
+                DewPlayer owner = player != null ? player : (hero != null ? hero.owner : null);
+                if (owner != null) gold = owner.gold;
+            }
+            catch { }
+
+            int rtHash = ComputeRuntimeValuesHash(epoch);
+            return ad + ":" + ap + ":" + hp + ":" + crit + ":" + haste + ":" + atkSpd + ":" + critAmp + ":" + moveSpd + ":" + armor + ":" + fireAmp + ":" + gold + ":" + rtHash;
+        }
+
+        private static string BuildCacheKey(
+            string kind,
+            int id,
+            int a,
+            int b,
+            string currency,
+            int dustCost,
+            int goldCost,
+            PlayerEpochSnapshot epoch,
+            Hero hero,
+            DewPlayer player)
+        {
+            int epochVer = epoch == null ? -1 : epoch.EpochVersion;
+            return kind + ":" + id + ":" + a + ":" + b + ":" + (currency ?? string.Empty) + ":" + dustCost + ":" + goldCost + ":" + epochVer
+                + ":" + ComputeHeroStatAndRuntimeSignature(hero, player, epoch) + ":" + Loc.CurrentLanguage();
+        }
+
+        private static string BuildRankCacheKey(
+            string pk,
+            int epVer,
+            int skillDelta,
+            int gemQualityDelta,
+            string sortMode,
+            Hero hero,
+            DewPlayer player,
+            PlayerEpochSnapshot epoch)
+        {
+            StringBuilder sb = new StringBuilder(256);
+            sb.Append(pk).Append(':').Append(epVer).Append(':').Append(skillDelta).Append(':').Append(gemQualityDelta)
+                .Append(':').Append(sortMode).Append(':').Append(Loc.CurrentLanguage())
+                .Append('|').Append(ComputeHeroStatAndRuntimeSignature(hero, player, epoch)).Append('|');
+
+            if (hero != null && hero.Skill != null)
+            {
+                for (int i = 0; i < UpgradeSlots.Length; i++)
+                {
+                    try
+                    {
+                        SkillTrigger st = hero.Skill.GetSkill(UpgradeSlots[i]);
+                        if (st != null && !ActorCheck.IsNullOrInactive(st))
+                        {
+                            sb.Append((int)UpgradeSlots[i]).Append('=').Append(st.GetInstanceID()).Append('@').Append(st.level).Append(':').Append(st.currentConfigIndex).Append(';');
+                        }
+                    }
+                    catch { }
+                }
+                if (hero.Skill.gems != null)
+                {
+                    foreach (KeyValuePair<GemLocation, Gem> pair in hero.Skill.gems)
+                    {
+                        try
+                        {
+                            Gem g = pair.Value;
+                            if (g != null && !ActorCheck.IsNullOrInactive(g))
+                            {
+                                sb.Append('g').Append((int)pair.Key.skill).Append('.').Append(pair.Key.index).Append('=').Append(g.GetInstanceID()).Append('@').Append(g.quality).Append(';');
+                            }
+                        }
+                        catch { }
+                    }
+                }
+            }
+            return sb.ToString();
         }
 
         private ImpactReport TryGetCache(string key)

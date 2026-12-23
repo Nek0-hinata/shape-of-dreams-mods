@@ -4,27 +4,13 @@ using System.Collections.Generic;
 namespace ShapeOfDreamsSkillControl
 {
     /// <summary>
-    /// Layer B (Primary Engine): Telemetry-calibrated counterfactual impact solver.
-    /// - Uses PostArmorDamage (overkill-free calibration track) when available.
-    /// - Honors per-slot canReceiveCooldownReduction (never hardcoding slot != R).
-    /// - Composes multi-effect gem shifts multiplicatively instead of linearly summing.
+    /// Layer B (Primary Engine): DPS-normalized, telemetry-calibrated counterfactual impact solver.
+    /// - Uses per-slot SlotActiveSeconds / Calibration*Dps so granular ResetSlot never distorts cross-slot shares.
+    /// - Honors per-slot canReceiveCooldownReduction, @global gem attributions, burst-charge-only essences,
+    ///   internal-cooldown flat bonuses (Gem_C_Talc), and pure heal/shield upgrades.
     /// </summary>
     public static class EmpiricalImpactSolver
     {
-        public static ImpactReport SolveSkillUpgrade(
-            PlayerEpochSnapshot epoch,
-            int slot,
-            int curLevel,
-            int nextLevel,
-            float curCooldown,
-            float nextCooldown,
-            bool canReceiveCdr,
-            float fallbackBaseRatio,
-            string title)
-        {
-            return SolveSkillUpgradeWithStats(epoch, slot, curLevel, nextLevel, default(FinalStats), curCooldown, nextCooldown, canReceiveCdr, fallbackBaseRatio, title);
-        }
-
         public static ImpactReport SolveSkillUpgradeWithStats(
             PlayerEpochSnapshot epoch,
             int slot,
@@ -37,7 +23,7 @@ namespace ShapeOfDreamsSkillControl
             float fallbackBaseRatio,
             string title)
         {
-            if (epoch == null || epoch.CalibrationTotalBuildDamage <= 0.001f) return null;
+            if (epoch == null || epoch.CalibrationTotalBuildDps <= 0.001f) return null;
             SlotEpochStats slotStats;
             if (!epoch.Slots.TryGetValue(slot, out slotStats) || slotStats == null || slotStats.TotalPostArmorDamage <= 0.001f) return null;
 
@@ -71,100 +57,113 @@ namespace ShapeOfDreamsSkillControl
             bool hasStatChange,
             float curHasteCdMult,
             float nextHasteCdMult,
-            float? oldGemCdFactor,
-            float? newGemCdFactor,
+            GemUpgradeProfile prof,
             bool boundSlotCanCdr,
-            float? curModValue,
-            float? nextModValue,
-            bool isReductionMod,
-            float? curFlatBonus,
-            float? nextFlatBonus,
-            float? curProcValue,
-            float? nextProcValue,
-            float? curHealValue,
-            float? nextHealValue,
-            float? curShieldValue,
-            float? nextShieldValue,
             string title)
         {
-            if (epoch == null || epoch.CalibrationTotalBuildDamage <= 0.001f) return null;
+            if (epoch == null || prof == null) return null;
 
-            float buildTotal = epoch.CalibrationTotalBuildDamage;
-            float totalGainDamage = 0f;
-            float boundSlotGain = 0f;
-            int samples = 0;
-            bool anySignal = false;
+            float buildDps = epoch.CalibrationTotalBuildDps;
+            if (buildDps <= 0.001f) return null;
 
+            float epochSec = Math.Max(1f, epoch.ActiveCombatSeconds);
             SlotEpochStats boundStats = null;
             if (boundSlot != SkillSlotIds.Unknown) epoch.Slots.TryGetValue(boundSlot, out boundStats);
-            GemEpochStats gemStats = epoch.FindGem(gemTypeName, boundSlot);
+
+            GemEpochStats slotGemStats = null;
+            if (boundSlot != SkillSlotIds.Unknown)
+            {
+                epoch.Gems.TryGetValue(gemTypeName + "@slot:" + boundSlot, out slotGemStats);
+            }
+            GemEpochStats globalGemStats = null;
+            epoch.Gems.TryGetValue(gemTypeName + "@slot:" + SkillSlotIds.Unknown, out globalGemStats);
+
+            GemEpochStats primaryGemStats = slotGemStats != null ? slotGemStats : globalGemStats;
+            if (primaryGemStats == null) primaryGemStats = epoch.FindGem(gemTypeName, boundSlot);
 
             ImpactReport report = new ImpactReport();
             report.HeaderTitle = title;
             report.Mode = PredictionMode.TelemetryCalibrated;
             report.IsUpgrade = true;
 
-            float rGemCd = 1f;
-            if (boundStats != null && boundSlotCanCdr
-                && oldGemCdFactor.HasValue && newGemCdFactor.HasValue
-                && oldGemCdFactor.Value > 0.0001f && newGemCdFactor.Value > 0.0001f
-                && Math.Abs(newGemCdFactor.Value - oldGemCdFactor.Value) > 0.0001f)
+            // Burst-charge-only essence (e.g. Gem_E_Virtuousness): NEVER fabricate sustained CDR!
+            if (prof.IsBurstChargeOnly)
             {
-                rGemCd = oldGemCdFactor.Value / newGemCdFactor.Value;
+                if (prof.AddedChargesNext > prof.AddedChargesCur)
+                {
+                    report.IsUtilityChargeOnly = true;
+                    report.SampleCount = boundStats != null ? boundStats.TotalHits : 0;
+                    report.PrimaryMetrics.Add(MetricChange.Create(
+                        Loc.T("额外充能上限", "Bonus max charges"),
+                        MetricKind.Number,
+                        prof.AddedChargesCur,
+                        prof.AddedChargesNext));
+                    report.Notes.Add(Loc.T(
+                        "增加充能上限以提升爆发窗口，不提高持续冷却回复速率。",
+                        "Increases max charges for burst windows; does not increase sustained cooldown recovery rate."));
+                    return report;
+                }
+                return null;
+            }
+
+            float totalGainDps = 0f;
+            float boundSlotGainDps = 0f;
+            int samples = 0;
+            bool anyDamageSignal = false;
+            bool anySupportSignal = false;
+
+            float rGemCd = 1f;
+            if (boundStats != null && (!prof.RequiresCdr || boundSlotCanCdr)
+                && prof.OldCdFactor.HasValue && prof.NewCdFactor.HasValue
+                && prof.OldCdFactor.Value > 0.0001f && prof.NewCdFactor.Value > 0.0001f
+                && Math.Abs(prof.NewCdFactor.Value - prof.OldCdFactor.Value) > 0.0001f)
+            {
+                rGemCd = prof.OldCdFactor.Value / prof.NewCdFactor.Value;
                 samples = Math.Max(samples, boundStats.TotalHits);
-                anySignal = true;
+                anyDamageSignal = true;
                 report.DetailMetrics.Add(MetricChange.Create(Loc.T("冷却频率增益", "Cooldown cadence gain"), MetricKind.Percent, 1f, rGemCd));
             }
 
             float rMod = 1f;
-            if (gemStats != null && gemStats.AffectedHits > 0
-                && curModValue.HasValue && nextModValue.HasValue
-                && Math.Abs(nextModValue.Value - curModValue.Value) > 0.0001f)
+            GemEpochStats modGemStats = (slotGemStats != null && slotGemStats.AffectedHits > 0)
+                ? slotGemStats
+                : ((globalGemStats != null && globalGemStats.AffectedHits > 0) ? globalGemStats : primaryGemStats);
+
+            if (modGemStats != null && modGemStats.AffectedHits > 0
+                && prof.CurModValue.HasValue && prof.NextModValue.HasValue
+                && Math.Abs(prof.NextModValue.Value - prof.CurModValue.Value) > 0.0001f)
             {
-                float curFactor = isReductionMod ? Math.Max(0.0001f, 1f - curModValue.Value) : (1f + curModValue.Value);
-                float nextFactor = isReductionMod ? Math.Max(0.0001f, 1f - nextModValue.Value) : (1f + nextModValue.Value);
+                float curFactor = prof.IsReductionMod ? Math.Max(0.0001f, 1f - prof.CurModValue.Value) : (1f + prof.CurModValue.Value);
+                float nextFactor = prof.IsReductionMod ? Math.Max(0.0001f, 1f - prof.NextModValue.Value) : (1f + prof.NextModValue.Value);
                 if (curFactor > 0.0001f)
                 {
                     rMod = nextFactor / curFactor;
-                    samples = Math.Max(samples, gemStats.AffectedHits);
-                    anySignal = true;
-                    report.DetailMetrics.Add(MetricChange.Create(Loc.T("命中乘区变化", "Hit multiplier shift"), MetricKind.Number, gemStats.GeometricMeanMultiplier, gemStats.GeometricMeanMultiplier * rMod));
+                    samples = Math.Max(samples, modGemStats.AffectedHits);
+                    anyDamageSignal = true;
+                    report.DetailMetrics.Add(MetricChange.Create(Loc.T("命中乘区变化", "Hit multiplier shift"), MetricKind.Number, modGemStats.GeometricMeanMultiplier, modGemStats.GeometricMeanMultiplier * rMod));
                 }
             }
 
             float flatDelta = 0f;
-            if (curFlatBonus.HasValue && nextFlatBonus.HasValue && Math.Abs(nextFlatBonus.Value - curFlatBonus.Value) > 0.01f)
+            if (prof.CurFlatBonus.HasValue && prof.NextFlatBonus.HasValue && Math.Abs(prof.NextFlatBonus.Value - prof.CurFlatBonus.Value) > 0.01f)
             {
-                flatDelta = nextFlatBonus.Value - curFlatBonus.Value;
+                flatDelta = prof.NextFlatBonus.Value - prof.CurFlatBonus.Value;
             }
 
-            float rProc = 1f;
-            bool hasProcChange = gemStats != null && gemStats.CalibrationDirectProcTotal > 0.001f
-                && curProcValue.HasValue && nextProcValue.HasValue
-                && curProcValue.Value > 0.0001f && Math.Abs(nextProcValue.Value - curProcValue.Value) > 0.0001f;
-            if (hasProcChange)
-            {
-                rProc = nextProcValue.Value / curProcValue.Value;
-                float procTotal = gemStats.CalibrationDirectProcTotal;
-                float procGain = procTotal * (rProc * rGemCd - 1f);
-                totalGainDamage += procGain;
-                boundSlotGain += procGain;
-                samples = Math.Max(samples, gemStats.ProcHits);
-                anySignal = true;
-                report.DetailMetrics.Add(MetricChange.Create(Loc.T("精粹直伤触发变化", "Essence proc damage"), MetricKind.Damage, procTotal, procTotal * rProc));
-            }
-
-            // Multiplicative per-slot composition across stat + haste + gem CD + modifier + flat bonus!
             float hasteCdRatio = (hasStatChange && curHasteCdMult > 0.0001f && nextHasteCdMult > 0.0001f)
                 ? (curHasteCdMult / nextHasteCdMult)
                 : 1f;
 
-            float statOnlyTotalShift = 0f;
+            // Track bound slot's total CD multiplier so proc scaling composes cleanly with zero overlap subtraction bugs.
+            float boundSlotCdMult = 1f;
+            float statOnlyTotalShiftDps = 0f;
+
             foreach (KeyValuePair<int, SlotEpochStats> kv in epoch.Slots)
             {
                 SlotEpochStats s = kv.Value;
                 if (s == null || s.TotalPostArmorDamage <= 0.001f) continue;
 
+                float slotSec = s.EffectiveSlotSeconds(epochSec);
                 float rStat = 1f;
                 if (hasStatChange && s.ScalingSamples > 0)
                 {
@@ -199,91 +198,180 @@ namespace ShapeOfDreamsSkillControl
 
                 bool isBound = kv.Key == boundSlot;
                 float slotGemCd = isBound ? rGemCd : 1f;
+                if (isBound) boundSlotCdMult = rSlotCd * slotGemCd;
 
-                float basePart = s.CalibrationDirect + s.CalibrationRatioChain;
-                float indepPart = s.CalibrationIndependent;
+                float baseDps = s.CalibrationDirectDps(epochSec) + s.CalibrationRatioChainDps(epochSec);
+                float indepDps = s.CalibrationIndependentDps(epochSec);
 
                 float slotMod = 1f;
-                if (Math.Abs(rMod - 1f) > 0.0001f && gemStats != null)
+                if (Math.Abs(rMod - 1f) > 0.0001f && modGemStats != null)
                 {
-                    if (isBound && gemStats.Slot != SkillSlotIds.Unknown)
+                    if (isBound && modGemStats.Slot != SkillSlotIds.Unknown)
                     {
-                        float cov = basePart > 0.0001f
-                            ? Math.Min(1f, Math.Max(0f, gemStats.CalibrationAffectedHitDamage / basePart))
+                        float affectedDps = modGemStats.CalibrationAffectedHitDamage / slotSec;
+                        float cov = baseDps > 0.0001f
+                            ? Math.Min(1f, Math.Max(0f, affectedDps / baseDps))
                             : 0f;
                         slotMod = 1f + cov * (rMod - 1f);
                     }
-                    else if (gemStats.Slot == SkillSlotIds.Unknown)
+                    else if (modGemStats.Slot == SkillSlotIds.Unknown)
                     {
-                        float cov = buildTotal > 0.0001f
-                            ? Math.Min(1f, Math.Max(0f, gemStats.CalibrationAffectedHitDamage / buildTotal))
+                        float affectedDps = modGemStats.CalibrationAffectedHitDamage / epochSec;
+                        float cov = buildDps > 0.0001f
+                            ? Math.Min(1f, Math.Max(0f, affectedDps / buildDps))
                             : 0f;
                         slotMod = 1f + cov * (rMod - 1f);
                     }
                 }
 
-                float slotFlatGain = 0f;
+                // Internal-cooldown-aware flat damage gain (fixes Gem_C_Talc 8s CD overestimation).
+                float slotFlatGainDps = 0f;
                 if (isBound && Math.Abs(flatDelta) > 0.01f && s.DirectHits > 0 && s.CalibrationDirect > 0.01f)
                 {
                     float avgDirect = s.CalibrationDirect / s.DirectHits;
-                    slotFlatGain = basePart * (flatDelta / Math.Max(1f, avgDirect));
+                    float empoweredFraction = 1f;
+                    if (prof.InternalCooldownSeconds > 0.1f)
+                    {
+                        if (slotGemStats != null && slotGemStats.AffectedHits > 0)
+                        {
+                            empoweredFraction = Math.Min(1f, (float)slotGemStats.AffectedHits / Math.Max(1, s.DirectHits));
+                        }
+                        else
+                        {
+                            float maxProcs = Math.Max(1f, slotSec / prof.InternalCooldownSeconds);
+                            empoweredFraction = Math.Min(1f, maxProcs / Math.Max(1f, s.DirectHits));
+                        }
+                    }
+                    slotFlatGainDps = baseDps * (flatDelta / Math.Max(1f, avgDirect)) * empoweredFraction;
                 }
 
-                float combinedGain = basePart * (rStat * rSlotCd * slotGemCd * slotMod - 1f)
-                    + indepPart * (rSlotCd * slotGemCd - 1f)
-                    + slotFlatGain;
+                float combinedGainDps = baseDps * (rStat * rSlotCd * slotGemCd * slotMod - 1f)
+                    + indepDps * (rSlotCd * slotGemCd - 1f)
+                    + slotFlatGainDps;
 
-                if (Math.Abs(combinedGain) > 0.0001f)
+                if (Math.Abs(combinedGainDps) > 0.0001f)
                 {
-                    totalGainDamage += combinedGain;
-                    if (isBound) boundSlotGain += combinedGain;
-                    if (hasStatChange) statOnlyTotalShift += basePart * (rStat * rSlotCd - 1f) + indepPart * (rSlotCd - 1f);
+                    totalGainDps += combinedGainDps;
+                    if (isBound) boundSlotGainDps += combinedGainDps;
+                    if (hasStatChange) statOnlyTotalShiftDps += baseDps * (rStat * rSlotCd - 1f) + indepDps * (rSlotCd - 1f);
                     samples += s.TotalHits;
-                    anySignal = true;
+                    anyDamageSignal = true;
                 }
             }
 
-            // If proc already counted inside bound slot's indepPart via rGemCd, avoid double-counting when slot also has rGemCd != 1
-            if (hasProcChange && boundStats != null && Math.Abs(rGemCd - 1f) > 0.0001f)
+            // Direct / ratio-chain proc scaling (handles both slot-bound and @global procs without double-counting rGemCd).
+            if (prof.CurProcValue.HasValue && prof.NextProcValue.HasValue
+                && prof.CurProcValue.Value > 0.0001f
+                && Math.Abs(prof.NextProcValue.Value - prof.CurProcValue.Value) > 0.0001f)
             {
-                float overlap = gemStats.CalibrationDirectProcTotal * (rGemCd - 1f);
-                totalGainDamage -= overlap;
-                boundSlotGain -= overlap;
+                float rProc = prof.NextProcValue.Value / prof.CurProcValue.Value;
+                float procGainDps = 0f;
+                float procBaseDps = 0f;
+                int procSamples = 0;
+
+                if (slotGemStats != null && slotGemStats.CalibrationDirectProcTotal > 0.001f)
+                {
+                    float pSec = boundStats != null ? boundStats.EffectiveSlotSeconds(epochSec) : epochSec;
+                    float pDps = slotGemStats.CalibrationDirectProcTotal / pSec;
+                    // Slot loop already scaled indepDps/baseDps by boundSlotCdMult; add ONLY the proc-value increment.
+                    float gDps = pDps * (rProc - 1f) * boundSlotCdMult;
+                    procBaseDps += pDps;
+                    procGainDps += gDps;
+                    boundSlotGainDps += gDps;
+                    procSamples += slotGemStats.ProcHits;
+                }
+
+                if (globalGemStats != null && globalGemStats != slotGemStats && globalGemStats.CalibrationDirectProcTotal > 0.001f)
+                {
+                    float pDps = globalGemStats.CalibrationDirectProcTotal / epochSec;
+                    float gDps = pDps * (rProc - 1f);
+                    procBaseDps += pDps;
+                    procGainDps += gDps;
+                    procSamples += globalGemStats.ProcHits;
+                }
+
+                if (procBaseDps <= 0.001f && primaryGemStats != null && primaryGemStats != slotGemStats && primaryGemStats != globalGemStats
+                    && primaryGemStats.CalibrationDirectProcTotal > 0.001f)
+                {
+                    float pSec = (boundStats != null && primaryGemStats.Slot == boundSlot) ? boundStats.EffectiveSlotSeconds(epochSec) : epochSec;
+                    float pDps = primaryGemStats.CalibrationDirectProcTotal / pSec;
+                    float cdScale = (primaryGemStats.Slot == boundSlot) ? boundSlotCdMult : 1f;
+                    float gDps = pDps * (rProc - 1f) * cdScale;
+                    procBaseDps += pDps;
+                    procGainDps += gDps;
+                    if (primaryGemStats.Slot == boundSlot) boundSlotGainDps += gDps;
+                    procSamples += primaryGemStats.ProcHits;
+                }
+
+                if (procBaseDps > 0.001f)
+                {
+                    totalGainDps += procGainDps;
+                    samples = Math.Max(samples, procSamples);
+                    anyDamageSignal = true;
+                    report.DetailMetrics.Add(MetricChange.Create(
+                        Loc.T("精粹直伤触发变化", "Essence proc damage"),
+                        MetricKind.Dps,
+                        procBaseDps,
+                        procBaseDps * rProc));
+                }
             }
 
-            if (hasStatChange && Math.Abs(statOnlyTotalShift) > 0.001f)
+            if (hasStatChange && Math.Abs(statOnlyTotalShiftDps) > 0.001f)
             {
-                report.DetailMetrics.Add(MetricChange.Create(Loc.T("属性变化折算输出", "Stat-driven output shift"), MetricKind.Damage, buildTotal, buildTotal + statOnlyTotalShift));
+                report.DetailMetrics.Add(MetricChange.Create(
+                    Loc.T("属性变化折算输出", "Stat-driven output shift"),
+                    MetricKind.Dps,
+                    buildDps,
+                    buildDps + statOnlyTotalShiftDps));
             }
 
-            // Heal / shield scaling
-            if (gemStats != null && gemStats.EffectiveHealing > 0.001f && curHealValue.HasValue && nextHealValue.HasValue && curHealValue.Value > 0.0001f)
+            // Heal / shield scaling (aggregate slot + global gem telemetry)
+            float obsHeal = SumGemHeal(slotGemStats, globalGemStats, primaryGemStats);
+            float obsShield = SumGemShield(slotGemStats, globalGemStats, primaryGemStats);
+
+            if (obsHeal > 0.001f && prof.CurHealValue.HasValue && prof.NextHealValue.HasValue
+                && prof.CurHealValue.Value > 0.0001f && Math.Abs(prof.NextHealValue.Value - prof.CurHealValue.Value) > 0.0001f)
             {
-                float rHeal = nextHealValue.Value / curHealValue.Value;
-                anySignal = true;
-                report.PrimaryMetrics.Add(MetricChange.Create(Loc.T("实测有效治疗变化", "Effective healing shift"), MetricKind.Heal, gemStats.EffectiveHealing, gemStats.EffectiveHealing * rHeal));
+                float rHeal = prof.NextHealValue.Value / prof.CurHealValue.Value;
+                anySupportSignal = true;
+                report.PrimaryMetrics.Add(MetricChange.Create(
+                    Loc.T("实测有效治疗变化", "Effective healing shift"),
+                    MetricKind.Heal,
+                    obsHeal,
+                    obsHeal * rHeal));
             }
-            if (gemStats != null && gemStats.ShieldGranted > 0.001f && curShieldValue.HasValue && nextShieldValue.HasValue && curShieldValue.Value > 0.0001f)
+            if (obsShield > 0.001f && prof.CurShieldValue.HasValue && prof.NextShieldValue.HasValue
+                && prof.CurShieldValue.Value > 0.0001f && Math.Abs(prof.NextShieldValue.Value - prof.CurShieldValue.Value) > 0.0001f)
             {
-                float rShield = nextShieldValue.Value / curShieldValue.Value;
-                anySignal = true;
-                report.PrimaryMetrics.Add(MetricChange.Create(Loc.T("实测护盾授予变化", "Shield granted shift"), MetricKind.Shield, gemStats.ShieldGranted, gemStats.ShieldGranted * rShield));
+                float rShield = prof.NextShieldValue.Value / prof.CurShieldValue.Value;
+                anySupportSignal = true;
+                report.PrimaryMetrics.Add(MetricChange.Create(
+                    Loc.T("实测护盾授予变化", "Shield granted shift"),
+                    MetricKind.Shield,
+                    obsShield,
+                    obsShield * rShield));
             }
 
-            if (!anySignal) return null;
+            if (!anyDamageSignal && !anySupportSignal) return null;
 
             report.SampleCount = samples > 0 ? samples : (boundStats != null ? boundStats.TotalHits : 0);
-            report.WholeBuildDpsPercent = totalGainDamage / buildTotal * 100f;
-            if (boundStats != null && boundStats.TotalPostArmorDamage > 0.001f)
+
+            // Pure heal/shield upgrades emit WholeBuildDpsPercent = null (NEVER misleading 0% DPS!).
+            if (anyDamageSignal)
             {
-                report.SlotOutputPercent = boundSlotGain / boundStats.TotalPostArmorDamage * 100f;
+                report.WholeBuildDpsPercent = totalGainDps / buildDps * 100f;
+                if (boundStats != null && boundStats.CalibrationTotalDps(epochSec) > 0.001f)
+                {
+                    report.SlotOutputPercent = boundSlotGainDps / boundStats.CalibrationTotalDps(epochSec) * 100f;
+                }
+                if (epoch.ActiveCombatSeconds >= 1f)
+                {
+                    float curDps = epoch.TotalBuildDamage / epoch.ActiveCombatSeconds;
+                    float nextDps = curDps * (1f + totalGainDps / buildDps);
+                    report.CycleDpsChange = MetricChange.Create(Loc.T("整套实测 DPS", "Build DPS"), MetricKind.Dps, curDps, nextDps);
+                }
             }
-            if (epoch.ActiveCombatSeconds >= 1f)
-            {
-                float curDps = epoch.TotalBuildDamage / epoch.ActiveCombatSeconds;
-                float nextDps = curDps * (1f + totalGainDamage / buildTotal);
-                report.CycleDpsChange = MetricChange.Create(Loc.T("整套实测 DPS", "Build DPS"), MetricKind.Dps, curDps, nextDps);
-            }
+
             report.Notes.Add(Loc.T(
                 "已基于当前配装实战因果图推演（含全部星辰、暴击、护甲与真实触发率）。",
                 "Calibrated from this loadout's live causal graph (Stars, crits, armor & real proc rates included)."));
@@ -305,18 +393,24 @@ namespace ShapeOfDreamsSkillControl
             if (hasCdChange) cdRatio = curCooldown / nextCooldown;
             if (!hasDmgRatio && !hasCdChange) return null;
 
-            float basePart = slotStats.CalibrationDirect + slotStats.CalibrationRatioChain;
-            float indepPart = slotStats.CalibrationIndependent;
-            float slotTotal = basePart + indepPart;
-            float slotGain = basePart * (dmgRatio * cdRatio - 1f) + indepPart * (cdRatio - 1f);
+            float epochSec = Math.Max(1f, epoch.ActiveCombatSeconds);
+            float buildDps = epoch.CalibrationTotalBuildDps;
+            if (buildDps <= 0.001f) return null;
+
+            float baseDps = slotStats.CalibrationDirectDps(epochSec) + slotStats.CalibrationRatioChainDps(epochSec);
+            float indepDps = slotStats.CalibrationIndependentDps(epochSec);
+            float slotTotalDps = baseDps + indepDps;
+            if (slotTotalDps <= 0.001f) return null;
+
+            float slotGainDps = baseDps * (dmgRatio * cdRatio - 1f) + indepDps * (cdRatio - 1f);
 
             ImpactReport report = new ImpactReport();
             report.HeaderTitle = title;
             report.Mode = PredictionMode.TelemetryCalibrated;
             report.SampleCount = slotStats.TotalHits;
             report.IsUpgrade = true;
-            report.SlotOutputPercent = slotGain / slotTotal * 100f;
-            report.WholeBuildDpsPercent = slotGain / epoch.CalibrationTotalBuildDamage * 100f;
+            report.SlotOutputPercent = slotGainDps / slotTotalDps * 100f;
+            report.WholeBuildDpsPercent = slotGainDps / buildDps * 100f;
 
             if (slotStats.DirectHits > 0 && hasDmgRatio && Math.Abs(dmgRatio - 1f) > 0.0001f)
             {
@@ -330,7 +424,7 @@ namespace ShapeOfDreamsSkillControl
             if (epoch.ActiveCombatSeconds >= 1f)
             {
                 float curDps = epoch.TotalBuildDamage / epoch.ActiveCombatSeconds;
-                float nextDps = curDps * (1f + slotGain / epoch.CalibrationTotalBuildDamage);
+                float nextDps = curDps * (1f + slotGainDps / buildDps);
                 report.CycleDpsChange = MetricChange.Create(Loc.T("整套实测 DPS", "Build DPS"), MetricKind.Dps, curDps, nextDps);
             }
 
@@ -343,6 +437,24 @@ namespace ShapeOfDreamsSkillControl
                 "已基于当前配装实战因果图推演（含全部星辰、暴击、护甲与精粹连锁）。",
                 "Calibrated from this loadout's live causal graph (Stars, crits, armor & essence chains included)."));
             return report;
+        }
+
+        private static float SumGemHeal(GemEpochStats slotGs, GemEpochStats globalGs, GemEpochStats primaryGs)
+        {
+            float total = 0f;
+            if (slotGs != null) total += slotGs.EffectiveHealing;
+            if (globalGs != null && globalGs != slotGs) total += globalGs.EffectiveHealing;
+            if (total <= 0.001f && primaryGs != null && primaryGs != slotGs && primaryGs != globalGs) total += primaryGs.EffectiveHealing;
+            return total;
+        }
+
+        private static float SumGemShield(GemEpochStats slotGs, GemEpochStats globalGs, GemEpochStats primaryGs)
+        {
+            float total = 0f;
+            if (slotGs != null) total += slotGs.ShieldGranted;
+            if (globalGs != null && globalGs != slotGs) total += globalGs.ShieldGranted;
+            if (total <= 0.001f && primaryGs != null && primaryGs != slotGs && primaryGs != globalGs) total += primaryGs.ShieldGranted;
+            return total;
         }
     }
 }

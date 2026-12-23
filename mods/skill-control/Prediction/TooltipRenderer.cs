@@ -16,7 +16,7 @@ namespace ShapeOfDreamsSkillControl
             if (report == null || !report.HasContent) return null;
 
             bool details = IsShowDetailsHeld();
-            StringBuilder sb = new StringBuilder(384);
+            StringBuilder sb = new StringBuilder(448);
 
             string badge = report.Mode == PredictionMode.TelemetryCalibrated
                 ? string.Format(Loc.T("实战校准 · {0}次", "Calibrated · {0} hits"), report.SampleCount)
@@ -26,6 +26,13 @@ namespace ShapeOfDreamsSkillControl
                 .Append(report.HeaderTitle ?? Loc.T("收益分析", "Impact"))
                 .Append("</b></color> <size=80%><color=").Append(Muted).Append(">[")
                 .Append(badge).Append("]</color></size>");
+
+            if (report.IsUtilityChargeOnly)
+            {
+                sb.Append(" <size=80%><color=").Append(Accent).Append(">[")
+                    .Append(Loc.T("充能上限", "Burst cap"))
+                    .Append("]</color></size>");
+            }
 
             if (report.BuildRank > 0 && report.BuildRankTotal >= 2)
             {
@@ -49,7 +56,23 @@ namespace ShapeOfDreamsSkillControl
                 }
             }
 
-            if (report.WholeBuildDpsPercent.HasValue || report.SlotOutputPercent.HasValue || report.DustRoiPercentPer100.HasValue)
+            bool isFree = string.Equals(report.CostCurrency, "Free", StringComparison.Ordinal);
+            bool hasGoldRoi = string.Equals(report.CostCurrency, "Gold", StringComparison.Ordinal)
+                && report.GoldCost > 0
+                && report.GoldRoiPercentPer100.HasValue;
+            bool hasGoldCostOnly = string.Equals(report.CostCurrency, "Gold", StringComparison.Ordinal)
+                && report.GoldCost > 0
+                && !report.GoldRoiPercentPer100.HasValue;
+            bool hasDustRoi = !isFree && !hasGoldRoi && !hasGoldCostOnly
+                && report.DustRoiPercentPer100.HasValue
+                && report.DreamDustCost > 0;
+
+            if (report.WholeBuildDpsPercent.HasValue
+                || report.SlotOutputPercent.HasValue
+                || isFree
+                || hasGoldRoi
+                || hasGoldCostOnly
+                || hasDustRoi)
             {
                 sb.Append('\n');
                 bool first = true;
@@ -57,7 +80,7 @@ namespace ShapeOfDreamsSkillControl
                 {
                     float pct = report.WholeBuildDpsPercent.Value;
                     sb.Append(Loc.T("整套 DPS ", "Build DPS "))
-                        .Append("<color=").Append(pct >= 0f ? Positive : Negative).Append("><b>")
+                        .Append("<color=").Append(PercentColor(pct)).Append("><b>")
                         .Append(pct.ToString("+0.#;-0.#;0")).Append("%</b></color>");
                     first = false;
                 }
@@ -66,11 +89,33 @@ namespace ShapeOfDreamsSkillControl
                     if (!first) sb.Append("  ·  ");
                     float pct = report.SlotOutputPercent.Value;
                     sb.Append(Loc.T("本槽 ", "Slot "))
-                        .Append("<color=").Append(pct >= 0f ? Positive : Negative).Append("><b>")
+                        .Append("<color=").Append(PercentColor(pct)).Append("><b>")
                         .Append(pct.ToString("+0.#;-0.#;0")).Append("%</b></color>");
                     first = false;
                 }
-                if (report.DustRoiPercentPer100.HasValue && report.DreamDustCost > 0)
+                if (isFree)
+                {
+                    if (!first) sb.Append("  ·  ");
+                    sb.Append("<color=").Append(Positive).Append("><b>")
+                        .Append(Loc.T("免费", "Free"))
+                        .Append("</b></color>");
+                }
+                else if (hasGoldRoi)
+                {
+                    if (!first) sb.Append("  ·  ");
+                    sb.Append("<color=").Append(Gold).Append(">")
+                        .Append(report.GoldRoiPercentPer100.Value.ToString("+0.#;-0.#;0"))
+                        .Append(Loc.T("%/100金", "%/100g"))
+                        .Append("</color>");
+                }
+                else if (hasGoldCostOnly)
+                {
+                    if (!first) sb.Append("  ·  ");
+                    sb.Append("<color=").Append(Gold).Append(">")
+                        .Append(string.Format(Loc.T("{0}金", "{0}g"), report.GoldCost))
+                        .Append("</color>");
+                }
+                else if (hasDustRoi)
                 {
                     if (!first) sb.Append("  ·  ");
                     sb.Append("<color=").Append(Gold).Append(">")
@@ -108,36 +153,113 @@ namespace ShapeOfDreamsSkillControl
         public static string RenderGroundGemAdvice(GroundGemAdvice advice)
         {
             if (advice == null) return null;
-            StringBuilder sb = new StringBuilder(192);
-            sb.Append("<color=").Append(Accent).Append("><b>")
-                .Append(Loc.T("最佳镶嵌槽位", "Best Socket"))
-                .Append("</b></color>");
-            if (advice.IsGlobal)
+            bool hasSocketAdvice = advice.IsGlobal || advice.BestSlot != SkillSlotIds.Unknown;
+            if (!advice.HasDuplicateEquipped && !hasSocketAdvice && advice.DismantleDustAmount <= 0 && advice.ShopGoldCost <= 0)
             {
-                sb.Append('\n').Append(advice.StatSummary);
-                return sb.ToString();
+                return null;
             }
-            if (advice.BestSlot == SkillSlotIds.Unknown) return null;
 
-            string tag = advice.IsCalibrated
-                ? Loc.T("整套 DPS", "Build DPS")
-                : Loc.T("槽位倍率", "Slot mult");
-            sb.Append(" <size=80%><color=").Append(Muted).Append(">[")
-                .Append(advice.IsCalibrated ? Loc.T("实战校准", "Calibrated") : Loc.T("理论预估", "Cold-start"))
-                .Append("]</color></size>");
-            sb.Append('\n').Append("<color=").Append(Gold).Append("><b>★ ")
-                .Append(SkillSlotIds.Label(advice.BestSlot)).Append(" · ").Append(advice.BestSkillName)
-                .Append("</b></color>  <color=").Append(advice.BestBuildDpsPercent >= 0f ? Positive : Negative).Append("><b>")
-                .Append(advice.BestBuildDpsPercent.ToString("+0.#;-0.#;0")).Append("%</b></color> <size=82%><color=").Append(Muted).Append(">")
-                .Append(tag).Append("</color></size>");
+            StringBuilder sb = new StringBuilder(320);
 
-            if (advice.RunnerUpSlot != SkillSlotIds.Unknown)
+            if (advice.HasDuplicateEquipped)
             {
-                sb.Append("\n<size=85%><color=").Append(Muted).Append(">#2 ")
-                    .Append(SkillSlotIds.Label(advice.RunnerUpSlot)).Append(" · ").Append(advice.RunnerUpSkillName)
-                    .Append(" (").Append(advice.RunnerUpBuildDpsPercent.ToString("+0.#;-0.#;0")).Append("%)</color></size>");
+                sb.Append("<color=").Append(Accent).Append("><b>")
+                    .Append(Loc.T("合并升级预估", "Merge Upgrade"))
+                    .Append("</b></color> <size=80%><color=").Append(Muted).Append(">[")
+                    .Append(advice.IsCalibrated ? Loc.T("实战校准", "Calibrated") : Loc.T("理论预估", "Cold-start"))
+                    .Append("]</color></size>");
+
+                sb.Append('\n').Append("<color=").Append(Gold).Append("><b>★ ")
+                    .Append(SkillSlotIds.Label(advice.DuplicateSlot)).Append(" · ").Append(advice.DuplicateSkillName)
+                    .Append("</b></color>  Q").Append(advice.DuplicateCurrentQuality)
+                    .Append(" → <color=").Append(Positive).Append("><b>Q").Append(advice.MergedQuality).Append("</b></color>");
+
+                if (advice.MergeBuildDpsPercent.HasValue)
+                {
+                    float pct = advice.MergeBuildDpsPercent.Value;
+                    sb.Append("  <color=").Append(PercentColor(pct)).Append("><b>")
+                        .Append(pct.ToString("+0.#;-0.#;0")).Append("%</b></color> <size=82%><color=").Append(Muted).Append(">")
+                        .Append(Loc.T("整套 DPS", "Build DPS")).Append("</color></size>");
+                }
             }
+            else if (advice.IsGlobal)
+            {
+                sb.Append("<color=").Append(Accent).Append("><b>")
+                    .Append(Loc.T("最佳镶嵌槽位", "Best Socket"))
+                    .Append("</b></color>");
+                sb.Append('\n').Append(advice.StatSummary ?? Loc.T("全局生效（任意槽位均可）", "Global effect (any socket)"));
+            }
+            else if (advice.BestSlot != SkillSlotIds.Unknown)
+            {
+                string tag = advice.IsCalibrated
+                    ? Loc.T("整套 DPS", "Build DPS")
+                    : Loc.T("槽位倍率", "Slot mult");
+                sb.Append("<color=").Append(Accent).Append("><b>")
+                    .Append(Loc.T("最佳镶嵌槽位", "Best Socket"))
+                    .Append("</b></color> <size=80%><color=").Append(Muted).Append(">[")
+                    .Append(advice.IsCalibrated ? Loc.T("实战校准", "Calibrated") : Loc.T("理论预估", "Cold-start"))
+                    .Append("]</color></size>");
+                sb.Append('\n').Append("<color=").Append(Gold).Append("><b>★ ")
+                    .Append(SkillSlotIds.Label(advice.BestSlot)).Append(" · ").Append(advice.BestSkillName)
+                    .Append("</b></color>  <color=").Append(PercentColor(advice.BestBuildDpsPercent)).Append("><b>")
+                    .Append(advice.BestBuildDpsPercent.ToString("+0.#;-0.#;0")).Append("%</b></color> <size=82%><color=").Append(Muted).Append(">")
+                    .Append(tag).Append("</color></size>");
+
+                if (advice.RunnerUpSlot != SkillSlotIds.Unknown)
+                {
+                    sb.Append("\n<size=85%><color=").Append(Muted).Append(">#2 ")
+                        .Append(SkillSlotIds.Label(advice.RunnerUpSlot)).Append(" · ").Append(advice.RunnerUpSkillName)
+                        .Append(" (").Append(advice.RunnerUpBuildDpsPercent.ToString("+0.#;-0.#;0")).Append("%)</color></size>");
+                }
+            }
+            else
+            {
+                sb.Append("<color=").Append(Accent).Append("><b>")
+                    .Append(Loc.T("精粹价值参考", "Essence Value"))
+                    .Append("</b></color>");
+            }
+
+            if (advice.ShopGoldCost > 0)
+            {
+                sb.Append("\n<size=85%><color=").Append(Gold).Append(">");
+                if (advice.ShopGoldRoiPer100.HasValue)
+                {
+                    sb.Append(string.Format(
+                        Loc.T("商店 {0}金 · {1}%/100金", "Shop {0}g · {1}%/100g"),
+                        advice.ShopGoldCost,
+                        advice.ShopGoldRoiPer100.Value.ToString("+0.#;-0.#;0")));
+                }
+                else
+                {
+                    sb.Append(string.Format(Loc.T("商店 {0}金", "Shop {0}g"), advice.ShopGoldCost));
+                }
+                sb.Append("</color></size>");
+            }
+
+            if (advice.DismantleDustAmount > 0)
+            {
+                sb.Append("\n<size=85%><color=").Append(Muted).Append(">")
+                    .Append(string.Format(Loc.T("拆解 +{0} 梦尘", "Dismantle +{0} dust"), advice.DismantleDustAmount));
+                if (advice.DismantleEquivalentBuildDpsPercent.HasValue && !string.IsNullOrEmpty(advice.BestUpgradeWithDismantleName))
+                {
+                    float eqPct = advice.DismantleEquivalentBuildDpsPercent.Value;
+                    sb.Append("  ·  <color=").Append(PercentColor(eqPct)).Append(">")
+                        .Append(string.Format(
+                            Loc.T("≈ {0}%（投给 {1}）", "≈ {0}% (into {1})"),
+                            eqPct.ToString("+0.#;-0.#;0"),
+                            advice.BestUpgradeWithDismantleName))
+                        .Append("</color>");
+                }
+                sb.Append("</color></size>");
+            }
+
             return sb.ToString();
+        }
+
+        private static string PercentColor(float pct)
+        {
+            if (Math.Abs(pct) < 0.05f) return Muted;
+            return pct > 0f ? Positive : Negative;
         }
 
         private static void AppendMetric(StringBuilder sb, MetricChange m)

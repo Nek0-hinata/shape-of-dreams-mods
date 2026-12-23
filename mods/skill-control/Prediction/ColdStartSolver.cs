@@ -6,15 +6,15 @@ namespace ShapeOfDreamsSkillControl
     public sealed class ColdStartGemSpec
     {
         public string Key;
-        public string Name;
         public float FlatBonus;
         public float AmpFactor;
         public float RedFactor;
         public float Ratio;
         public float ProcProb;
         public float HealRatio;
+        public float HealAmp;
         public float ShieldRatio;
-        public bool IsGlobal;
+        public bool HealIsExcessOnly;
         public bool IsRepeatModifier;
         public bool IsAmountChain;
         public bool IsOtherTarget;
@@ -42,8 +42,15 @@ namespace ShapeOfDreamsSkillControl
         public bool Complete;
     }
 
+    /// <summary>
+    /// Cold-start theoretical model driven by GemRegistry + GemCatalogAnalyzer.
+    /// Used before live combat telemetry exists for a slot/essence.
+    /// </summary>
     public static class ColdStartSolver
     {
+        // Conservative fraction of healing that becomes excess (discardedAmount) for Gem_C_Guidance.
+        private const float GuidanceExcessHealFraction = 0.35f;
+
         private static readonly string[] DamageKeywords =
         {
             "damage", "dmg", "伤害", "傷害", "ダメージ", "피해", "урон",
@@ -191,15 +198,23 @@ namespace ShapeOfDreamsSkillControl
                 }
                 else if (ev.Kind == 1)
                 {
-                    result.SelfHealing += ev.Amount;
+                    float healAmt = ev.Amount;
+                    for (int i = 0; i < gems.Count; i++)
+                    {
+                        if (gems[i].HealAmp > 0f) healAmt *= (1f + gems[i].HealAmp);
+                    }
+                    result.SelfHealing += healAmt;
                     for (int i = 0; i < gems.Count; i++)
                     {
                         ColdStartGemSpec g = gems[i];
                         ulong bit = 1UL << i;
                         if ((ev.Reacted & bit) != 0 || g.ShieldRatio <= 0f) continue;
+                        // IL verified (Gem_C_Guidance::OnDoHeal): only excess (discardedAmount) converts to Barrier.
+                        float baseForShield = g.HealIsExcessOnly ? (healAmt * GuidanceExcessHealFraction) : healAmt;
+                        if (baseForShield <= 0.0001f) continue;
                         SimEvent s = new SimEvent();
                         s.Kind = 2;
-                        s.Amount = ev.Amount * g.ShieldRatio;
+                        s.Amount = baseForShield * g.ShieldRatio;
                         s.Reacted = ev.Reacted | bit;
                         q.Add(s);
                     }
@@ -232,6 +247,7 @@ namespace ShapeOfDreamsSkillControl
             int nextLevel,
             float curCooldown,
             float nextCooldown,
+            bool canReceiveCdr,
             FinalStats stats)
         {
             ImpactReport report = new ImpactReport();
@@ -243,7 +259,7 @@ namespace ShapeOfDreamsSkillControl
             float curDmgSum, nextDmgSum;
             int dmgCount;
             bool hasDmg = TryAggregateDirectDamage(exprs, out curDmgSum, out nextDmgSum, out dmgCount);
-            bool hasCdChange = curCooldown > 0.01f && nextCooldown > 0.01f && Math.Abs(nextCooldown - curCooldown) > 0.005f;
+            bool hasCdChange = canReceiveCdr && curCooldown > 0.01f && nextCooldown > 0.01f && Math.Abs(nextCooldown - curCooldown) > 0.005f;
             if (hasCdChange)
             {
                 report.CooldownChange = MetricChange.Create(Loc.T("冷却时间", "Cooldown"), MetricKind.Cooldown, curCooldown, nextCooldown);
@@ -252,21 +268,23 @@ namespace ShapeOfDreamsSkillControl
             if (hasDmg && curDmgSum > 0.001f)
             {
                 int elem = InferElementFromTags((int)skill.tags);
-                float elemAmp = ElementAmpMultiplier(elem, stats);
                 List<ColdStartGemSpec> specs = BuildGemSpecs(hero, skill, null, 0, stats, null);
                 bool twoTargets = HasSplash(specs);
-                ColdStartHitResult curRes = SimulateHit(curDmgSum * elemAmp, elem, twoTargets, specs);
-                ColdStartHitResult nextRes = SimulateHit(nextDmgSum * elemAmp, elem, twoTargets, specs);
+                // Direct hit damage is NOT multiplied by fire/cold/light/darkEffectAmp (IL: status effects only).
+                ColdStartHitResult curRes = SimulateHit(curDmgSum, elem, twoTargets, specs);
+                ColdStartHitResult nextRes = SimulateHit(nextDmgSum, elem, twoTargets, specs);
                 if (curRes.Complete && nextRes.Complete && curRes.TotalDamage > 0.001f)
                 {
                     string hitLbl = dmgCount > 1
                         ? Loc.T("多段合计伤害（冷启动）", "Total hit sum (cold-start)")
                         : Loc.T("单次命中（含已建模精粹）", "Single hit (modeled build)");
                     report.PrimaryHit = MetricChange.Create(hitLbl, MetricKind.Damage, curRes.PrimaryDamage, nextRes.PrimaryDamage);
-                    if (curCooldown > 0.01f && nextCooldown > 0.01f)
+                    float effCurCd = curCooldown;
+                    float effNextCd = canReceiveCdr ? nextCooldown : curCooldown;
+                    if (effCurCd > 0.01f && effNextCd > 0.01f)
                     {
-                        float curDps = curRes.TotalDamage / curCooldown;
-                        float nextDps = nextRes.TotalDamage / nextCooldown;
+                        float curDps = curRes.TotalDamage / effCurCd;
+                        float nextDps = nextRes.TotalDamage / effNextCd;
                         report.CycleDpsChange = MetricChange.Create(Loc.T("理论循环 DPS", "Theoretical cycle DPS"), MetricKind.Dps, curDps, nextDps);
                         report.SlotOutputPercent = (nextDps - curDps) / curDps * 100f;
                     }
@@ -306,6 +324,7 @@ namespace ShapeOfDreamsSkillControl
             int curQ,
             int nextQ,
             ProjectedStats projected,
+            GemUpgradeProfile prof,
             PlayerEpochSnapshot epoch)
         {
             ImpactReport report = new ImpactReport();
@@ -313,11 +332,60 @@ namespace ShapeOfDreamsSkillControl
             report.IsUpgrade = true;
             report.HeaderTitle = Loc.T("精粹预估 · 理论模型", "Essence Impact · Cold-start");
 
+            if (prof == null)
+            {
+                prof = GemCatalogAnalyzer.Analyze(gem, curQ, nextQ, projected.Current, projected.Next, epoch, hero);
+            }
+
+            // Burst-charge-only essence (Gem_E_Virtuousness): show burst capacity note, NOT fake sustained DPS%.
+            if (prof.IsBurstChargeOnly)
+            {
+                if (prof.AddedChargesNext > prof.AddedChargesCur)
+                {
+                    report.IsUtilityChargeOnly = true;
+                    report.PrimaryMetrics.Add(MetricChange.Create(
+                        Loc.T("额外充能上限", "Bonus max charges"),
+                        MetricKind.Number,
+                        prof.AddedChargesCur,
+                        prof.AddedChargesNext));
+                    report.Notes.Add(Loc.T(
+                        "增加充能上限以提升爆发窗口，不提高持续冷却回复速率。",
+                        "Increases max charges for burst windows; does not increase sustained cooldown recovery rate."));
+                    return report;
+                }
+                return null;
+            }
+
             SkillTrigger skill = gem.skill;
             List<EvaluatedDescExpr> exprs = NativeExpressionEvaluator.ReadGemExpressions(gem, curQ, projected.Current, nextQ, projected.Next);
 
-            if (projected.HasAnyStatChange) AppendStatChanges(report, projected.Current, projected.Next);
+            if (projected.HasAnyStatChange) PredictionEngine.AppendProjectedStats(report, projected.Current, projected.Next);
 
+            bool canCdr = PredictionEngine.GetSkillCanReceiveCdr(skill);
+            float cdCadenceRatio = 1f;
+            if (skill != null && (!prof.RequiresCdr || canCdr)
+                && prof.OldCdFactor.HasValue && prof.NewCdFactor.HasValue
+                && prof.OldCdFactor.Value > 0.0001f && prof.NewCdFactor.Value > 0.0001f
+                && Math.Abs(prof.NewCdFactor.Value - prof.OldCdFactor.Value) > 0.0001f)
+            {
+                cdCadenceRatio *= prof.OldCdFactor.Value / prof.NewCdFactor.Value;
+                report.DetailMetrics.Add(MetricChange.Create(
+                    Loc.T("冷却频率增益", "Cooldown cadence gain"),
+                    MetricKind.Percent,
+                    1f,
+                    prof.OldCdFactor.Value / prof.NewCdFactor.Value));
+            }
+            if (projected.HasAnyStatChange && canCdr)
+            {
+                float h0 = AbilityTrigger.GetCooldownTimeMultiplierByAbilityHaste(projected.Current.abilityHaste);
+                float h1 = AbilityTrigger.GetCooldownTimeMultiplierByAbilityHaste(projected.Next.abilityHaste);
+                if (h0 > 0.0001f && h1 > 0.0001f && Math.Abs(h1 - h0) > 0.0001f)
+                {
+                    cdCadenceRatio *= h0 / h1;
+                }
+            }
+
+            bool setSlotPct = false;
             if (skill != null)
             {
                 List<EvaluatedDescExpr> skillExprs = NativeExpressionEvaluator.ReadSkillExpressions(
@@ -327,20 +395,32 @@ namespace ShapeOfDreamsSkillControl
                 if (TryAggregateDirectDamage(skillExprs, out cDmg, out nDmg, out dmgCount) && cDmg > 0.001f)
                 {
                     int elem = InferElementFromTags((int)skill.tags);
-                    float eAmp0 = ElementAmpMultiplier(elem, projected.Current);
-                    float eAmp1 = ElementAmpMultiplier(elem, projected.Next);
                     List<ColdStartGemSpec> curSpecs = BuildGemSpecs(hero, skill, gem, curQ, projected.Current, epoch);
                     List<ColdStartGemSpec> nextSpecs = BuildGemSpecs(hero, skill, gem, nextQ, projected.Next, epoch);
                     bool twoTargets = HasSplash(curSpecs) || HasSplash(nextSpecs);
-                    ColdStartHitResult curRes = SimulateHit(cDmg * eAmp0, elem, twoTargets, curSpecs);
-                    ColdStartHitResult nextRes = SimulateHit(nDmg * eAmp1, elem, twoTargets, nextSpecs);
-                    if (curRes.Complete && nextRes.Complete && curRes.TotalDamage > 0.001f
-                        && Math.Abs(nextRes.TotalDamage - curRes.TotalDamage) > 0.01f)
+                    ColdStartHitResult curRes = SimulateHit(cDmg, elem, twoTargets, curSpecs);
+                    ColdStartHitResult nextRes = SimulateHit(nDmg, elem, twoTargets, nextSpecs);
+                    if (curRes.Complete && nextRes.Complete && curRes.TotalDamage > 0.001f)
                     {
-                        report.PrimaryHit = MetricChange.Create(Loc.T("绑定技能单次命中", "Bound hit total"), MetricKind.Damage, curRes.PrimaryDamage, nextRes.PrimaryDamage);
-                        report.SlotOutputPercent = (nextRes.TotalDamage - curRes.TotalDamage) / curRes.TotalDamage * 100f;
+                        float hitRatio = nextRes.TotalDamage / curRes.TotalDamage;
+                        float totalRatio = hitRatio * cdCadenceRatio;
+                        if (Math.Abs(nextRes.PrimaryDamage - curRes.PrimaryDamage) > 0.01f)
+                        {
+                            report.PrimaryHit = MetricChange.Create(Loc.T("绑定技能单次命中", "Bound hit total"), MetricKind.Damage, curRes.PrimaryDamage, nextRes.PrimaryDamage);
+                        }
+                        if (Math.Abs(totalRatio - 1f) > 0.0005f)
+                        {
+                            report.SlotOutputPercent = (totalRatio - 1f) * 100f;
+                            setSlotPct = true;
+                        }
                     }
                 }
+            }
+
+            // Pure CDR gem on a skill whose tooltip damage couldn't be parsed: still emit cooldown cadence gain!
+            if (!setSlotPct && Math.Abs(cdCadenceRatio - 1f) > 0.0005f)
+            {
+                report.SlotOutputPercent = (cdCadenceRatio - 1f) * 100f;
             }
 
             for (int i = 0; i < exprs.Count && report.PrimaryMetrics.Count < 4; i++)
@@ -378,121 +458,83 @@ namespace ShapeOfDreamsSkillControl
                 if (!sameSlot && key != "Gem_E_Apathy") continue;
 
                 int q = g == candidate ? candidateQuality : g.quality;
-                int lvl = Math.Max(1, q) + 1;
-                ColdStartGemSpec s = CreateGemSpec(g, key, lvl, stats, epoch);
+                ColdStartGemSpec s = CreateGemSpecFromProfile(g, q, stats, epoch, hero);
                 if (s != null) specs.Add(s);
             }
             return specs;
         }
 
-        private static ColdStartGemSpec CreateGemSpec(Gem gem, string key, int lvl, FinalStats stats, PlayerEpochSnapshot epoch)
+        private static ColdStartGemSpec CreateGemSpecFromProfile(
+            Gem gem,
+            int quality,
+            FinalStats stats,
+            PlayerEpochSnapshot epoch,
+            Hero hero)
         {
+            GemUpgradeProfile prof = GemCatalogAnalyzer.Analyze(gem, quality, quality, stats, stats, epoch, hero);
             ColdStartGemSpec s = new ColdStartGemSpec();
-            s.Key = key;
-            float v, v2;
+            s.Key = prof.GemKey;
+            s.ConvertElement = prof.ConvertElement;
+            s.IsRepeatModifier = prof.IsRepeatModifier;
+            s.IsAmountChain = prof.IsAmountChain;
+            s.IsOtherTarget = prof.IsOtherTarget;
+            s.HealIsExcessOnly = prof.HealIsExcessOnly;
 
-            switch (key)
+            bool hasAny = prof.ConvertElement != -1;
+
+            if (prof.CurFlatBonus.HasValue && prof.CurFlatBonus.Value > 0f)
             {
-                case "Gem_C_Sulfur":
-                    s.ConvertElement = 0;
-                    if (NativeExpressionEvaluator.TryReadField(gem, null, "ampAmount", lvl, stats, out v)) s.AmpFactor = 1f + v;
-                    return s;
-                case "Gem_R_Abyss":
-                    s.ConvertElement = 3;
-                    return s;
-                case "Gem_E_Inversion":
-                    s.ConvertElement = -2;
-                    if (NativeExpressionEvaluator.TryReadField(gem, null, "dmgAmp", lvl, stats, out v)) s.AmpFactor = 1f + v;
-                    return s;
-                case "Gem_C_Talc":
-                    if (NativeExpressionEvaluator.TryReadField(gem, null, "addedDamage", lvl, stats, out v)) s.FlatBonus = v;
-                    return s;
-                case "Gem_C_Shatter":
-                    if (NativeExpressionEvaluator.TryReadField(gem, null, "dmgAmp", lvl, stats, out v)) s.AmpFactor = 1f + v;
-                    if (NativeExpressionEvaluator.TryReadField(gem, null, "dmgAmpLight", lvl, stats, out v2)) s.LightAmpOverride = 1f + v2;
-                    return s;
-                case "Gem_E_Overload":
-                    if (NativeExpressionEvaluator.TryReadField(gem, null, "amp", lvl, stats, out v)) s.AmpFactor = 1f + v;
-                    return s;
-                case "Gem_E_Might":
-                    if (NativeExpressionEvaluator.TryReadField(gem, null, "dmgAmpPerUnitHealth", lvl, stats, out v)
-                        && NativeExpressionEvaluator.TryReadField(gem, null, "unitHealthAmount", lvl, stats, out v2)
-                        && v2 > 0.001f)
-                    {
-                        s.AmpFactor = 1f + (stats.maxHealth / v2) * v * 0.01f;
-                    }
-                    return s;
-                case "Gem_E_Umbra":
-                    if (NativeExpressionEvaluator.TryReadField(gem, null, "dmgAmpCritConversionRatio", lvl, stats, out v))
-                        s.AmpFactor = 1f + v * stats.critChance;
-                    return s;
-                case "Gem_E_Apathy":
-                    s.IsGlobal = true;
-                    if (NativeExpressionEvaluator.TryReadField(gem, null, "reducedDamageRatio", lvl, stats, out v))
-                        s.RedFactor = Math.Max(0f, 1f - Clamp01(v));
-                    return s;
-                case "Gem_R_Lightweight":
-                    if (NativeExpressionEvaluator.TryReadField(gem, null, "damageReduction", lvl, stats, out v))
-                        s.RedFactor = Math.Max(0f, 1f - Clamp01(v));
-                    return s;
-                case "Gem_R_Slippery":
-                    if (NativeExpressionEvaluator.TryReadField(gem, null, "dmgPerMoveSpeedRatio", lvl, stats, out v))
-                        s.AmpFactor = 1f + Math.Max(0f, stats.movementSpeedMultiplier - 1f) * v;
-                    return s;
-                case "Gem_E_Blossom":
-                    s.IsRepeatModifier = true;
-                    if (NativeExpressionEvaluator.TryReadField(gem, null, "damageReduction", lvl, stats, out v))
-                        s.RedFactor = Math.Max(0f, 1f - Clamp01(v));
-                    return s;
-                case "Gem_E_Clemency":
-                    if (NativeExpressionEvaluator.TryReadField(gem, null, "conversionRatio", lvl, stats, out v)) s.HealRatio = v;
-                    return s;
-                case "Gem_C_Guidance":
-                    if (NativeExpressionEvaluator.TryReadField(gem, null, "shieldRatio", lvl, stats, out v)) s.ShieldRatio = v;
-                    return s;
-                case "Gem_E_Pain":
-                    s.IsAmountChain = true;
-                    s.IsOtherTarget = true;
-                    if (NativeExpressionEvaluator.TryReadField(gem, null, "damageRatio", lvl, stats, out v)) s.Ratio = v;
-                    return s;
-                case "Gem_R_Accuracy":
-                    s.IsAmountChain = true;
-                    s.IsOtherTarget = false;
-                    if (NativeExpressionEvaluator.TryReadField(gem, null, "damageRatio", lvl, stats, out v)) s.Ratio = v;
-                    return s;
-                case "Gem_R_Ricochet":
-                    s.IsAmountChain = true;
-                    s.IsOtherTarget = true;
-                    if (NativeExpressionEvaluator.TryReadField(null, "Ai_Gem_R_Ricochet", "ricochetRatio", lvl, stats, out v)) s.Ratio = v;
-                    s.ProcProb = 1f - 1f / (1f + Math.Max(0, lvl - 1) * 0.01f);
-                    return s;
-                case "Gem_R_Glass":
-                    if (NativeExpressionEvaluator.TryReadField(gem, null, "healByShieldRatio", lvl, stats, out v)) s.HealRatio = v;
-                    return s;
-                default:
-                    {
-                        GemUpgradeProfile prof = GemCatalogAnalyzer.Analyze(gem, lvl - 1, lvl - 1, stats, stats, epoch);
-                        if (prof.CurModValue.HasValue)
-                        {
-                            if (prof.IsReductionMod) s.RedFactor = Math.Max(0f, 1f - Clamp01(prof.CurModValue.Value));
-                            else s.AmpFactor = 1f + prof.CurModValue.Value;
-                            return s;
-                        }
-                        return null;
-                    }
+                s.FlatBonus = prof.CurFlatBonus.Value;
+                hasAny = true;
             }
+            if (prof.CurModValue.HasValue)
+            {
+                if (prof.IsReductionMod)
+                {
+                    s.RedFactor = Math.Max(0f, 1f - Clamp01(prof.CurModValue.Value));
+                }
+                else
+                {
+                    s.AmpFactor = 1f + prof.CurModValue.Value;
+                }
+                hasAny = true;
+            }
+            if (prof.LightAmpOverride.HasValue)
+            {
+                s.LightAmpOverride = 1f + prof.LightAmpOverride.Value;
+                hasAny = true;
+            }
+            if (prof.IsAmountChain && prof.CurRawProcRatio.HasValue && prof.CurRawProcRatio.Value > 0f)
+            {
+                s.Ratio = prof.CurRawProcRatio.Value;
+                s.ProcProb = prof.CurProcProb;
+                hasAny = true;
+            }
+            if (prof.CurHealValue.HasValue && prof.CurHealValue.Value > 0f)
+            {
+                if (prof.GemKey == "Gem_C_Guidance")
+                {
+                    s.HealAmp = prof.CurHealValue.Value;
+                }
+                else if (prof.GemKey == "Gem_E_Clemency" || prof.GemKey == "Gem_E_Blossom" || prof.GemKey == "Gem_R_Glass")
+                {
+                    s.HealRatio = prof.CurHealValue.Value;
+                }
+                hasAny = true;
+            }
+            if (prof.CurShieldValue.HasValue && prof.CurShieldValue.Value > 0f && prof.GemKey == "Gem_C_Guidance")
+            {
+                s.ShieldRatio = prof.CurShieldValue.Value;
+                hasAny = true;
+            }
+
+            return hasAny ? s : null;
         }
 
         private static bool HasSplash(List<ColdStartGemSpec> specs)
         {
             for (int i = 0; i < specs.Count; i++) if (specs[i].IsAmountChain && specs[i].IsOtherTarget) return true;
             return false;
-        }
-
-        public static EvaluatedDescExpr FindSingleDirectDamage(List<EvaluatedDescExpr> exprs)
-        {
-            List<EvaluatedDescExpr> direct = FindDirectDamageExpressions(exprs);
-            return direct.Count == 1 ? direct[0] : null;
         }
 
         public static List<EvaluatedDescExpr> FindDirectDamageExpressions(List<EvaluatedDescExpr> exprs)
@@ -557,29 +599,6 @@ namespace ShapeOfDreamsSkillControl
                 case 8: return 2; // Light
                 default: return -1;
             }
-        }
-
-        private static float ElementAmpMultiplier(int element, FinalStats stats)
-        {
-            if (element == 0) return 1f + Math.Max(0f, stats.fireEffectAmp);
-            if (element == 1) return 1f + Math.Max(0f, stats.coldEffectAmp);
-            if (element == 2) return 1f + Math.Max(0f, stats.lightEffectAmp);
-            if (element == 3) return 1f + Math.Max(0f, stats.darkEffectAmp);
-            return 1f;
-        }
-
-        private static void AppendStatChanges(ImpactReport r, FinalStats a, FinalStats b)
-        {
-            if (Math.Abs(b.attackDamage - a.attackDamage) > 0.05f)
-                r.StatChanges.Add(MetricChange.Create(Loc.T("攻击力", "Attack Damage"), MetricKind.Stat, a.attackDamage, b.attackDamage));
-            if (Math.Abs(b.abilityPower - a.abilityPower) > 0.05f)
-                r.StatChanges.Add(MetricChange.Create(Loc.T("法术强度", "Ability Power"), MetricKind.Stat, a.abilityPower, b.abilityPower));
-            if (Math.Abs(b.maxHealth - a.maxHealth) > 0.5f)
-                r.StatChanges.Add(MetricChange.Create(Loc.T("最大生命", "Max Health"), MetricKind.Stat, a.maxHealth, b.maxHealth));
-            if (Math.Abs(b.critChance - a.critChance) > 0.001f)
-                r.StatChanges.Add(MetricChange.Create(Loc.T("暴击率", "Crit Chance"), MetricKind.Percent, a.critChance, b.critChance));
-            if (Math.Abs(b.abilityHaste - a.abilityHaste) > 0.1f)
-                r.StatChanges.Add(MetricChange.Create(Loc.T("记忆急速", "Ability Haste"), MetricKind.Stat, a.abilityHaste, b.abilityHaste));
         }
 
         private static string ExtractShortLabel(string raw, string context)

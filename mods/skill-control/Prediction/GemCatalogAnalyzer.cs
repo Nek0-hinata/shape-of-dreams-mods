@@ -6,9 +6,20 @@ namespace ShapeOfDreamsSkillControl
     public sealed class GemUpgradeProfile
     {
         public string GemKey;
-        public bool IsGlobal;
+        public GemEffectScope Scope;
         public bool RequiresCdr;
-        public int ConvertElement = -1; // -1 none, 0 Fire, 1 Cold, 2 Light, 3 Dark, -2 Invert
+        public bool IsBurstChargeOnly;
+        public bool IsRepeatModifier;
+        public bool IsConditionalMod;
+        public bool HealIsExcessOnly;
+        public bool IsAmountChain;
+        public bool IsOtherTarget;
+
+        /// <summary>-1 none, 0 Fire, 1 Cold, 2 Light, 3 Dark, -2 Invert.</summary>
+        public int ConvertElement = -1;
+        /// <summary>-1 none, 0 Fire, 1 Cold, 2 Light, 3 Dark.</summary>
+        public int SynergyElement = -1;
+        public float InternalCooldownSeconds;
 
         public float? OldCdFactor;
         public float? NewCdFactor;
@@ -22,6 +33,9 @@ namespace ShapeOfDreamsSkillControl
 
         public float? CurProcValue;
         public float? NextProcValue;
+        /// <summary>Raw proc ratio before Ricochet probability (used by ColdStartSolver).</summary>
+        public float? CurRawProcRatio;
+        public float CurProcProb = 1f;
 
         public float? CurHealValue;
         public float? NextHealValue;
@@ -30,15 +44,34 @@ namespace ShapeOfDreamsSkillControl
         public float? NextShieldValue;
 
         public float? LightAmpOverride;
+
+        public int AddedChargesCur;
+        public int AddedChargesNext;
+
+        public bool IsGlobal
+        {
+            get { return Scope == GemEffectScope.Global; }
+        }
+
+        public bool HasGlobalEffect
+        {
+            get { return Scope == GemEffectScope.Global || Scope == GemEffectScope.Hybrid; }
+        }
     }
 
     /// <summary>
-    /// Metadata-driven extractor covering all 105 Shape of Dreams essences:
-    /// combines IL-verified special formulas (incl. runtime stacks from PlayerEpochSnapshot)
-    /// with automatic ScalingValue field discovery as a zero-hardcode fallback.
+    /// Registry-driven extractor covering all 105 Shape of Dreams essences via GemRegistry:
+    /// resolves companion Ai_Gem_*/Se_Gem_* prefabs, IL-verified units/signs, runtime stacks,
+    /// and blocks non-offensive fallback fields cleanly.
     /// </summary>
     internal static class GemCatalogAnalyzer
     {
+        private const float DefaultCrucibleFallbackStacks = 5f;
+        private const float DefaultEternalFlameStacks = 5f;
+        private const float DefaultOmegaChargeFraction = 0.5f;
+        private const float DefaultDirenessMissingFraction = 0.5f;
+        private const float DefaultPanicUptime = 0.5f;
+
         public static GemUpgradeProfile Analyze(
             Gem gem,
             int curQ,
@@ -47,292 +80,536 @@ namespace ShapeOfDreamsSkillControl
             FinalStats nextStats,
             PlayerEpochSnapshot epoch)
         {
+            Hero hero = gem != null ? gem.owner : null;
+            return Analyze(gem, curQ, nextQ, curStats, nextStats, epoch, hero);
+        }
+
+        public static GemUpgradeProfile Analyze(
+            Gem gem,
+            int curQ,
+            int nextQ,
+            FinalStats curStats,
+            FinalStats nextStats,
+            PlayerEpochSnapshot epoch,
+            Hero hero)
+        {
             GemUpgradeProfile p = new GemUpgradeProfile();
             if (gem == null) return p;
 
             string key = gem.GetType().Name;
             p.GemKey = key;
-            int l0 = Math.Max(1, curQ) + 1;
-            int l1 = Math.Max(1, nextQ) + 1;
+            int q0 = Math.Max(0, curQ);
+            int q1 = Math.Max(0, nextQ);
+            int l0 = Math.Max(1, q0) + 1;
+            int l1 = Math.Max(1, q1) + 1;
 
-            p.IsGlobal = key == "Gem_E_Apathy"
-                || key == "Gem_L_Supersymmetry"
-                || key == "Gem_L_Perfect"
-                || key == "Gem_E_OurStory_Completed"
-                || key == "Gem_L_MetalCrystal"
-                || key == "Gem_C_Sulfur"
-                || key == "Gem_E_Domination"
-                || key == "Gem_L_DivineFaith";
+            if (hero == null && DewPlayer.local != null) hero = DewPlayer.local.hero;
+            object bonusCtx = gem.owner != null ? (object)gem : (object)hero;
+            float curBonusHp = NativeExpressionEvaluator.ResolveBonusHealth(bonusCtx, curStats);
+            float nextBonusHp = NativeExpressionEvaluator.ResolveBonusHealth(bonusCtx, nextStats);
 
-            // 1. Cooldown / haste / charge factors (IL-verified units)
-            ExtractCooldown(gem, key, l0, l1, curStats, nextStats, epoch, p);
-
-            // 2. Modifier amps / reductions / flat bonuses
-            ExtractModifier(gem, key, l0, l1, curStats, nextStats, epoch, p);
-
-            // 3. Direct proc damage (fixing Gem_R_Ricochet -> Ai_Gem_R_Ricochet!)
-            ExtractProc(gem, key, l0, l1, curStats, nextStats, p);
-
-            // 4. Heal & Shield values
-            TryReadFirstField(gem, new[] { "healAmount", "healPerHit", "healPerStack", "conversionRatio", "healByShieldRatio", "healPerQuality", "healMaxHpRatio", "healMaxHealthRatio" }, l0, l1, curStats, nextStats, out p.CurHealValue, out p.NextHealValue);
-            TryReadFirstField(gem, new[] { "shieldAmount", "shieldRatio", "shieldHpRatio" }, l0, l1, curStats, nextStats, out p.CurShieldValue, out p.NextShieldValue);
-
-            // 5. Metadata fallback scan across all ScalingValue fields for any unlisted essence
-            if (!p.CurModValue.HasValue && !p.CurProcValue.HasValue && !p.OldCdFactor.HasValue && !p.CurFlatBonus.HasValue)
+            GemDescriptor desc = GemRegistry.GetDescriptor(key);
+            if (desc != null)
             {
-                ScanFallbackScalingFields(gem, l0, l1, curStats, nextStats, p);
+                p.Scope = desc.Scope;
+                p.RequiresCdr = desc.RequiresCdr;
+                p.IsBurstChargeOnly = desc.IsBurstChargeOnly;
+                p.IsRepeatModifier = desc.IsRepeatModifier;
+                p.IsConditionalMod = desc.IsConditionalMod;
+                p.HealIsExcessOnly = desc.HealIsExcessOnly;
+                p.IsAmountChain = desc.IsAmountChain;
+                p.IsOtherTarget = desc.IsOtherTarget;
+                p.ConvertElement = desc.ConvertElement;
+                p.SynergyElement = desc.SynergyElement;
+                p.InternalCooldownSeconds = desc.InternalCooldownSeconds;
+
+                ExtractCooldown(gem, desc, q0, q1, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, epoch, hero, p);
+                ExtractModifier(gem, desc, q0, q1, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, epoch, hero, p);
+                ExtractProc(gem, desc, q0, q1, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, p);
+                ExtractSupport(gem, desc, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, p);
+            }
+            else
+            {
+                p.Scope = GemEffectScope.SlotLocal;
+            }
+
+            if (!p.CurModValue.HasValue
+                && !p.CurProcValue.HasValue
+                && !p.OldCdFactor.HasValue
+                && !p.CurFlatBonus.HasValue
+                && !p.IsBurstChargeOnly
+                && !p.CurHealValue.HasValue
+                && !p.CurShieldValue.HasValue)
+            {
+                ScanFallbackScalingFields(gem, key, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, p);
             }
 
             return p;
         }
 
-        public static float EstimateGemMultiplierAtQuality(Gem gem, int quality, int skillElement, FinalStats stats, PlayerEpochSnapshot epoch)
-        {
-            if (gem == null) return 1f;
-            GemUpgradeProfile p = Analyze(gem, quality, quality, stats, stats, epoch);
-            float mult = 1f;
-            if (p.CurModValue.HasValue)
-            {
-                float v = p.CurModValue.Value;
-                if (skillElement == 2 && p.LightAmpOverride.HasValue) v = p.LightAmpOverride.Value;
-                mult *= p.IsReductionMod ? Math.Max(0.05f, 1f - Math.Max(0f, Math.Min(1f, v))) : (1f + v);
-            }
-            if (p.OldCdFactor.HasValue && p.OldCdFactor.Value > 0.05f)
-            {
-                mult *= 1f / p.OldCdFactor.Value;
-            }
-            return mult;
-        }
-
         private static void ExtractCooldown(
             Gem gem,
-            string key,
+            GemDescriptor desc,
+            int q0,
+            int q1,
             int l0,
             int l1,
             FinalStats curStats,
             FinalStats nextStats,
+            float curBonusHp,
+            float nextBonusHp,
             PlayerEpochSnapshot epoch,
+            Hero hero,
             GemUpgradeProfile p)
         {
+            if (desc.CooldownKind == GemCooldownKind.None || string.IsNullOrEmpty(desc.CooldownField)) return;
             float a, b;
-            if (key == "Gem_C_Efficiency" || key == "Gem_L_Paranoia" || key == "Gem_R_Lightweight")
+
+            switch (desc.CooldownKind)
             {
-                p.RequiresCdr = true;
-                if (NativeExpressionEvaluator.TryReadField(gem, null, "skillHaste", l0, curStats, out a)
-                    && NativeExpressionEvaluator.TryReadField(gem, null, "skillHaste", l1, nextStats, out b))
-                {
-                    p.OldCdFactor = 1f / (1f + a * 0.01f);
-                    p.NewCdFactor = 1f / (1f + b * 0.01f);
-                }
-            }
-            else if (key == "Gem_E_Inversion")
-            {
-                p.RequiresCdr = true;
-                if (NativeExpressionEvaluator.TryReadField(gem, null, "cooldownAmp", l0, curStats, out a)
-                    && NativeExpressionEvaluator.TryReadField(gem, null, "cooldownAmp", l1, nextStats, out b))
-                {
-                    p.OldCdFactor = Math.Max(0.05f, a);
-                    p.NewCdFactor = Math.Max(0.05f, b);
-                }
-            }
-            else if (key == "Gem_E_Direness")
-            {
-                p.RequiresCdr = true;
-                if (NativeExpressionEvaluator.TryReadField(gem, null, "maxAbilityHaste", l0, curStats, out a)
-                    && NativeExpressionEvaluator.TryReadField(gem, null, "maxAbilityHaste", l1, nextStats, out b))
-                {
-                    // Conservative 50% missing-HP effective haste when evaluating cold upgrades
-                    p.OldCdFactor = 1f / (1f + a * 0.005f);
-                    p.NewCdFactor = 1f / (1f + b * 0.005f);
-                }
-            }
-            else if (key == "Gem_L_Embertail")
-            {
-                p.RequiresCdr = true;
-                float burning = ReadRuntimeValue(epoch, gem, "burning", 1f);
-                if (burning < 0f) burning = 0f;
-                if (NativeExpressionEvaluator.TryReadField(gem, null, "skillHastePerBurning", l0, curStats, out a)
-                    && NativeExpressionEvaluator.TryReadField(gem, null, "skillHastePerBurning", l1, nextStats, out b))
-                {
-                    p.OldCdFactor = 1f / (1f + a * burning * 0.01f);
-                    p.NewCdFactor = 1f / (1f + b * burning * 0.01f);
-                }
-            }
-            else if (key == "Gem_E_Virtuousness")
-            {
-                float req;
-                if (NativeExpressionEvaluator.TryReadField(gem, null, "requiredQualityPerCharge", l0, curStats, out req) && req >= 1f)
-                {
-                    int c0 = 1 + (int)Math.Floor((l0 - 1) / req);
-                    int c1 = 1 + (int)Math.Floor((l1 - 1) / req);
-                    if (c0 > 0 && c1 > 0 && c1 != c0)
+                case GemCooldownKind.SkillHaste:
+                    if (ReadFieldPair(gem, null, desc.CooldownField, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, out a, out b))
                     {
-                        p.OldCdFactor = 1f / c0;
-                        p.NewCdFactor = 1f / c1;
+                        p.OldCdFactor = 1f / Math.Max(0.05f, 1f + a * 0.01f);
+                        p.NewCdFactor = 1f / Math.Max(0.05f, 1f + b * 0.01f);
                     }
-                }
+                    return;
+
+                case GemCooldownKind.CooldownAmp:
+                    // IL verified (Gem_E_Inversion::OnEquipSkill): SkillBonus.cooldownMultiplier = 1f + GetValue(cooldownAmp)
+                    if (ReadFieldPair(gem, null, desc.CooldownField, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, out a, out b))
+                    {
+                        p.OldCdFactor = Math.Max(0.05f, 1f + a);
+                        p.NewCdFactor = Math.Max(0.05f, 1f + b);
+                    }
+                    return;
+
+                case GemCooldownKind.MissingHealthHaste:
+                    // IL verified (Gem_E_Direness::ActiveLogicUpdate):
+                    //   maxReducedRatio = 1 - 1 / (1 + maxAbilityHaste * 0.01) = maxAbilityHaste / (100 + maxAbilityHaste)
+                    //   cooldownMultiplier = 1 - maxReducedRatio * t, where t = 1 - Clamp01((hpRatio - thr) / (1 - thr))
+                    if (ReadFieldPair(gem, null, desc.CooldownField, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, out a, out b))
+                    {
+                        float t = DefaultDirenessMissingFraction;
+                        float thr = 0.5f;
+                        if (!string.IsNullOrEmpty(desc.ModifierSecondaryField))
+                        {
+                            float readThr;
+                            if (NativeExpressionEvaluator.TryReadField(gem, null, desc.ModifierSecondaryField, l0, curStats, curBonusHp, out readThr)
+                                && readThr > 0f && readThr < 0.99f)
+                            {
+                                thr = readThr;
+                            }
+                        }
+                        if (hero != null && hero.Status != null && hero.isInCombat && hero.Status.maxHealth > 1.01f)
+                        {
+                            float hpRatio = hero.Status.currentHealth / hero.Status.maxHealth;
+                            float norm = (hpRatio - thr) / Math.Max(0.01f, 1f - thr);
+                            if (norm < 0f) norm = 0f;
+                            else if (norm > 1f) norm = 1f;
+                            t = 1f - norm;
+                        }
+                        float maxRed0 = a / Math.Max(1f, 100f + a);
+                        float maxRed1 = b / Math.Max(1f, 100f + b);
+                        p.OldCdFactor = Math.Max(0.05f, 1f - maxRed0 * t);
+                        p.NewCdFactor = Math.Max(0.05f, 1f - maxRed1 * t);
+                    }
+                    return;
+
+                case GemCooldownKind.BurningHaste:
+                    // Out-of-combat shrines have _burningEnemies == 0; clamp to >= 1 so preview never collapses to 0%.
+                    {
+                        float burning = ReadRuntimeValue(epoch, gem, "burning", 1f);
+                        if (burning < 1f) burning = 1f;
+                        if (ReadFieldPair(gem, null, desc.CooldownField, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, out a, out b))
+                        {
+                            p.OldCdFactor = 1f / Math.Max(0.05f, 1f + a * burning * 0.01f);
+                            p.NewCdFactor = 1f / Math.Max(0.05f, 1f + b * burning * 0.01f);
+                        }
+                        return;
+                    }
+
+                case GemCooldownKind.BurstChargeOnly:
+                    // IL verified (Gem_E_Virtuousness + AbilityTrigger.LogicUpdate):
+                    // Charges recharge sequentially one at a time -> burst capacity ONLY, NOT sustained CDR!
+                    {
+                        p.IsBurstChargeOnly = true;
+                        float req;
+                        if (NativeExpressionEvaluator.TryReadField(gem, null, desc.CooldownField, l0, curStats, curBonusHp, out req) && req >= 1f)
+                        {
+                            p.AddedChargesCur = 1 + (int)Math.Floor(q0 / req);
+                            p.AddedChargesNext = 1 + (int)Math.Floor(q1 / req);
+                        }
+                        return;
+                    }
+
+                case GemCooldownKind.CompanionSkillHaste:
+                    if (!string.IsNullOrEmpty(desc.CooldownCompanionType)
+                        && ReadFieldPair(null, desc.CooldownCompanionType, desc.CooldownField, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, out a, out b))
+                    {
+                        p.OldCdFactor = 1f / Math.Max(0.05f, 1f + a * DefaultPanicUptime * 0.01f);
+                        p.NewCdFactor = 1f / Math.Max(0.05f, 1f + b * DefaultPanicUptime * 0.01f);
+                    }
+                    return;
             }
         }
 
         private static void ExtractModifier(
             Gem gem,
-            string key,
+            GemDescriptor desc,
+            int q0,
+            int q1,
             int l0,
             int l1,
             FinalStats curStats,
             FinalStats nextStats,
+            float curBonusHp,
+            float nextBonusHp,
             PlayerEpochSnapshot epoch,
+            Hero hero,
             GemUpgradeProfile p)
         {
+            if (desc.ModifierKind == GemModifierKind.None || string.IsNullOrEmpty(desc.ModifierField)) return;
             float a, b;
-            switch (key)
+
+            switch (desc.ModifierKind)
             {
-                case "Gem_C_Sulfur":
-                    p.ConvertElement = 0;
-                    ReadPair(gem, "ampAmount", l0, l1, curStats, nextStats, out p.CurModValue, out p.NextModValue);
+                case GemModifierKind.DirectAmp:
+                    if (ReadFieldPair(gem, null, desc.ModifierField, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, out a, out b))
+                    {
+                        p.CurModValue = a;
+                        p.NextModValue = b;
+                    }
+                    if (!string.IsNullOrEmpty(desc.ModifierSecondaryField))
+                    {
+                        float la;
+                        if (NativeExpressionEvaluator.TryReadField(gem, null, desc.ModifierSecondaryField, l0, curStats, curBonusHp, out la))
+                        {
+                            p.LightAmpOverride = la;
+                        }
+                    }
                     return;
-                case "Gem_R_Abyss":
-                    p.ConvertElement = 3;
+
+                case GemModifierKind.Reduction:
+                    p.IsReductionMod = true;
+                    if (ReadFieldPair(gem, null, desc.ModifierField, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, out a, out b))
+                    {
+                        p.CurModValue = a;
+                        p.NextModValue = b;
+                    }
                     return;
-                case "Gem_E_Inversion":
-                    p.ConvertElement = -2;
-                    ReadPair(gem, "dmgAmp", l0, l1, curStats, nextStats, out p.CurModValue, out p.NextModValue);
+
+                case GemModifierKind.FlatBonus:
+                    if (ReadFieldPair(gem, null, desc.ModifierField, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, out a, out b))
+                    {
+                        p.CurFlatBonus = a;
+                        p.NextFlatBonus = b;
+                    }
                     return;
-                case "Gem_C_Talc":
-                    ReadPair(gem, "addedDamage", l0, l1, curStats, nextStats, out p.CurFlatBonus, out p.NextFlatBonus);
-                    return;
-                case "Gem_C_Shatter":
-                    ReadPair(gem, "dmgAmp", l0, l1, curStats, nextStats, out p.CurModValue, out p.NextModValue);
-                    float la;
-                    if (NativeExpressionEvaluator.TryReadField(gem, null, "dmgAmpLight", l0, curStats, out la)) p.LightAmpOverride = la;
-                    return;
-                case "Gem_E_Overload":
-                case "Gem_R_Contempt":
-                case "Gem_E_Predation":
-                    ReadPair(gem, "amp", l0, l1, curStats, nextStats, out p.CurModValue, out p.NextModValue);
-                    return;
-                case "Gem_R_Bleak":
-                case "Gem_C_Confidence":
-                case "Gem_C_Lethality":
-                    ReadPair(gem, "dmgAmp", l0, l1, curStats, nextStats, out p.CurModValue, out p.NextModValue);
-                    return;
-                case "Gem_E_Might":
+
+                case GemModifierKind.MaxHealthAmp:
+                    // IL verified (Gem_E_Might::ActiveLogicUpdate / Amplify):
+                    // _currentDamageAmp = (maxHealth / unitHealthAmount) * GetValue(dmgAmpPerUnitHealth) — NO * 0.01f!
                     {
                         float unitHp;
-                        if (NativeExpressionEvaluator.TryReadField(gem, null, "unitHealthAmount", l0, curStats, out unitHp)
+                        if (!string.IsNullOrEmpty(desc.ModifierSecondaryField)
+                            && NativeExpressionEvaluator.TryReadField(gem, null, desc.ModifierSecondaryField, l0, curStats, curBonusHp, out unitHp)
                             && unitHp > 0.001f
-                            && NativeExpressionEvaluator.TryReadField(gem, null, "dmgAmpPerUnitHealth", l0, curStats, out a)
-                            && NativeExpressionEvaluator.TryReadField(gem, null, "dmgAmpPerUnitHealth", l1, nextStats, out b))
+                            && ReadFieldPair(gem, null, desc.ModifierField, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, out a, out b))
                         {
-                            // IL confirmed: active damage amp is (maxHealth / unitHealthAmount) * GetValue(dmgAmpPerUnitHealth) / 100
-                            p.CurModValue = (curStats.maxHealth / unitHp) * a * 0.01f;
-                            p.NextModValue = (nextStats.maxHealth / unitHp) * b * 0.01f;
+                            p.CurModValue = (curStats.maxHealth / unitHp) * a;
+                            p.NextModValue = (nextStats.maxHealth / unitHp) * b;
                         }
                         return;
                     }
-                case "Gem_E_Umbra":
-                    if (NativeExpressionEvaluator.TryReadField(gem, null, "dmgAmpCritConversionRatio", l0, curStats, out a)
-                        && NativeExpressionEvaluator.TryReadField(gem, null, "dmgAmpCritConversionRatio", l1, nextStats, out b))
+
+                case GemModifierKind.CritChanceAmp:
+                    if (ReadFieldPair(gem, null, desc.ModifierField, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, out a, out b))
                     {
                         p.CurModValue = a * curStats.critChance;
                         p.NextModValue = b * nextStats.critChance;
                     }
                     return;
-                case "Gem_R_Slippery":
-                    if (NativeExpressionEvaluator.TryReadField(gem, null, "dmgPerMoveSpeedRatio", l0, curStats, out a)
-                        && NativeExpressionEvaluator.TryReadField(gem, null, "dmgPerMoveSpeedRatio", l1, nextStats, out b))
+
+                case GemModifierKind.MoveSpeedAmp:
+                    if (ReadFieldPair(gem, null, desc.ModifierField, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, out a, out b))
                     {
                         p.CurModValue = Math.Max(0f, curStats.movementSpeedMultiplier - 1f) * a;
                         p.NextModValue = Math.Max(0f, nextStats.movementSpeedMultiplier - 1f) * b;
                     }
                     return;
-                case "Gem_R_Crucible":
+
+                case GemModifierKind.StackAmp:
+                    ExtractStackAmp(gem, desc, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, epoch, p);
+                    return;
+
+                case GemModifierKind.BurningAmp:
                     {
-                        float stacks = ReadRuntimeValue(epoch, gem, "stack", 1f);
-                        if (stacks < 1f) stacks = 1f;
-                        float max0, max1;
-                        if (NativeExpressionEvaluator.TryReadField(gem, null, "ampPerStack", l0, curStats, out a)
-                            && NativeExpressionEvaluator.TryReadField(gem, null, "ampPerStack", l1, nextStats, out b))
-                        {
-                            float v0 = a * stacks;
-                            float v1 = b * stacks;
-                            if (NativeExpressionEvaluator.TryReadField(gem, null, "maxAmp", l0, curStats, out max0) && max0 > 0f) v0 = Math.Min(v0, max0);
-                            if (NativeExpressionEvaluator.TryReadField(gem, null, "maxAmp", l1, nextStats, out max1) && max1 > 0f) v1 = Math.Min(v1, max1);
-                            p.CurModValue = v0;
-                            p.NextModValue = v1;
-                        }
-                        return;
-                    }
-                case "Gem_L_Embertail":
-                    {
-                        float burning = Math.Max(1f, ReadRuntimeValue(epoch, gem, "burning", 1f));
-                        if (NativeExpressionEvaluator.TryReadField(gem, null, "ampPerBurning", l0, curStats, out a)
-                            && NativeExpressionEvaluator.TryReadField(gem, null, "ampPerBurning", l1, nextStats, out b))
+                        float burning = ReadRuntimeValue(epoch, gem, "burning", 1f);
+                        if (burning < 1f) burning = 1f;
+                        if (ReadFieldPair(gem, null, desc.ModifierField, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, out a, out b))
                         {
                             p.CurModValue = a * burning;
                             p.NextModValue = b * burning;
                         }
                         return;
                     }
-                case "Gem_U_EternalFlame":
-                    ReadPair(gem, "ampPerFireStack", l0, l1, curStats, nextStats, out p.CurModValue, out p.NextModValue);
-                    return;
-                case "Gem_L_HeartOfGold":
-                    ReadPair(gem, "ampPerHundredGold", l0, l1, curStats, nextStats, out p.CurModValue, out p.NextModValue);
-                    return;
-                case "Gem_E_Apathy":
-                    p.IsReductionMod = true;
-                    ReadPair(gem, "reducedDamageRatio", l0, l1, curStats, nextStats, out p.CurModValue, out p.NextModValue);
-                    return;
-                case "Gem_R_Lightweight":
-                case "Gem_E_Blossom":
-                    p.IsReductionMod = true;
-                    ReadPair(gem, "damageReduction", l0, l1, curStats, nextStats, out p.CurModValue, out p.NextModValue);
+
+                case GemModifierKind.GoldAmp:
+                    // IL verified (Gem_L_HeartOfGold::get_currentAmp): (gold / 100f) * GetValue(ampPerHundredGold)
+                    {
+                        int gold = ResolveHeroGold(gem, hero);
+                        float units = Math.Max(0f, gold / 100f);
+                        if (ReadFieldPair(gem, null, desc.ModifierField, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, out a, out b))
+                        {
+                            p.CurModValue = a * units;
+                            p.NextModValue = b * units;
+                        }
+                        return;
+                    }
+
+                case GemModifierKind.FireStackAmp:
+                    // IL verified (Gem_U_EternalFlame::Processor): victim.Status.fireStack * GetValue(ampPerFireStack)
+                    if (ReadFieldPair(gem, null, desc.ModifierField, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, out a, out b))
+                    {
+                        p.CurModValue = a * DefaultEternalFlameStacks;
+                        p.NextModValue = b * DefaultEternalFlameStacks;
+                    }
                     return;
             }
         }
 
+        private static void ExtractStackAmp(
+            Gem gem,
+            GemDescriptor desc,
+            int l0,
+            int l1,
+            FinalStats curStats,
+            FinalStats nextStats,
+            float curBonusHp,
+            float nextBonusHp,
+            PlayerEpochSnapshot epoch,
+            GemUpgradeProfile p)
+        {
+            float a, b;
+            if (desc.GemTypeName == "Gem_R_Crucible")
+            {
+                // Out of combat _stacks is 0 after casting; fall back to representative mid-stack count.
+                float stacks = ReadRuntimeValue(epoch, gem, "stack", 0f);
+                if (stacks <= 0f) stacks = DefaultCrucibleFallbackStacks;
+                if (ReadFieldPair(gem, null, desc.ModifierField, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, out a, out b))
+                {
+                    float v0 = a * stacks;
+                    float v1 = b * stacks;
+                    float max0, max1;
+                    if (!string.IsNullOrEmpty(desc.ModifierSecondaryField)
+                        && ReadFieldPair(gem, null, desc.ModifierSecondaryField, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, out max0, out max1))
+                    {
+                        if (max0 > 0f) v0 = Math.Min(v0, max0);
+                        if (max1 > 0f) v1 = Math.Min(v1, max1);
+                    }
+                    p.CurModValue = v0;
+                    p.NextModValue = v1;
+                }
+                return;
+            }
+
+            if (desc.GemTypeName == "Gem_L_DivineFaith")
+            {
+                float perStack;
+                if (!NativeExpressionEvaluator.TryReadField(gem, null, desc.ModifierField, l0, curStats, curBonusHp, out perStack) || perStack <= 0f)
+                {
+                    return;
+                }
+                float max0 = 0f, max1 = 0f;
+                bool hasMax = !string.IsNullOrEmpty(desc.ModifierSecondaryField)
+                    && ReadFieldPair(gem, null, desc.ModifierSecondaryField, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, out max0, out max1);
+
+                float stacks = ReadRuntimeValue(epoch, gem, "stack", 0f);
+                if (stacks <= 0f)
+                {
+                    object stObj = NativeExpressionEvaluator.ReadFieldPath(gem, "currentStack");
+                    if (stObj is int) stacks = (int)stObj;
+                    else if (stObj is float) stacks = (float)stObj;
+                }
+
+                if (l0 == l1)
+                {
+                    // Socket evaluation: use actual stacks if farmed, else conservative 50% of cap for unequipped/fresh gem.
+                    float effStacks = stacks > 0f ? stacks : (hasMax ? max0 * 0.5f : 10f);
+                    p.CurModValue = perStack * effStacks;
+                    p.NextModValue = p.CurModValue;
+                }
+                else if (hasMax && stacks >= max0 - 0.5f && max1 > max0)
+                {
+                    // Upgrade unlocks higher Faith cap when near/at current cap.
+                    p.CurModValue = perStack * max0;
+                    p.NextModValue = perStack * max1;
+                }
+                else
+                {
+                    p.CurModValue = perStack * stacks;
+                    p.NextModValue = perStack * stacks;
+                }
+                return;
+            }
+
+            if (desc.GemTypeName == "Gem_E_Omega")
+            {
+                // Gem_E_Omega: maxChargeAmount scales total amp across maxChargeCount (20) stacks.
+                if (ReadFieldPair(gem, null, desc.ModifierField, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, out a, out b))
+                {
+                    float frac = DefaultOmegaChargeFraction;
+                    if (gem.numberDisplay.HasValue && gem.numberDisplay.Value > 0)
+                    {
+                        float maxCnt;
+                        if (NativeExpressionEvaluator.TryReadField(gem, null, desc.ModifierSecondaryField, l0, curStats, curBonusHp, out maxCnt) && maxCnt > 0f)
+                        {
+                            frac = Math.Max(0.15f, Math.Min(1f, gem.numberDisplay.Value / maxCnt));
+                        }
+                    }
+                    p.CurModValue = a * frac;
+                    p.NextModValue = b * frac;
+                }
+            }
+        }
+
         private static void ExtractProc(
+            Gem gem,
+            GemDescriptor desc,
+            int q0,
+            int q1,
+            int l0,
+            int l1,
+            FinalStats curStats,
+            FinalStats nextStats,
+            float curBonusHp,
+            float nextBonusHp,
+            GemUpgradeProfile p)
+        {
+            if (string.IsNullOrEmpty(desc.ProcDamageField)) return;
+            float a, b;
+            bool ok = !string.IsNullOrEmpty(desc.ProcPrefabType)
+                ? ReadFieldPair(null, desc.ProcPrefabType, desc.ProcDamageField, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, out a, out b)
+                : ReadFieldPair(gem, null, desc.ProcDamageField, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, out a, out b);
+            if (!ok) return;
+
+            // Optional secondary proc damage field (e.g., Charcoal fireDamage, Wound explodeDamage)
+            if (!string.IsNullOrEmpty(desc.ProcSecondaryDamageField))
+            {
+                float a2, b2;
+                bool ok2 = !string.IsNullOrEmpty(desc.ProcPrefabType)
+                    ? ReadFieldPair(null, desc.ProcPrefabType, desc.ProcSecondaryDamageField, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, out a2, out b2)
+                    : ReadFieldPair(gem, null, desc.ProcSecondaryDamageField, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, out a2, out b2);
+                if (ok2)
+                {
+                    if (desc.GemTypeName == "Gem_C_Charcoal")
+                    {
+                        // Charcoal picks fireDamage when bound skill is Fire, otherwise normalDamage
+                        int elem = gem.skill != null ? ColdStartSolver.InferElementFromTags((int)gem.skill.tags) : -1;
+                        if (elem == GemRegistry.ElementFire)
+                        {
+                            a = a2;
+                            b = b2;
+                        }
+                    }
+                    else
+                    {
+                        a += a2;
+                        b += b2;
+                    }
+                }
+            }
+
+            // Optional quality-scaling hit count / fire rate on Gem (Blade.baseCount, Scorched.maxCount, SolarEye.totalStack, Thunder.maxCharge, Insight.maxHitCount, Spiral.shootSpeed)
+            if (!string.IsNullOrEmpty(desc.ProcCountFieldOnGem))
+            {
+                float c0, c1;
+                if (ReadFieldPair(gem, null, desc.ProcCountFieldOnGem, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, out c0, out c1)
+                    && c0 > 0.001f && c1 > 0.001f)
+                {
+                    a *= c0;
+                    b *= c1;
+                }
+            }
+
+            p.CurRawProcRatio = a;
+
+            if (desc.ScalesWithRicochetChance)
+            {
+                // IL verified (Gem_R_Ricochet::get_ricochetChance): 1 - 1 / (1 + quality * 0.01f)
+                float p0 = 1f - 1f / (1f + q0 * 0.01f);
+                float p1 = 1f - 1f / (1f + q1 * 0.01f);
+                p.CurProcProb = p0;
+                p.CurProcValue = a * p0;
+                p.NextProcValue = b * p1;
+                return;
+            }
+
+            p.CurProcValue = a;
+            p.NextProcValue = b;
+        }
+
+        private static void ExtractSupport(
+            Gem gem,
+            GemDescriptor desc,
+            int l0,
+            int l1,
+            FinalStats curStats,
+            FinalStats nextStats,
+            float curBonusHp,
+            float nextBonusHp,
+            GemUpgradeProfile p)
+        {
+            float a, b;
+            if (!string.IsNullOrEmpty(desc.HealField))
+            {
+                bool ok = !string.IsNullOrEmpty(desc.HealPrefabType)
+                    ? ReadFieldPair(null, desc.HealPrefabType, desc.HealField, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, out a, out b)
+                    : ReadFieldPair(gem, null, desc.HealField, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, out a, out b);
+                if (ok)
+                {
+                    p.CurHealValue = a;
+                    p.NextHealValue = b;
+                }
+            }
+
+            if (!string.IsNullOrEmpty(desc.ShieldField))
+            {
+                bool ok = !string.IsNullOrEmpty(desc.ShieldPrefabType)
+                    ? ReadFieldPair(null, desc.ShieldPrefabType, desc.ShieldField, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, out a, out b)
+                    : ReadFieldPair(gem, null, desc.ShieldField, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, out a, out b);
+                if (ok)
+                {
+                    p.CurShieldValue = a;
+                    p.NextShieldValue = b;
+                }
+            }
+        }
+
+        private static void ScanFallbackScalingFields(
             Gem gem,
             string key,
             int l0,
             int l1,
             FinalStats curStats,
             FinalStats nextStats,
-            GemUpgradeProfile p)
-        {
-            if (key == "Gem_R_Ricochet")
-            {
-                // IL verified: ricochetRatio lives on Ai_Gem_R_Ricochet, NOT Gem_R_Ricochet!
-                float a, b;
-                if (NativeExpressionEvaluator.TryReadField(null, "Ai_Gem_R_Ricochet", "ricochetRatio", l0, curStats, out a)
-                    && NativeExpressionEvaluator.TryReadField(null, "Ai_Gem_R_Ricochet", "ricochetRatio", l1, nextStats, out b))
-                {
-                    p.CurProcValue = a;
-                    p.NextProcValue = b;
-                }
-                return;
-            }
-            TryReadFirstField(gem, new[] { "dmgFactor", "damage", "arrowDamage", "starDamage", "chainDamage", "damageRatio", "dmgPerStack" }, l0, l1, curStats, nextStats, out p.CurProcValue, out p.NextProcValue);
-        }
-
-        private static void ScanFallbackScalingFields(
-            Gem gem,
-            int l0,
-            int l1,
-            FinalStats curStats,
-            FinalStats nextStats,
+            float curBonusHp,
+            float nextBonusHp,
             GemUpgradeProfile p)
         {
             FieldInfo[] fields = NativeExpressionEvaluator.EnumerateTypeScalingFields(gem.GetType());
             for (int i = 0; i < fields.Length; i++)
             {
-                string fn = fields[i].Name.ToLowerInvariant();
+                string rawName = fields[i].Name;
+                if (GemRegistry.IsNonOffensiveField(key, rawName)) continue;
+
+                string fn = rawName.ToLowerInvariant();
                 object raw;
                 try { raw = fields[i].GetValue(gem); } catch { continue; }
                 float v0, v1;
-                if (!NativeExpressionEvaluator.TryConvertScaling(raw, l0, curStats, out v0)) continue;
-                if (!NativeExpressionEvaluator.TryConvertScaling(raw, l1, nextStats, out v1)) continue;
+                if (!NativeExpressionEvaluator.TryConvertScaling(raw, l0, curStats, curBonusHp, out v0)) continue;
+                if (!NativeExpressionEvaluator.TryConvertScaling(raw, l1, nextStats, nextBonusHp, out v1)) continue;
                 if (Math.Abs(v1 - v0) <= 0.0001f && l0 != l1) continue;
 
                 if (fn.Contains("amp") && !fn.Contains("cooldown") && !fn.Contains("heal") && !fn.Contains("shield"))
@@ -357,28 +634,44 @@ namespace ShapeOfDreamsSkillControl
             }
         }
 
-        private static void ReadPair(Gem gem, string field, int l0, int l1, FinalStats curStats, FinalStats nextStats, out float? v0, out float? v1)
+        private static bool ReadFieldPair(
+            object contextObj,
+            string explicitTypeName,
+            string fieldPath,
+            int l0,
+            int l1,
+            FinalStats curStats,
+            FinalStats nextStats,
+            float curBonusHp,
+            float nextBonusHp,
+            out float v0,
+            out float v1)
         {
-            v0 = null;
-            v1 = null;
-            float a, b;
-            if (NativeExpressionEvaluator.TryReadField(gem, null, field, l0, curStats, out a)
-                && NativeExpressionEvaluator.TryReadField(gem, null, field, l1, nextStats, out b))
+            v0 = 0f;
+            v1 = 0f;
+            if (!string.IsNullOrEmpty(explicitTypeName))
             {
-                v0 = a;
-                v1 = b;
+                if (!GemRegistry.TryReadCompanionScaling(explicitTypeName, fieldPath, l0, curStats, curBonusHp, out v0)) return false;
+                if (!GemRegistry.TryReadCompanionScaling(explicitTypeName, fieldPath, l1, nextStats, nextBonusHp, out v1)) return false;
+                return true;
             }
+            if (!NativeExpressionEvaluator.TryReadField(contextObj, null, fieldPath, l0, curStats, curBonusHp, out v0)) return false;
+            if (!NativeExpressionEvaluator.TryReadField(contextObj, null, fieldPath, l1, nextStats, nextBonusHp, out v1)) return false;
+            return true;
         }
 
-        private static void TryReadFirstField(Gem gem, string[] candidates, int l0, int l1, FinalStats curStats, FinalStats nextStats, out float? v0, out float? v1)
+        private static int ResolveHeroGold(Gem gem, Hero hero)
         {
-            v0 = null;
-            v1 = null;
-            for (int i = 0; i < candidates.Length; i++)
+            try
             {
-                ReadPair(gem, candidates[i], l0, l1, curStats, nextStats, out v0, out v1);
-                if (v0.HasValue) return;
+                if (gem != null && gem.owner != null && gem.owner.owner != null) return gem.owner.owner.gold;
+                if (hero != null && hero.owner != null) return hero.owner.gold;
+                if (DewPlayer.local != null) return DewPlayer.local.gold;
             }
+            catch
+            {
+            }
+            return 0;
         }
 
         private static float ReadRuntimeValue(PlayerEpochSnapshot epoch, Gem gem, string suffix, float fallback)
