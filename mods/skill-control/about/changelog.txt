@@ -1,3 +1,25 @@
+v2.0.0
+======
+
+[中文]
+- 全 105 种精粹统一预测引擎：完整覆盖超对称、倒置、伟力、德行等复杂精粹机制，采用不修改角色真实属性的客户端安全推演，彻底杜绝联机不同步。
+- 升级顾问重磅升级：新增基于当前梦尘余额的「多步梦尘预算最优方案」、支持单向与双向「零成本换槽优化」，祭坛与商店弹窗同时支持梦尘与金币性价比计算。
+- 地面重复精粹二选一提示：悬停地上已装备过的同款精粹时，直接对比「合并升级」与「拆解拿梦尘升主力」的预计整套 DPS 收益；拖动装备精粹时支持实时预览收益变化。
+- 实时战斗 HUD 体验升级：新增「普通攻击」独立追踪、锁定 HUD 后自动点击穿透、点击 HUD 任意技能行直达工作台详情、脱战自动淡化，以及极简模式顶部常驻 #1 升级目标提醒。
+- 生存与承伤全面增强：新增防御/护甲抵消总览、中文化怪物具体招式承伤追踪、橙色高亮 [自伤] 标记、护盾吸收效率统计、Boss 击杀耗时（TTK）与 5 秒阵亡/倒地死因回放。
+- 自动施法更懂配合：新增混合攻防技能队友治疗血线滑块与手动施法优先保护（绝不打断或误改手动释放的群体净化），并优化默认触发规则与面板控制项。
+- 联机分片同步协议 v7：支持长局无尽模式自动分片传输，避免超出 Steam 消息上限被截断；队友未装 Mod 的普通联机房零同步开销。
+- 工作台与 13 国语言体验打磨：新增一键弹出 13 国官方语言 3 列网格选择器、顶栏一键「复制报告」、F6 双击确认防误触、工作台自由拖拽缩放与字号滑块，修复非中文字体多语言卡片偶发截断问题。
+
+[English]
+- Unified 105-essence prediction engine with client-safe stat projection (accurate modeling for Supersymmetry, Inversion, Might, Virtuousness, and more, with zero desync in solo or co-op).
+- Upgraded Advisor & Tooltips: added multi-step Dream Dust budget planner, zero-cost 1-way & 2-way socket swap finder, Shrine/Shop Gold ROI support, live drag-to-equip preview, and Merge-vs-Dismantle decision helper for duplicate ground essences.
+- Enhanced Combat HUD: added Basic Attack tracking, click-through when locked, click-any-row to jump directly into the workbench breakdown, out-of-combat auto-fade, and Minimal mode pinned #1 upgrade reminder.
+- Survival & Damage Taken overhaul: added incoming mitigation header summary, localized enemy attack tracking, amber [Self] self-damage highlights, shield absorption efficiency, Boss TTK, and a 5-second Death/KO Recap.
+- Smarter Auto-Cast Control: added hybrid skill ally HP-threshold slider, strict manual-cast priority guard (never interrupts manual Mass Cleanse), and cleaner default rules/controls.
+- Co-op Sync Protocol v7: chunked sync supports long Endless runs without Steam message truncation, with zero overhead in vanilla lobbies.
+- Workbench & 13-Language polish: added one-click 13-language 3-column grid picker popup, one-click Copy Build Report, F6 double-press reset guard, resizable workbench window, font size slider, and non-CJK text layout fixes.
+
 v1.0.0
 ======
 

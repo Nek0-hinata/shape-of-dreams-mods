@@ -6,7 +6,7 @@
 
 | 目录 | 名称 | 当前版本 | 简介 |
 | --- | --- | --- | --- |
-| [`mods/skill-control`](mods/skill-control/) | Skill Control & Combat Insight | `v1.0.0` | 零 AssetBundle 程序化战斗分析工作台：全 13 官方语种、精确反事实/Shapley 归因、双轨防溢出校准、梦尘性价比 (ROI)、零成本换槽优化、地面精粹最佳槽位提示、遭遇战历史、构筑诊断雷达、自动施法目标控制与联机同步 v6 |
+| [`mods/skill-control`](mods/skill-control/) | Skill Control & Combat Insight | `v2.0.0` | 零 AssetBundle 原生战斗分析工作台：全 105 种精粹统一引擎与客户端安全预测、多步梦尘预算规划、单/双向零成本换槽、重复精粹合并 vs 拆解决策、实时 HUD 穿透/脱战淡化/普攻追踪、承伤减免与 5 秒死因回放、智能混合自动施法、联机分片同步 v7 与 13 国官方语言 |
 | [`mods/save-manager`](mods/save-manager/) | 梦痕档案 · 存档管理器 / Dreamtrace — Save Manager | `v2.0.0` | 零 AssetBundle 压缩归档（`.dtz`）、纯内存异步快照、原生 `RestartSession` 会话恢复（免客机装 Mod） |
 
 ## 仓库结构

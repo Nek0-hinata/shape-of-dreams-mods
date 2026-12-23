@@ -1,50 +1,88 @@
-[h1]Skill Control & Combat Insight — 战斗洞察与技能控制[/h1]
-玩《梦之形》时，你是不是也经常纠结这些问题：
+[h1]战斗洞察与技能控制 · 你的《梦之形》随身战斗军师 (v2.0.0)[/h1]
+打《梦之形》时，你是不是也经常遇到这些抓狂瞬间：
 [list]
-[*]打完一波怪，满屏数字飘过，到底哪个记忆才是主力输出，哪个精粹在拖后腿？
-[*]强化祭坛梦尘有限，升级 Q 还是强化精粹更划算？哪个精粹换到别的槽位就能白嫖更多输出？
-[*]地上新掉了个精粹，不知道塞在哪个记忆上收益最高？
-[*]铋的自动施法、偏执触发、群体净化总往敌人或满血队友脸上丢？
+[*]站在强化祭坛前，手里捏着 150 梦尘，到底升 Q 还是升精粹更能拉高输出？
+[*]地上掉了个已经装过的重复精粹，直接合并升级更赚，还是拆成梦尘去升主力技能更划算？
+[*]身上几个精粹换一下槽位，是不是不用花一分钱就能白嫖一大截伤害？
+[*]高难图和无尽深层突然暴毙，根本没看清是哪只怪的哪一招，还是自己的自伤技能要了命？
+[*]打长局无尽玩自动施法想解放双手，结果治疗和净化老往满血队友或空气里乱丢，反而添乱？
 [/list]
 
-这个 Mod 就是为了帮你把这些事全看明白、管顺手——开局直接可用，原生界面不卡顿，支持全部 13 种游戏官方语言。
+[b]「战斗洞察与技能控制」就是你的局内战斗洞察 + 构筑军师 + 智能自动施法管家[/b]——零复杂配置、开局直接生效，让你每一波输出、每一滴梦尘、每一次承伤和每一次自动施法都明明白白。
 
-[h1]核心功能[/h1]
+[h1]3 秒上手，零门槛开用[/h1]
 [list]
-[*][b]右上角常驻实时战斗 HUD[/b]：一眼看清每个技能的直伤 / 连锁 / 精粹触发构成、暴击率与近 30 秒伤害曲线。可自由拖动位置，支持切换「标准 / 极简 / 支援」三种显示模式，以及「整局 / 地图 / 房间」三种统计范围。
-[*][b]F7 梦境战斗剖析工作台[/b]：点击任意技能即可拆解它的伤害来源、核心缩放属性（攻击力 / 法术强度等）和每个精粹的实际增伤或减伤贡献；顶部诊断雷达自动标出主缩放轴与拖后腿的负向乘区，并记录房间与 Boss 遭遇战历史。
-[*][b]强化收益与梦尘性价比（升级顾问 + 祭坛弹窗）[/b]：打开强化祭坛悬停任意记忆或精粹，弹窗直接显示基于当前实战记录算出的「整套 DPS 提升」「本槽提升」「每 100 梦尘性价比」和全身排名（如 #1/11）。在 F7「升级顾问」里还能一键切换按总提升或梦尘性价比排序，并自动找出「零成本换槽」优化建议。
-[*][b]地面 / 商店精粹最佳槽位推荐[/b]：鼠标悬停未装备的地面或商店精粹时，直接告诉你把它装在哪个槽位最赚（#1 推荐与 #2 备选及预计整套 DPS 提升）。没有实战样本时会先用公式预估，打完怪后自动切换为实战校准。
-[*][b]治疗、护盾与承伤面板[/b]：记录有效治疗、过量治疗、护盾赋予与吸收、实际承伤、护甲/免疫抵消，帮你分清生存到底靠什么。
-[*][b]自动施法目标控制[/b]：只改写「铋自动施法」「偏执触发」和「群体净化」的目标选择——净化优先保自己，治疗/护盾优先保残血队友，绝不干涉你的手动施法。
-[*][b]联机友好 & 13 国语言[/b]：联机时由房主权威统计并自动压缩同步给队友；自动跟随游戏当前语言，设置页可随时无缝切换全部 13 种官方语言并支持外置翻译文件热重载。
+[*][b]① 正常开打，瞄一眼右上角 HUD[/b]：实时看清每个技能与普通攻击的伤害占比和 30 秒输出曲线。锁定位置后鼠标[b]点击穿透[/b]绝不挡走位，左键点任意技能行即可直达深度拆解，脱战还能自动淡化隐身。
+[*][b]② 逛祭坛、看商店、捡掉落，鼠标移上去就有答案[/b]：悬停直接弹出金色 [b]★ 全身 #1[/b] 推荐徽章、梦尘/金币性价比、最佳镶嵌槽位，以及重复精粹「合并 vs 拆解」收益对比（按住游戏「显示详情」键默认 LAlt 可展开更细拆解）。
+[*][b]③ 按 F7 打开工作台（或从 Esc 暂停菜单进入）[/b]：一键查看零成本换槽方案、按你身上梦尘排好的多步升级路线、5 秒死因回放与自动施法规则。
 [/list]
 
-[h1]怎么上手（3 步）[/h1]
+[h1]五大实战亮点，条条为实战服务[/h1]
 [list]
-[*]正常打一两波怪，右上角 HUD 会自动开始统计并校准你的输出数据。
-[*]逛强化祭坛、捡地上精粹时，直接把鼠标移上去就能看到收益排名和最佳槽位推荐；按住游戏自带的「显示详情」键（默认 LAlt）可展开更细的拆解说明。
-[*]按 [b]F7[/b]（或 Esc 暂停菜单入口）打开完整工作台查看因果拆解、升级顾问、生存面板、技能控制与设置；按 [b]F6[/b] 可随时清零统计（快捷键均可在设置页自定义）。
+[*][b]把每一滴梦尘和每一枚金币，都花在最赚的地方[/b]
+结合你这局真实的打怪数据自动校准，强化祭坛和金币祭坛悬停即看整套 DPS 提升、单槽提升和每 100 梦尘/金币性价比；自动揪出[b]零成本单向与双向换槽[/b]（挪个精粹或两格互换就能白嫖输出）；根据你背包现有的梦尘余额，直接排出一套[b]多步最优花费路线[/b]；地上和商店精粹自动推荐 #1 / #2 最佳槽位，[b]拖动装备时实时预览收益变化[/b]，捡到同款重复精粹更会直接帮你算清「合并升级」还是「拆解拿梦尘升主力」更赚。
+
+[*][b]谁在真正打输出、谁在拖后腿，一眼看穿[/b]
+清清楚楚拆分每个记忆和[b]普通攻击[/b]的直伤、连锁与精粹额外触发，亮出每个精粹到底帮你放大了多少伤害、还是在暗中减伤拖后腿；顶部构筑雷达自动提示你的构筑主要吃攻强还是吃法强；自动记录 [b]Boss 击杀耗时（TTK）[/b]，工作台顶栏还支持[b]一键复制构筑报告[/b]，打完爽局直接发朋友、写攻略超省事。
+
+[*][b]告别莫名暴毙——生存、承伤与死因全透明[/b]
+倒地或阵亡时自动保存[b]最后 5 秒死因回放[/b]，精准定位到是哪只怪的哪一招带走了你；会反噬扣血的技能专门用橙色 [b][自伤][/b] 标出，再也不会背锅给怪物；同屏汇总护甲与免疫为你挡掉了多少伤害，并区分有效治疗、过量治疗与[b]护盾实际吸收效率[/b]，帮你判断接下来该补输出、补盾还是补减伤。
+
+[*][b]解放双手、不抢操作的智能自动施法管家[/b]
+专为自动施法（铋自动施法、偏执触发、群体净化）优化体验：给兼顾伤害与治疗/护盾的混合技能自由设定[b]队友血线阈值[/b]（默认 70%）——全队健康时照常往怪堆打输出，队友残血才立刻回头救急，再也不把奶浪费在满血队友脸上；支持群体净化优先保自己、辅助优先救残血队友，各项开关与规则名单随心微调；[b]你的手动施法永远最高优先[/b]，绝不会打断或篡改你亲手按出的技能。
+
+[*][b]联机顺滑、13 国官方语言、界面清爽零干扰[/b]
+单人开箱即用，多人联机自动由房主稳定同步给全队，再长的无尽深层对局也能顺畅不断档；队友没装本 Mod 的普通房间零多余开销；HUD 支持锁定穿透、脱战自动淡化与极简模式顶部 #1 升级提醒；工作台可自由拉伸尺寸并调节字号，[b]F6 清零统计默认双击确认[/b]防误触；内置全部 [b]13 种游戏官方语言[/b]，设置页一键弹出 13 国语言网格面板免重启秒切。
 [/list]
 
-[h1]常用按键与命令[/h1]
+[h1]快捷键与常见问答[/h1]
 [list]
-[*][b]F7[/b]：打开 / 关闭战斗剖析工作台（可在设置中修改）
-[*][b]F6[/b]：重置整局 / 地图 / 房间统计（可在设置中修改）
-[*][b]Esc 暂停菜单[/b]：点击「战斗洞察」快捷打开
-[*]控制台命令：sod_skill_control / sod_skill_stats_reset / sod_skill_control_save
+[*][b]F7[/b]：打开 / 关闭工作台（可在设置页自由改键，也支持 Esc 暂停菜单「战斗洞察」或直接点 HUD 技能行打开）
+[*][b]F6[/b]：清零统计（默认 3 秒内连按两次确认防手滑，打字时绝不误触）
+[*][b]LAlt（游戏自带显示详情键）[/b]：悬停祭坛或精粹弹窗时按住，展开完整拆解
 [/list]
 
-[h1]English Overview[/h1]
-A clean, native-feeling combat analysis workbench, upgrade advisor, and friendly auto-cast target controller for Shape of Dreams — with zero external AssetBundles and all 13 official game languages built in.
-
 [list]
-[*][b]Pinned Combat HUD[/b]: Live direct / chain / proc damage bars, crit rate, and a 30-second DPS curve. Draggable, with Standard / Minimal / Support modes and Run / Map / Room scopes.
-[*][b]F7 Combat Workbench[/b]: Full breakdown of where your damage comes from, which stat scales your build, which essences help or hurt (including a build diagnostic bar), encounter / boss history, plus healing, shield, and damage-taken tracking.
-[*][b]Upgrade Well ROI & Free Socket Swaps[/b]: Hovering memories or essences at an upgrade shrine shows calibrated Build DPS %, slot %, %/100 Dream Dust ROI, and overall rank (#1/N). The Advisor tab ranks upgrades by Build DPS or Dust ROI and flags free slot swaps that boost DPS.
-[*][b]Ground / Shop Essence Best-Socket Advice[/b]: Hovering an unequipped essence tells you your #1 and #2 best memory sockets (falling back to formulas before you have combat hits).
-[*][b]Auto-Cast Target Control[/b]: Keeps Bismuth auto-cast, Paranoia triggers, and Mass Cleanse from wasting supportive skills on enemies or full-HP allies. Manual casting is never touched.
-[*][b]Co-op Ready & 13 Languages[/b]: Host-authoritative multiplayer sync; automatically follows your in-game language (en-US, zh-CN, zh-TW, ja-JP, ko-KR, ru-RU, de-DE, fr-FR, es-MX, it-IT, pt-BR, pl-PL, tr-TR) with live switching in Settings.
+[*][b]Q：会影响游戏存档或破坏数值平衡吗？[/b]
+不会。所有战斗统计、收益预测和换槽建议都是只读分析，绝不改动存档或篡改角色真实属性；自动施法控制只帮已有的自动触发选更合理的释放目标，不增强技能数值，也可以随时在设置页一键关闭。
+[*][b]Q：多人联机需要队友全都安装吗？[/b]
+不需要。只要你想看数据就可以直接开玩，就算房间里其他队友完全没装本 Mod 也能正常一起联机，零额外负担；多人同装时还会自动同步整队战斗数据，长局无尽照样流畅。
+[*][b]Q：升级收益算得准不准？[/b]
+放心参考。完整涵盖游戏内全部 105 种精粹的特殊效果（包括超对称、倒置、伟力、德行等容易算错的精粹），打完一两波怪后就会自动贴合你这局的实战输出持续校准；升级某个技能或精粹时，其他技能已打出的实战记录也不会丢失。
 [/list]
 
-[b]Quick Start[/b]: Play a fight or two so live data calibrates -> hover shrines or ground essences for instant recommendations -> press [b]F7[/b] for the full workbench (or [b]F6[/b] to reset stats). Hold the game's Show Details key on any tooltip for the full breakdown.
+[h1]English Overview — Combat Insight, Build Advisor & Smart AutoCast (v2.0.0)[/h1]
+Every Shape of Dreams player knows these moments mid-run:
+[list]
+[*]Standing at an Upgrade Well with 150 Dream Dust — is upgrading Q or an Essence the bigger DPS jump?
+[*]Finding a duplicate Essence on the floor — should you merge it, or dismantle it into Dream Dust for your main skill?
+[*]Wondering if swapping two Essences between slots could boost your damage completely for free?
+[*]Suddenly dropping dead in high difficulty with no idea which enemy move — or self-damage — actually killed you?
+[*]Running long Endless sessions with auto-cast, watching heals and cleanses fire into full-HP allies or thin air?
+[/list]
+
+[b]Skill Control & Combat Insight is your in-run Combat Insight + Build Advisor + Smart AutoCast companion[/b] — zero setup, instant clarity, built right into the native game UI.
+
+[h1]3-Second Quick Start[/h1]
+[list]
+[*][b]1. Fight & glance top-right[/b]: Your live HUD breaks down every skill and Basic Attack with a 30s DPS curve. Click-through when locked, click any row to inspect that slot, and optionally auto-fades out of combat.
+[*][b]2. Hover Shrines, Shops & Ground Drops[/b]: Instant [b]#1[/b] upgrade badges, Dream Dust / Gold value, best-socket recommendations, and Merge vs. Dismantle comparisons right inside the game's tooltips (hold Show Details / LAlt for more).
+[*][b]3. Press F7 (or use the Esc Pause Menu)[/b]: Open the full workbench for one-click zero-cost socket swaps, a step-by-step Dream Dust spending roadmap, 5-second Death Recaps, and Smart AutoCast settings.
+[/list]
+
+[h1]5 Highlights Built for Real Runs[/h1]
+[list]
+[*][b]Make Every Drop of Dream Dust & Gold Count[/b]: Calibrates directly to your live combat performance. Shows exact Build DPS %, Dust/Gold value, and #1/N rank at shrines and shops; flags [b]zero-cost 1-way & 2-way socket swaps[/b]; plans a [b]multi-step Dream Dust spending path[/b] from your current dust; previews drag-to-equip gains live; and compares [b]Merge Upgrade vs. Dismantle Dust[/b] on duplicate ground Essences.
+[*][b]See What Truly Carries Your Build[/b]: Separates direct hits, chains, and Essence procs (including [b]Basic Attacks[/b]); exposes which Essences actually multiply your damage or secretly hold it back; highlights AP vs. AD build scaling and [b]Boss TTK[/b]; plus a [b]1-click Copy Build Report[/b] button for sharing runs with friends or guides.
+[*][b]No More Mystery Deaths[/b]: Captures a [b]last 5-second Death/KO Recap[/b] down to the exact enemy attack, spotlights self-inflicted hits in amber [b][Self][/b], summarizes total Armor & Immunity mitigation, and tracks real effective healing vs. overheal plus [b]shield absorption efficiency[/b].
+[*][b]Smart AutoCast That Never Fights You[/b]: Keeps Bismuth auto-cast, Paranoia triggers, and Mass Cleanse smart in long runs — set an [b]ally HP threshold[/b] for hybrid attack/heal skills so they keep hitting enemies when everyone is healthy and save injured teammates automatically, prioritize self for cleanses and lowest-HP allies for heals, customize rule lists, and rest easy knowing [b]manual casts always take strict priority[/b].
+[*][b]Co-op Friendly, 13 Official Languages, Zero Clutter[/b]: Smooth co-op sync even in deep Endless runs with zero overhead in vanilla lobbies. Click-through locked HUD, out-of-combat fade, Minimal Mode pinned #1 upgrade reminder, resizable workbench with font slider, [b]F6 double-press reset safety[/b], and an instant [b]13-language visual grid picker[/b] with no restart needed.
+[/list]
+
+[h1]Controls & Quick FAQ[/h1]
+[list]
+[*][b]Controls[/b]: [b]F7[/b] toggle workbench (also via Esc Pause Menu or clicking any HUD row) · [b]F6[/b] double-press to reset stats · [b]Show Details (LAlt)[/b] expand tooltips.
+[*][b]Does it affect saves or game balance?[/b] No — all tracking and upgrade advice is read-only and never modifies saves or hero stats. Smart AutoCast only improves target selection for existing auto-casts and can be toggled off anytime.
+[*][b]Do all co-op teammates need to install it?[/b] No — you can run it solo or in vanilla co-op lobbies with zero extra overhead; teammates who also install it automatically receive synced combat data, even across long Endless runs.
+[*][b]How accurate are the upgrade numbers?[/b] Covers all 105 in-game Essences (including tricky ones like Supersymmetry, Inversion, Might, and Virtuousness) and calibrates automatically to your live combat hits without wiping other slots when you upgrade.
+[/list]
