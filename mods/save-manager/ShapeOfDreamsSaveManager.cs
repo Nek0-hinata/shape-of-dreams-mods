@@ -88,16 +88,16 @@ namespace ShapeOfDreamsSaveManager
             DrainMainThreadQueue();
             EnsureStoreBound();
 
-            bool dialogOpen = Window != null && Window.IsDialogOpen;
-            if (Input.GetKeyDown(KeyCode.F9) && Window != null)
+            bool blockHotkeys = Window != null && (Window.IsDialogOpen || Window.IsInputFocused);
+            if (Input.GetKeyDown(KeyCode.F9) && Window != null && !Window.IsInputFocused)
             {
                 Window.Toggle();
             }
-            if (Input.GetKeyDown(KeyCode.F5) && !dialogOpen)
+            if (Input.GetKeyDown(KeyCode.F5) && !blockHotkeys)
             {
                 QuickSave();
             }
-            if (Input.GetKeyDown(KeyCode.F8) && !dialogOpen && SessionRecoveryService.IsTitleScreen())
+            if (Input.GetKeyDown(KeyCode.F8) && !blockHotkeys && SessionRecoveryService.IsTitleScreen())
             {
                 LoadLatestOnTitle();
             }
@@ -317,7 +317,15 @@ namespace ShapeOfDreamsSaveManager
                 if (parent != null)
                 {
                     string versionPath = Path.Combine(parent.FullName, "version.txt");
-                    if (File.Exists(versionPath)) return File.ReadAllText(versionPath).Trim();
+                    if (File.Exists(versionPath))
+                    {
+                        string[] lines = File.ReadAllLines(versionPath);
+                        for (int i = 0; i < lines.Length; i++)
+                        {
+                            string trimmed = (lines[i] ?? "").Trim();
+                            if (trimmed.Length > 0) return trimmed;
+                        }
+                    }
                 }
             }
             catch

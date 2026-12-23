@@ -30,6 +30,7 @@ namespace ShapeOfDreamsSaveManager.Tests
             Run("ArchiveStore_BackupLimitAndGuards", TestArchiveStoreBackupsAndGuards);
             Run("ArchiveStore_RenameProtectClearExportImportRebuild", TestArchiveStoreOperations);
             Run("SnapshotValidator_StageEntryAndMidRun", TestSnapshotValidatorStageAndMidRun);
+            Run("SnapshotValidator_StageEntryRevisitAndMidRunReject", TestSnapshotValidatorStageEntryRevisitAndMidRunReject);
             Run("SnapshotValidator_RosterAndVerifyPlayers", TestSnapshotValidatorRosterAndVerify);
             Run("LobbyRejoinTracker_AllReadyAndWaiting", TestLobbyRejoinReadyAndWaiting);
             Run("LobbyRejoinTracker_TimeoutsAndEdgeCases", TestLobbyRejoinTimeoutsAndEdgeCases);
@@ -503,6 +504,64 @@ namespace ShapeOfDreamsSaveManager.Tests
             SnapshotView midOk = MakeSnapshot("run-1", 0, 2, true, true);
             SnapshotValidator.ValidateMidRun(midOk, expected);
             AssertThrows(delegate { SnapshotValidator.ValidateMidRun(stageOk, expected); }, "MidRun must reject missing target room.");
+        }
+
+        private static void TestSnapshotValidatorStageEntryRevisitAndMidRunReject()
+        {
+            string[] expected = new[] { "p1" };
+
+            // Fresh high-index node entry (mirrors node 0 -> 12 with 19 visited slots and null target room).
+            SnapshotView highNodeEntry = MakeSnapshot("run-stage3", 0, 12, false, true);
+            highNodeEntry.VisitedRoomCount = 19;
+            SnapshotValidator.ValidateStageEntry(highNodeEntry, expected, "run-stage3", 0, 12);
+
+            // Revisit stage-advance entry (target room already populated with a JObject).
+            SnapshotView revisitEntry = MakeSnapshot("run-stage3", 0, 12, true, true);
+            revisitEntry.VisitedRoomCount = 19;
+            SnapshotValidator.ValidateStageEntry(revisitEntry, expected, "run-stage3", 0, 12);
+
+            // Out-of-bounds VisitedRoomCount must be rejected.
+            SnapshotView oobRooms = MakeSnapshot("run-stage3", 0, 12, false, true);
+            oobRooms.VisitedRoomCount = 12;
+            AssertThrows(
+                delegate { SnapshotValidator.ValidateStageEntry(oobRooms, expected, "run-stage3", 0, 12); },
+                "Must reject VisitedRoomCount <= expectedNodeIndex.");
+
+            // Native mid-run continue payload (isLoadingFromSave=true, advanceTurn=false) must NEVER pass StageEntry validation.
+            SnapshotView midRunContinue = MakeSnapshot("run-stage3", 0, 12, true, true);
+            midRunContinue.VisitedRoomCount = 19;
+            midRunContinue.IsLoadingFromSave = true;
+            midRunContinue.AdvanceTurn = false;
+            AssertThrows(
+                delegate { SnapshotValidator.ValidateStageEntry(midRunContinue, expected, "run-stage3", 0, 12); },
+                "Settled-transition validator must reject native mid-run continue payloads.");
+
+            // Verify ArchiveStore preserves StageEntry metadata and round-trips through disk.
+            string dir = CreateTempDir("stage_entry_store");
+            try
+            {
+                using (ArchiveStore store = new ArchiveStore(null))
+                {
+                    store.BindDirectory(dir);
+                    ArchiveEnvelope env = MakeEnvelope("run-stage3", "Entry · Node 13", SaveReason.Stage, SlotKind.StageEntry, "2026-12-23T13:00:00Z", false);
+                    env.Record.NodeIndex = 12;
+                    env.Record.HasCurrentRoomData = false;
+                    SlotRecord saved = null;
+                    Exception err = null;
+                    store.EnqueueArchive(env, delegate(SlotRecord r) { saved = r; }, delegate(Exception ex) { err = ex; });
+                    AssertTrue(store.FlushPending(5000), "StageEntry archive flush timed out.");
+                    AssertTrue(err == null && saved != null, "StageEntry archive enqueue failed.");
+                    AssertEqual(SlotKind.StageEntry, saved.Kind, "Saved StageEntry Kind mismatch.");
+                    AssertEqual(SaveReason.Stage, saved.Reason, "Saved StageEntry Reason mismatch.");
+                    AssertEqual(12, saved.NodeIndex, "Saved StageEntry NodeIndex mismatch.");
+                    AssertTrue(!saved.HasCurrentRoomData, "Fresh StageEntry HasCurrentRoomData should be false.");
+                    AssertTrue(saved.IsAutoSave, "StageEntry must count as IsAutoSave.");
+                }
+            }
+            finally
+            {
+                CleanupDir(dir);
+            }
         }
 
         private static void TestSnapshotValidatorRosterAndVerify()

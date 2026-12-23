@@ -128,6 +128,18 @@ namespace ShapeOfDreamsSaveManager.Core
                 Culture);
         }
 
+        public static string FormatShortDate(string isoUtc)
+        {
+            DateTimeOffset parsed;
+            if (!DateTimeOffset.TryParse(isoUtc, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out parsed))
+            {
+                return isoUtc ?? "";
+            }
+            return parsed.ToLocalTime().ToString(
+                CurrentLanguage == "zh-CN" ? "MM-dd HH:mm" : "MMM d HH:mm",
+                Culture);
+        }
+
         public static string FormatDuration(int totalSeconds)
         {
             if (totalSeconds < 0) totalSeconds = 0;

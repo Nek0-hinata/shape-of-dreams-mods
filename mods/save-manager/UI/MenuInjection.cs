@@ -245,15 +245,15 @@ namespace ShapeOfDreamsSaveManager.UI
             GameObject clone = UnityEngine.Object.Instantiate(source.gameObject, parent, false);
             clone.name = MenuButtonName;
             clone.transform.SetSiblingIndex(source.transform.GetSiblingIndex() + 1);
-            NativeUiHelpers.StripLocalizationComponents(clone);
+            UiPrimitives.StripLocalizationComponents(clone);
             return clone.GetComponent<Button>();
         }
 
         private static void UpdateButtonLabel(Button button)
         {
             if (button == null) return;
-            NativeUiHelpers.StripLocalizationComponents(button.gameObject);
-            NativeUiHelpers.SetAllTexts(button.gameObject, I18n.T("ui.menu_entry"));
+            UiPrimitives.StripLocalizationComponents(button.gameObject);
+            UiPrimitives.SetAllTexts(button.gameObject, I18n.T("ui.menu_entry"));
         }
 
         private static Button FindSettingsButton(GameObject root)

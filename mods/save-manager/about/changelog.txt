@@ -1,8 +1,21 @@
-2.0.0 — Clean-slate native architecture rewrite / 推倒重来 v2.0 原生架构
-- Replaced all legacy v1.x code, obsolete AssetBundle, ChatManager protocol smuggling, IL transpilers, and status-icon hacks with a clean 6-layer architecture (Core / Capture / Recovery / Patches / UI / bootstrapper).
-- 100% native session recovery built on DewNetworkManager.RestartSession() -> PlayLobby -> LoadSceneAsync("PlayGame") -> DewPersistence.ApplyGameData(). Supports unmodded Steam/EOS teammates with zero client-mod requirement.
-- Single index.json + GZip-compressed single-file .dtz archives (~11x smaller JSON) with SHA-256 verification and export/import.
-- Pure in-memory mid-run capture with background FIFO async I/O; never mutates DewSave.profileContinue or calls SaveProfileAll(true).
-- Event-driven native stage-entry freezing, Title "Play Now" direct launch (TransitionManager.PlayGame), PlayLobby direct restore, and 1-click Undo Last Restore.
-- Replaced harmony.PatchAll() with 3 capability-isolated patch groups (cap.stagecheckpoint, cap.sessionrecovery, cap.menuintegration).
-- Split native DewGUI window into focused modules (SaveManagerWindow, SavesTabView, SettingsToolsView) with Group-by-Run master-detail layout.
+2.0.0 — Clean-Slate Native Architecture Rewrite / 推倒重来 v2.0 原生架构
+
+Highlights / 核心更新
+- Complete clean-slate rewrite replacing all v1.x legacy code, AssetBundles, ChatManager protocol smuggling, IL transpilers, and status-icon workarounds with a focused 6-layer architecture (Core / Capture / Recovery / Patches / UI / bootstrapper).
+- Continues existing Steam Workshop item 3725891664 with zero re-subscription required; stores v2.0 archives cleanly under QuickSave/Dreamtrace/ separate from legacy v1.x directories.
+
+UI Rebuild / 全新零依赖原生 UI
+- Built a brand-new procedural UI from scratch (UiTheme, UiPrimitives, SaveManagerWindow, SavesBrowserView, DetailInspectorView, AutoSaveSettingsView, ToolsHealthView, ModalDialogHost, MenuInjection) with zero AssetBundle dependency and zero DewGUI prefab bloat.
+- Responsive dark cosmic glass shell with native SDF fonts, light-loaded hero portraits, 6 live-counted filter chips, instant search, collapsible Group-by-Run timelines, 2x2 metric tiles, SHA-256 integrity strip, color-coded party build cards, 1Hz live auto-save telemetry, numeric steppers/switches, 2-column diagnostics dashboard, and modal dialogs (Create Save with quick tag chips, Rename, Import .dtz, Confirmation).
+- Automatic in-game language synchronization for embedded Simplified Chinese (zh-CN) and English (en-US) catalogs.
+
+Storage & Capture / 存储与捕获
+- Single-index QuickSave/Dreamtrace/index.json + GZip-compressed single-file .dtz archives (~8-11x smaller than raw JSON) with SHA-256 verification and 1-click .dtz export/import.
+- Pure in-memory mid-run snapshot capture with a deterministic background FIFO async I/O queue; never mutates DewSave.profileContinue or calls DewSave.SaveProfileAll(true).
+- Hardened native Stage-Entry checkpoint capture (Stage 3 fix): eliminated Harmony Prefix(out __state) collision on GameManager.SaveContinueData via a dedicated Postfix backed by monotonic continueEpoch and LoadNodeSettings transition observation in OnRoomLoaded/Tick, ensuring reliable archiving on room advance.
+- Configurable stage-entry auto-save (default on), optional timed fallback (default off, 1-120 min), per-run auto-rotation (default 50, never deletes manual or protected saves), and pre-restore backup caps (default 15, range 1-50).
+
+Native Recovery & Patch Hygiene / 原生恢复与补丁隔离
+- 100% native session recovery built on DewNetworkManager.RestartSession() -> PlayLobby -> LoadSceneAsync("PlayGame") -> DewPersistence.ApplyGameData(), supporting unmodded Steam/EOS co-op teammates with zero client-mod requirement.
+- Added Title Screen "Play Now" direct launch (TransitionManager.PlayGame) without overwriting official Continue, PlayLobby direct host launch, Lobby Peer Waiting banner (Launch Now / Cancel Restore), and 1-click Undo Last Restore.
+- Replaced harmony.PatchAll() with 3 capability-isolated patch groups (cap.stagecheckpoint, cap.sessionrecovery, cap.menuintegration) monitored live in Tools & Health, backed by a Unity Mono unit test and Mono.CecilX contract audit suite.

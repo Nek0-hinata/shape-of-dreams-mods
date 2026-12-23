@@ -1,21 +1,17 @@
+using System;
 using HarmonyLib;
 
 namespace ShapeOfDreamsSaveManager.Capture
 {
-    [HarmonyPatch(typeof(GameManager), "SaveContinueData")]
+    [HarmonyPatch(typeof(GameManager), "SaveContinueData", new Type[] { typeof(LoadNodeSettings) })]
     internal static class StageEntryCheckpointPatch
     {
-        private static void Prefix(out string __state)
-        {
-            __state = DewSave.profileContinue == null ? null : DewSave.profileContinue.continueData;
-        }
-
-        private static void Postfix(GameManager __instance, LoadNodeSettings __0, string __state)
+        private static void Postfix(GameManager __instance, LoadNodeSettings __0)
         {
             ShapeOfDreamsSaveManager mod = ShapeOfDreamsSaveManager.Instance;
             if (mod != null && mod.Capture != null)
             {
-                mod.Capture.OnNativeSaveContinuePostfix(__instance, __0, __state);
+                mod.Capture.OnNativeSaveContinuePostfix(__instance, __0);
             }
         }
     }
