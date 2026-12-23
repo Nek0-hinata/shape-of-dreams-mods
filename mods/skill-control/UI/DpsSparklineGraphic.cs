@@ -6,12 +6,13 @@ namespace ShapeOfDreamsSkillControl
 {
     /// <summary>
     /// Procedural vector sparkline / area chart drawn directly via MaskableGraphic VertexHelper.
-    /// Zero textures, zero allocations per frame, strict C# 5.0.
+    /// Zero textures, zero allocations per frame, dirty-checked samples, strict C# 5.0.
     /// </summary>
     internal sealed class DpsSparklineGraphic : MaskableGraphic
     {
         private readonly float[] _samples = new float[30];
         private float _peakValue;
+        private bool _hasPopulatedOnce;
 
         public Color FillBottomColor = new Color(0.28f, 0.82f, 0.88f, 0.02f);
         public Color FillTopColor = new Color(0.28f, 0.82f, 0.88f, 0.30f);
@@ -28,16 +29,28 @@ namespace ShapeOfDreamsSkillControl
         {
             float peak = 0f;
             int n = _samples.Length;
+            bool changed = !_hasPopulatedOnce;
             if (data == null || data.Length == 0)
             {
-                for (int i = 0; i < n; i++) _samples[i] = 0f;
+                for (int i = 0; i < n; i++)
+                {
+                    if (_samples[i] != 0f)
+                    {
+                        _samples[i] = 0f;
+                        changed = true;
+                    }
+                }
             }
             else if (data.Length == n)
             {
                 for (int i = 0; i < n; i++)
                 {
                     float v = Sanitize(data[i]);
-                    _samples[i] = v;
+                    if (Math.Abs(_samples[i] - v) > 0.001f)
+                    {
+                        _samples[i] = v;
+                        changed = true;
+                    }
                     if (v > peak) peak = v;
                 }
             }
@@ -47,12 +60,25 @@ namespace ShapeOfDreamsSkillControl
                 {
                     int srcIdx = data.Length - n + i;
                     float v = srcIdx >= 0 ? Sanitize(data[srcIdx]) : 0f;
-                    _samples[i] = v;
+                    if (Math.Abs(_samples[i] - v) > 0.001f)
+                    {
+                        _samples[i] = v;
+                        changed = true;
+                    }
                     if (v > peak) peak = v;
                 }
             }
-            _peakValue = peak;
-            SetVerticesDirty();
+
+            if (Math.Abs(_peakValue - peak) > 0.001f)
+            {
+                _peakValue = peak;
+                changed = true;
+            }
+            _hasPopulatedOnce = true;
+            if (changed)
+            {
+                SetVerticesDirty();
+            }
         }
 
         protected override void OnPopulateMesh(VertexHelper vh)

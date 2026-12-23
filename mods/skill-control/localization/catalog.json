@@ -18,8 +18,8 @@
     "en-US": "%/100d",
     "zh-CN": "%/100尘",
     "zh-TW": "%/100塵",
-    "ja-JP": "%/100d",
-    "ko-KR": "%/100d",
+    "ja-JP": "%/100ダ",
+    "ko-KR": "%/100먼",
     "ru-RU": "%/100п",
     "de-DE": "%/100S",
     "fr-FR": "%/100p",
@@ -28,6 +28,21 @@
     "pt-BR": "%/100p",
     "pl-PL": "%/100p",
     "tr-TR": "%/100t"
+  },
+  "%/100金\u001f%/100g": {
+    "en-US": "%/100g",
+    "zh-CN": "%/100金",
+    "zh-TW": "%/100金",
+    "ja-JP": "%/100G",
+    "ko-KR": "%/100골드",
+    "ru-RU": "%/100з",
+    "de-DE": "%/100G",
+    "fr-FR": "%/100or",
+    "es-MX": "%/100oro",
+    "it-IT": "%/100oro",
+    "pt-BR": "%/100ouro",
+    "pl-PL": "%/100zł",
+    "tr-TR": "%/100a"
   },
   "5s\u001f5s": {
     "en-US": "5s",
@@ -43,6 +58,36 @@
     "pt-BR": "5s",
     "pl-PL": "5s",
     "tr-TR": "5sn"
+  },
+  "Boss击杀耗时\u001fBoss TTK": {
+    "en-US": "Boss TTK",
+    "zh-CN": "Boss击杀耗时",
+    "zh-TW": "Boss擊殺耗時",
+    "ja-JP": "ボス撃破時間",
+    "ko-KR": "보스 처치 시간",
+    "ru-RU": "Время убийства босса",
+    "de-DE": "Boss-TTK",
+    "fr-FR": "TTK Boss",
+    "es-MX": "TTK Jefe",
+    "it-IT": "TTK Boss",
+    "pt-BR": "TTK Chefe",
+    "pl-PL": "TTK Bossa",
+    "tr-TR": "Boss TTK"
+  },
+  "Boss耗时\u001fTTK": {
+    "en-US": "TTK",
+    "zh-CN": "Boss耗时",
+    "zh-TW": "Boss耗時",
+    "ja-JP": "撃破時間",
+    "ko-KR": "처치시간",
+    "ru-RU": "ТТК",
+    "de-DE": "TTK",
+    "fr-FR": "TTK",
+    "es-MX": "TTK",
+    "it-IT": "TTK",
+    "pt-BR": "TTK",
+    "pl-PL": "TTK",
+    "tr-TR": "TTK"
   },
   "DPS\u001fDPS": {
     "en-US": "DPS",
@@ -149,6 +194,36 @@
     "pl-PL": "Shapley",
     "tr-TR": "Shapley"
   },
+  "[KO] 5秒倒地回放 · {0} ({1}-{2}) · 致命来源：{3} · 5s 总承伤 {4}\u001f[KO] 5s Death Recap · {0} ({1}-{2}) · Fatal: {3} · 5s Total {4}": {
+    "en-US": "[KO] 5s Death Recap · {0} ({1}-{2}) · Fatal: {3} · 5s Total {4}",
+    "zh-CN": "[KO] 5秒倒地回放 · {0} ({1}-{2}) · 致命来源：{3} · 5s 总承伤 {4}",
+    "zh-TW": "[KO] 5秒倒地回放 · {0} ({1}-{2}) · 致命來源：{3} · 5s 總承傷 {4}",
+    "ja-JP": "[KO] 5秒被弾履歴 · {0} ({1}-{2}) · 致命源：{3} · 5秒計 {4}",
+    "ko-KR": "[KO] 5초 사망 기록 · {0} ({1}-{2}) · 치명타원: {3} · 5초 합계 {4}",
+    "ru-RU": "[KO] Смерть за 5с · {0} ({1}-{2}) · Источник: {3} · Всего {4}",
+    "de-DE": "[KO] 5s Todesbericht · {0} ({1}-{2}) · Tödlich: {3} · 5s Ges. {4}",
+    "fr-FR": "[KO] Bilan mort 5s · {0} ({1}-{2}) · Fatal : {3} · Total 5s {4}",
+    "es-MX": "[KO] Resumen 5s · {0} ({1}-{2}) · Letal: {3} · Total 5s {4}",
+    "it-IT": "[KO] Riepilogo 5s · {0} ({1}-{2}) · Letale: {3} · Tot. 5s {4}",
+    "pt-BR": "[KO] Resumo 5s · {0} ({1}-{2}) · Fatal: {3} · Total 5s {4}",
+    "pl-PL": "[KO] Zgon (5s) · {0} ({1}-{2}) · Śmiertelne: {3} · Suma 5s {4}",
+    "tr-TR": "[KO] 5sn Ölüm Özeti · {0} ({1}-{2}) · Ölümcül: {3} · 5sn Toplam {4}"
+  },
+  "[自伤] \u001f[Self] ": {
+    "en-US": "[Self] ",
+    "zh-CN": "[自伤] ",
+    "zh-TW": "[自傷] ",
+    "ja-JP": "[自傷] ",
+    "ko-KR": "[자해] ",
+    "ru-RU": "[Себе] ",
+    "de-DE": "[Eigen] ",
+    "fr-FR": "[Soi] ",
+    "es-MX": "[Propio] ",
+    "it-IT": "[Auto] ",
+    "pt-BR": "[Próprio] ",
+    "pl-PL": "[Własne] ",
+    "tr-TR": "[Kendi] "
+  },
   "pp\u001fpp": {
     "en-US": "pp",
     "zh-CN": "pp",
@@ -209,6 +284,21 @@
     "pl-PL": "★ Podsumowanie buildu i atrybucja",
     "tr-TR": "★ Yapı özeti ve atıf"
   },
+  "★ 梦尘预算最优方案（可用 {0} 尘 · 花费 {1} · 预计 {2} DPS）\u001f★ DREAM DUST PLAN ({0} avail · spend {1} · est. {2} DPS)": {
+    "en-US": "★ DREAM DUST PLAN ({0} avail · spend {1} · est. {2} DPS)",
+    "zh-CN": "★ 梦尘预算最优方案（可用 {0} 尘 · 花费 {1} · 预计 {2} DPS）",
+    "zh-TW": "★ 夢塵預算最優方案（可用 {0} 塵 · 花費 {1} · 預計 {2} DPS）",
+    "ja-JP": "★ 夢のダスト最適配分（所持 {0} · 使用 {1} · 予測 {2} DPS）",
+    "ko-KR": "★ 꿈가루 예산 최적안 (보유 {0} · 사용 {1} · 예상 {2} DPS)",
+    "ru-RU": "★ ПЛАН ПЫЛИ (есть {0} · трата {1} · прогноз {2} DPS)",
+    "de-DE": "★ TRAUMSTAUB-PLAN ({0} verf. · {1} ausg. · ca. {2} DPS)",
+    "fr-FR": "★ PLAN POUSSIÈRE ({0} dispo · coût {1} · est. {2} DPS)",
+    "es-MX": "★ PLAN DE POLVO ({0} disp. · gasto {1} · est. {2} DPS)",
+    "it-IT": "★ PIANO POLVERE ({0} disp. · spesa {1} · stima {2} DPS)",
+    "pt-BR": "★ PLANO DE POEIRA ({0} disp. · gasto {1} · est. {2} DPS)",
+    "pl-PL": "★ PLAN PYŁU ({0} dost. · koszt {1} · szac. {2} DPS)",
+    "tr-TR": "★ RÜYA TOZU PLANI ({0} mevcut · harcama {1} · tahm. {2} DPS)"
+  },
   "★ 零成本换槽优化建议\u001f★ FREE SOCKET OPTIMIZER": {
     "en-US": "★ FREE SOCKET OPTIMIZER",
     "zh-CN": "★ 零成本换槽优化建议",
@@ -261,10 +351,10 @@
     "ja-JP": "被",
     "ko-KR": "피",
     "ru-RU": "У",
-    "de-DE": "S",
+    "de-DE": "Erl",
     "fr-FR": "Sub",
     "es-MX": "R",
-    "it-IT": "S",
+    "it-IT": "Sub",
     "pt-BR": "S",
     "pl-PL": "O",
     "tr-TR": "A"
@@ -344,20 +434,20 @@
     "pl-PL": "Błąd zapisu: ",
     "tr-TR": "Kaydetme hatası: "
   },
-  "光\u001fLight": {
-    "en-US": "Light",
-    "zh-CN": "光",
-    "zh-TW": "光",
-    "ja-JP": "光",
-    "ko-KR": "빛",
-    "ru-RU": "Свет",
-    "de-DE": "Licht",
-    "fr-FR": "Lumière",
-    "es-MX": "Luz",
-    "it-IT": "Luce",
-    "pt-BR": "Luz",
-    "pl-PL": "Światło",
-    "tr-TR": "Işık"
+  "充能上限\u001fBurst Charge": {
+    "en-US": "Burst Charge",
+    "zh-CN": "充能上限",
+    "zh-TW": "充能上限",
+    "ja-JP": "チャージ上限",
+    "ko-KR": "충전 한도",
+    "ru-RU": "Заряды",
+    "de-DE": "Ladungen",
+    "fr-FR": "Charges",
+    "es-MX": "Cargas",
+    "it-IT": "Cariche",
+    "pt-BR": "Cargas",
+    "pl-PL": "Ładunki",
+    "tr-TR": "Yük Sayısı"
   },
   "光明\u001fLight": {
     "en-US": "Light",
@@ -388,6 +478,21 @@
     "pt-BR": "Imu",
     "pl-PL": "Odp",
     "tr-TR": "Bağ"
+  },
+  "免费\u001fFree": {
+    "en-US": "Free",
+    "zh-CN": "免费",
+    "zh-TW": "免費",
+    "ja-JP": "無料",
+    "ko-KR": "무료",
+    "ru-RU": "Беспл.",
+    "de-DE": "Gratis",
+    "fr-FR": "Gratuit",
+    "es-MX": "Gratis",
+    "it-IT": "Gratis",
+    "pt-BR": "Grátis",
+    "pl-PL": "Darmo",
+    "tr-TR": "Ücretsiz"
   },
   "免费换槽 +{0:0.#}% DPS：{1} ({2}→{3})\u001fFree swap +{0:0.#}% DPS: {1} ({2}→{3})": {
     "en-US": "Free swap +{0:0.#}% DPS: {1} ({2}→{3})",
@@ -509,20 +614,20 @@
     "pl-PL": "Inne obrażenia",
     "tr-TR": "Diğer hasar"
   },
-  "冰\u001fCold": {
-    "en-US": "Cold",
-    "zh-CN": "冰",
-    "zh-TW": "冰",
-    "ja-JP": "氷",
-    "ko-KR": "냉기",
-    "ru-RU": "Холод",
-    "de-DE": "Eis",
-    "fr-FR": "Froid",
-    "es-MX": "Frío",
-    "it-IT": "Freddo",
-    "pt-BR": "Gelo",
-    "pl-PL": "Mróz",
-    "tr-TR": "Soğuk"
+  "再次按下 {0}（3秒内）确认重置全部统计。\u001fPress {0} again within 3s to confirm reset.": {
+    "en-US": "Press {0} again within 3s to confirm reset.",
+    "zh-CN": "再次按下 {0}（3秒内）确认重置全部统计。",
+    "zh-TW": "再次按下 {0}（3秒內）確認重置全部統計。",
+    "ja-JP": "3秒以内にもう一度 {0} を押して統計リセットを確定。",
+    "ko-KR": "3초 내에 {0} 키를 다시 눌러 통계 초기화를 확인하세요.",
+    "ru-RU": "Нажмите {0} снова (за 3с) для сброса статистики.",
+    "de-DE": "{0} innerhalb von 3s erneut drücken zum Zurücksetzen.",
+    "fr-FR": "Appuyez encore sur {0} (3s) pour confirmer la réinit.",
+    "es-MX": "Pulsa {0} otra vez en 3s para confirmar reinicio.",
+    "it-IT": "Premi di nuovo {0} entro 3s per confermare.",
+    "pt-BR": "Pressione {0} novamente em 3s para confirmar.",
+    "pl-PL": "Naciśnij {0} ponownie w 3s, aby potwierdzić reset.",
+    "tr-TR": "Sıfırlamayı onaylamak için 3sn içinde tekrar {0} basın."
   },
   "冰霜\u001fCold": {
     "en-US": "Cold",
@@ -1079,6 +1184,36 @@
     "pl-PL": "Wzm.",
     "tr-TR": "Artış"
   },
+  "复制失败：当前环境不支持剪贴板。\u001fCopy failed: clipboard unavailable.": {
+    "en-US": "Copy failed: clipboard unavailable.",
+    "zh-CN": "复制失败：当前环境不支持剪贴板。",
+    "zh-TW": "複製失敗：當前環境不支援剪貼簿。",
+    "ja-JP": "コピー失敗：クリップボードを利用できません。",
+    "ko-KR": "복사 실패: 클립보드를 사용할 수 없습니다.",
+    "ru-RU": "Ошибка копирования: буфер обмена недоступен.",
+    "de-DE": "Kopieren fehlgeschlagen: Zwischenablage nicht verfügbar.",
+    "fr-FR": "Échec : presse-papiers indisponible.",
+    "es-MX": "Error al copiar: portapapeles no disponible.",
+    "it-IT": "Copia fallita: appunti non disponibili.",
+    "pt-BR": "Falha ao copiar: área de transferência indisponível.",
+    "pl-PL": "Błąd kopiowania: schowek niedostępny.",
+    "tr-TR": "Kopyalama başarısız: pano kullanılamıyor."
+  },
+  "复制报告\u001fCopy Report": {
+    "en-US": "Copy Report",
+    "zh-CN": "复制报告",
+    "zh-TW": "複製報告",
+    "ja-JP": "レポート複製",
+    "ko-KR": "리포트 복사",
+    "ru-RU": "Копировать",
+    "de-DE": "Bericht kop.",
+    "fr-FR": "Copier bilan",
+    "es-MX": "Copiar inf.",
+    "it-IT": "Copia report",
+    "pt-BR": "Copiar rel.",
+    "pl-PL": "Kopiuj raport",
+    "tr-TR": "Rapor Kopyala"
+  },
   "多人战斗统计已同步。\u001fMultiplayer combat ledger synced.": {
     "en-US": "Multiplayer combat ledger synced.",
     "zh-CN": "多人战斗统计已同步。",
@@ -1181,7 +1316,7 @@
     "es-MX": "Calibrado · {0} golpes",
     "it-IT": "Calibrato · {0} colpi",
     "pt-BR": "Calibrado · {0} golpes",
-    "pl-PL": "Skalibrowano · {0}",
+    "pl-PL": "Skalibrowano · {0} traf.",
     "tr-TR": "Kalibre · {0} vuruş"
   },
   "实战校准升级榜\u001fCALIBRATED UPGRADES": {
@@ -1370,7 +1505,7 @@
     "zh-TW": "峰值 ",
     "ja-JP": "ピーク ",
     "ko-KR": "피크 ",
-    "ru-RU": "↑ ",
+    "ru-RU": "Пик ",
     "de-DE": "Max ",
     "fr-FR": "Pic ",
     "es-MX": "Pico ",
@@ -1378,6 +1513,36 @@
     "pt-BR": "Pico ",
     "pl-PL": "Szczyt ",
     "tr-TR": "Zirve "
+  },
+  "工作台字号\u001fWorkbench font size": {
+    "en-US": "Workbench font size",
+    "zh-CN": "工作台字号",
+    "zh-TW": "工作台字號",
+    "ja-JP": "画面フォントサイズ",
+    "ko-KR": "워크벤치 글꼴 크기",
+    "ru-RU": "Размер шрифта окна",
+    "de-DE": "Fenster-Schriftgröße",
+    "fr-FR": "Taille police fenêtre",
+    "es-MX": "Tamaño fuente ventana",
+    "it-IT": "Dimensione font finestra",
+    "pt-BR": "Tam. fonte da janela",
+    "pl-PL": "Rozmiar czcionki okna",
+    "tr-TR": "Panel yazı boyutu"
+  },
+  "工作台尺寸与位置已重置。\u001fWorkbench size & position reset.": {
+    "en-US": "Workbench size & position reset.",
+    "zh-CN": "工作台尺寸与位置已重置。",
+    "zh-TW": "工作台尺寸與位置已重置。",
+    "ja-JP": "画面サイズと位置を初期化しました。",
+    "ko-KR": "워크벤치 크기 및 위치를 초기화했습니다.",
+    "ru-RU": "Размер и позиция окна сброшены.",
+    "de-DE": "Fenstergröße & -position zurückgesetzt.",
+    "fr-FR": "Taille et position de la fenêtre réinitialisées.",
+    "es-MX": "Tamaño y posición de ventana restablecidos.",
+    "it-IT": "Dimensioni e posizione finestra reimpostate.",
+    "pt-BR": "Tamanho e posição da janela redefinidos.",
+    "pl-PL": "Zresetowano rozmiar i pozycję okna.",
+    "tr-TR": "Panel boyutu ve konumu sıfırlandı."
   },
   "已加载程序化战斗界面（零资源包依赖）。\u001fProcedural combat UI ready (zero AssetBundle).": {
     "en-US": "Procedural combat UI ready (zero AssetBundle).",
@@ -1423,6 +1588,21 @@
     "pt-BR": "Grafo causal real (estrelas, crits, cadeias).",
     "pl-PL": "Realny graf (gwiazdy, kryty, łańcuchy).",
     "tr-TR": "Gerçek graf (yıldız, kritik, öz zincirleri)."
+  },
+  "已复制构筑与战斗摘要到剪贴板。\u001fCopied build & combat summary to clipboard.": {
+    "en-US": "Copied build & combat summary to clipboard.",
+    "zh-CN": "已复制构筑与战斗摘要到剪贴板。",
+    "zh-TW": "已複製構築與戰鬥摘要到剪貼簿。",
+    "ja-JP": "ビルド＆戦闘レポートをコピーしました。",
+    "ko-KR": "빌드 및 전투 요약을 클립보드에 복사했습니다.",
+    "ru-RU": "Сводка билда и боя скопирована.",
+    "de-DE": "Build- & Kampfbericht kopiert.",
+    "fr-FR": "Résumé du build et combat copié.",
+    "es-MX": "Resumen de build y combate copiado.",
+    "it-IT": "Riepilogo build e combattimento copiato.",
+    "pt-BR": "Resumo da build e combate copiado.",
+    "pl-PL": "Skopiowano podsumowanie buildu i walki.",
+    "tr-TR": "Yapı ve savaş özeti panoya kopyalandı."
   },
   "已恢复当前对局统计。\u001fRestored statistics for this run.": {
     "en-US": "Restored statistics for this run.",
@@ -1608,7 +1788,7 @@
     "en-US": "Dmg",
     "zh-CN": "总伤",
     "zh-TW": "總傷",
-    "ja-JP": "総傷",
+    "ja-JP": "総ダメ",
     "ko-KR": "총피해",
     "ru-RU": "Урон",
     "de-DE": "Schad.",
@@ -1728,7 +1908,7 @@
     "en-US": "Taken",
     "zh-CN": "承伤",
     "zh-TW": "承傷",
-    "ja-JP": "被傷",
+    "ja-JP": "被ダメ",
     "ko-KR": "피격",
     "ru-RU": "Получено",
     "de-DE": "Erlitten",
@@ -1918,6 +2098,36 @@
     "pt-BR": "Segure Detalhes p/ detalhes",
     "pl-PL": "Przytrzymaj Szczegóły",
     "tr-TR": "Detaylar için basılı tutun"
+  },
+  "按键冲突：该键已绑定给打开工作台。\u001fHotkey conflict: already bound to Workbench.": {
+    "en-US": "Hotkey conflict: already bound to Workbench.",
+    "zh-CN": "按键冲突：该键已绑定给打开工作台。",
+    "zh-TW": "按鍵衝突：該鍵已綁定給開啟工作台。",
+    "ja-JP": "キー競合：画面開閉キーと重複しています。",
+    "ko-KR": "단축키 충돌: 이미 워크벤치 키로 지정됨.",
+    "ru-RU": "Конфликт клавиш: уже занято окном.",
+    "de-DE": "Tastenkonflikt: bereits für Fenster belegt.",
+    "fr-FR": "Conflit : déjà assigné à la fenêtre.",
+    "es-MX": "Conflicto: tecla ya usada para la ventana.",
+    "it-IT": "Conflitto: tasto già usato per la finestra.",
+    "pt-BR": "Conflito: tecla já usada para a janela.",
+    "pl-PL": "Konflikt: klawisz już przypisany do okna.",
+    "tr-TR": "Tuş çakışması: zaten panel için atanmış."
+  },
+  "按键冲突：该键已绑定给重置统计。\u001fHotkey conflict: already bound to Reset Stats.": {
+    "en-US": "Hotkey conflict: already bound to Reset Stats.",
+    "zh-CN": "按键冲突：该键已绑定给重置统计。",
+    "zh-TW": "按鍵衝突：該鍵已綁定給重置統計。",
+    "ja-JP": "キー競合：統計リセットキーと重複しています。",
+    "ko-KR": "단축키 충돌: 이미 통계 초기화 키로 지정됨.",
+    "ru-RU": "Конфликт клавиш: уже занято сбросом.",
+    "de-DE": "Tastenkonflikt: bereits für Reset belegt.",
+    "fr-FR": "Conflit : déjà assigné à la réinitialisation.",
+    "es-MX": "Conflicto: tecla ya usada para reiniciar.",
+    "it-IT": "Conflitto: tasto già usato per azzerare.",
+    "pt-BR": "Conflito: tecla já usada para resetar.",
+    "pl-PL": "Konflikt: klawisz już przypisany do resetu.",
+    "tr-TR": "Tuş çakışması: zaten sıfırlama için atanmış."
   },
   "授予护盾\u001fShields granted": {
     "en-US": "Shields granted",
@@ -2114,20 +2324,20 @@
     "pl-PL": "Podejście",
     "tr-TR": "Koşu"
   },
-  "无\u001fNone": {
-    "en-US": "None",
-    "zh-CN": "无",
-    "zh-TW": "無",
-    "ja-JP": "なし",
-    "ko-KR": "없음",
-    "ru-RU": "Нет",
-    "de-DE": "Keine",
-    "fr-FR": "Aucun",
-    "es-MX": "Ninguno",
-    "it-IT": "Nessuno",
-    "pt-BR": "Nenhum",
-    "pl-PL": "Brak",
-    "tr-TR": "Yok"
+  "无最近 5 秒承伤明细。\u001fNo incoming hit log within 5s window.": {
+    "en-US": "No incoming hit log within 5s window.",
+    "zh-CN": "无最近 5 秒承伤明细。",
+    "zh-TW": "無最近 5 秒承傷明細。",
+    "ja-JP": "直近5秒の被弾記録はありません。",
+    "ko-KR": "최근 5초 이내 피격 기록이 없습니다.",
+    "ru-RU": "Нет записей урона за последние 5с.",
+    "de-DE": "Keine Treffer in den letzten 5s.",
+    "fr-FR": "Aucun coup subi dans les 5s.",
+    "es-MX": "Sin golpes recibidos en los últimos 5s.",
+    "it-IT": "Nessun colpo subito negli ultimi 5s.",
+    "pt-BR": "Sem golpes recebidos nos últimos 5s.",
+    "pl-PL": "Brak otrzymanych trafień w ciągu 5s.",
+    "tr-TR": "Son 5 saniyede alınan vuruş kaydı yok."
   },
   "时长\u001fTime": {
     "en-US": "Time",
@@ -2278,21 +2488,6 @@
     "pt-BR": "Sem cura ou escudos.",
     "pl-PL": "Brak leczenia i tarcz.",
     "tr-TR": "Henüz iyileşme/kalkan yok."
-  },
-  "暗\u001fDark": {
-    "en-US": "Dark",
-    "zh-CN": "暗",
-    "zh-TW": "暗",
-    "ja-JP": "闇",
-    "ko-KR": "어둠",
-    "ru-RU": "Тьма",
-    "de-DE": "Dunkel",
-    "fr-FR": "Ténèbres",
-    "es-MX": "Oscuridad",
-    "it-IT": "Oscurità",
-    "pt-BR": "Trevas",
-    "pl-PL": "Mrok",
-    "tr-TR": "Karanlık"
   },
   "暴\u001fCrit": {
     "en-US": "Crit",
@@ -2579,6 +2774,21 @@
     "pl-PL": "Mini",
     "tr-TR": "Mini"
   },
+  "极简 HUD 固定 #1 升级目标\u001fPin #1 upgrade goal on Mini HUD": {
+    "en-US": "Pin #1 upgrade goal on Mini HUD",
+    "zh-CN": "极简 HUD 固定 #1 升级目标",
+    "zh-TW": "極簡 HUD 固定 #1 升級目標",
+    "ja-JP": "ミニHUDに最優先強化を表示",
+    "ko-KR": "미니 HUD에 1순위 업그레이드 고정",
+    "ru-RU": "Цель #1 на мини-HUD",
+    "de-DE": "#1 Upgrade-Ziel im Mini-HUD",
+    "fr-FR": "Épingler objectif #1 sur Mini HUD",
+    "es-MX": "Fijar mejora #1 en Mini HUD",
+    "it-IT": "Fissa obiettivo #1 su Mini HUD",
+    "pt-BR": "Fixar melhoria #1 no Mini HUD",
+    "pl-PL": "Przypnij cel #1 na Mini HUD",
+    "tr-TR": "Mini HUD'da #1 hedefi sabitle"
+  },
   "构筑因果\u001fCausality": {
     "en-US": "Causality",
     "zh-CN": "构筑因果",
@@ -2668,21 +2878,6 @@
     "pt-BR": "Mult. slot",
     "pl-PL": "Mnoż. gniazda",
     "tr-TR": "Yuva çarpanı"
-  },
-  "槽位归因\u001fSlots": {
-    "en-US": "Slots",
-    "zh-CN": "槽位归因",
-    "zh-TW": "槽位歸因",
-    "ja-JP": "スロット",
-    "ko-KR": "슬롯",
-    "ru-RU": "Слоты",
-    "de-DE": "Slots",
-    "fr-FR": "Slots",
-    "es-MX": "Ranuras",
-    "it-IT": "Slot",
-    "pt-BR": "Slots",
-    "pl-PL": "Gniazda",
-    "tr-TR": "Yuvalar"
   },
   "次数\u001fHits": {
     "en-US": "Hits",
@@ -2789,21 +2984,6 @@
     "pl-PL": "LECZENIE I TARCZE",
     "tr-TR": "İYİLEŞME VE KALKAN"
   },
-  "治疗护盾\u001fSupport": {
-    "en-US": "Support",
-    "zh-CN": "治疗护盾",
-    "zh-TW": "治療護盾",
-    "ja-JP": "支援",
-    "ko-KR": "지원",
-    "ru-RU": "Поддержка",
-    "de-DE": "Support",
-    "fr-FR": "Soutien",
-    "es-MX": "Apoyo",
-    "it-IT": "Supporto",
-    "pt-BR": "Suporte",
-    "pl-PL": "Wsparcie",
-    "tr-TR": "Destek"
-  },
   "法术强度\u001fAP": {
     "en-US": "AP",
     "zh-CN": "法术强度",
@@ -2863,6 +3043,21 @@
     "pt-BR": "Cadeia",
     "pl-PL": "Łańc.",
     "tr-TR": "Zincir"
+  },
+  "混合技能优先治疗队友血线\u001fHybrid ally-heal HP threshold": {
+    "en-US": "Hybrid ally-heal HP threshold",
+    "zh-CN": "混合技能优先治疗队友血线",
+    "zh-TW": "混合技能優先治療隊友血線",
+    "ja-JP": "複合スキルの味方回復HP閾値",
+    "ko-KR": "하이브리드 아군 치유 체력 기준",
+    "ru-RU": "Порог ОЗ союзн. для гибридов",
+    "de-DE": "Hybrid-Heil-Schwelle (Verbünd.)",
+    "fr-FR": "Seuil PV soin allié (hybride)",
+    "es-MX": "Umbral vida cura aliado (híbr.)",
+    "it-IT": "Soglia PS cura alleato (ibridi)",
+    "pt-BR": "Limite vida cura aliado (híbr.)",
+    "pl-PL": "Próg PŻ leczenia (hybrydy)",
+    "tr-TR": "Hibrit dost iyileştirme can eşiği"
   },
   "清零计数\u001fClear": {
     "en-US": "Clear",
@@ -2939,21 +3134,6 @@
     "pl-PL": "Wysoki nadmiar: {0:0.#}%",
     "tr-TR": "Yüksek fazla hasar: {0:0.#}%"
   },
-  "火\u001fFire": {
-    "en-US": "Fire",
-    "zh-CN": "火",
-    "zh-TW": "火",
-    "ja-JP": "火",
-    "ko-KR": "화염",
-    "ru-RU": "Огонь",
-    "de-DE": "Feuer",
-    "fr-FR": "Feu",
-    "es-MX": "Fuego",
-    "it-IT": "Fuoco",
-    "pt-BR": "Fogo",
-    "pl-PL": "Ogień",
-    "tr-TR": "Ateş"
-  },
   "燃烧\u001fBurn": {
     "en-US": "Burn",
     "zh-CN": "燃烧",
@@ -2968,21 +3148,6 @@
     "pt-BR": "Queimadura",
     "pl-PL": "Podpalenie",
     "tr-TR": "Yanma"
-  },
-  "物理\u001fPhysical": {
-    "en-US": "Physical",
-    "zh-CN": "物理",
-    "zh-TW": "物理",
-    "ja-JP": "物理",
-    "ko-KR": "물리",
-    "ru-RU": "Физический",
-    "de-DE": "Physisch",
-    "fr-FR": "Physique",
-    "es-MX": "Físico",
-    "it-IT": "Fisico",
-    "pt-BR": "Físico",
-    "pl-PL": "Fizyczne",
-    "tr-TR": "Fiziksel"
   },
   "独立触发\u001fIndep Proc": {
     "en-US": "Indep Proc",
@@ -3028,21 +3193,6 @@
     "pt-BR": "Jogador",
     "pl-PL": "Gracz",
     "tr-TR": "Oyuncu"
-  },
-  "玩家排行\u001fPlayers": {
-    "en-US": "Players",
-    "zh-CN": "玩家排行",
-    "zh-TW": "玩家排行",
-    "ja-JP": "順位",
-    "ko-KR": "순위",
-    "ru-RU": "Игроки",
-    "de-DE": "Spieler",
-    "fr-FR": "Joueurs",
-    "es-MX": "Jugadores",
-    "it-IT": "Giocatori",
-    "pt-BR": "Jogadores",
-    "pl-PL": "Gracze",
-    "tr-TR": "Oyuncular"
   },
   "环境\u001fEnvironment": {
     "en-US": "Environment",
@@ -3254,21 +3404,6 @@
     "pl-PL": "ŹRÓDŁA OBRAŻEŃ",
     "tr-TR": "DOĞRUDAN HASAR KAYNAKLARI"
   },
-  "直接来源\u001fDirect": {
-    "en-US": "Direct",
-    "zh-CN": "直接来源",
-    "zh-TW": "直接來源",
-    "ja-JP": "直接",
-    "ko-KR": "직접",
-    "ru-RU": "Прямые",
-    "de-DE": "Direkt",
-    "fr-FR": "Direct",
-    "es-MX": "Directo",
-    "it-IT": "Diretto",
-    "pt-BR": "Direto",
-    "pl-PL": "Bezp.",
-    "tr-TR": "Doğr."
-  },
   "直接触发伤害\u001fDirect proc damage": {
     "en-US": "Direct proc damage",
     "zh-CN": "直接触发伤害",
@@ -3303,9 +3438,9 @@
     "en-US": "Abs",
     "zh-CN": "盾吸",
     "zh-TW": "盾吸",
-    "ja-JP": "盾吸",
+    "ja-JP": "吸収",
     "ko-KR": "흡수",
-    "ru-RU": "Щит",
+    "ru-RU": "Погл.",
     "de-DE": "Abs.",
     "fr-FR": "Abs.",
     "es-MX": "Abs.",
@@ -3464,21 +3599,6 @@
     "pl-PL": "poz.",
     "tr-TR": "Sv"
   },
-  "纯粹\u001fPure": {
-    "en-US": "Pure",
-    "zh-CN": "纯粹",
-    "zh-TW": "純粹",
-    "ja-JP": "確定",
-    "ko-KR": "고정",
-    "ru-RU": "Чистый",
-    "de-DE": "Rein",
-    "fr-FR": "Pur",
-    "es-MX": "Puro",
-    "it-IT": "Puro",
-    "pt-BR": "Puro",
-    "pl-PL": "Czyste",
-    "tr-TR": "Saf"
-  },
   "绑定技能单次命中\u001fBound hit total": {
     "en-US": "Bound hit total",
     "zh-CN": "绑定技能单次命中",
@@ -3539,6 +3659,36 @@
     "pl-PL": "Interwał synchr. (s)",
     "tr-TR": "Eşitleme aralığı (sn)"
   },
+  "脱战淡化透明度\u001fOut-of-combat HUD opacity": {
+    "en-US": "Out-of-combat HUD opacity",
+    "zh-CN": "脱战淡化透明度",
+    "zh-TW": "脫戰淡化透明度",
+    "ja-JP": "非戦闘時HUD不透明度",
+    "ko-KR": "비전투 HUD 불투명도",
+    "ru-RU": "Прозрачность вне боя",
+    "de-DE": "HUD-Deckkraft außerhalb Kampf",
+    "fr-FR": "Opacité HUD hors combat",
+    "es-MX": "Opacidad HUD fuera de combate",
+    "it-IT": "Opacità HUD fuori combattimento",
+    "pt-BR": "Opacidade HUD fora de combate",
+    "pl-PL": "Przezroczystość poza walką",
+    "tr-TR": "Savaş dışı HUD opaklığı"
+  },
+  "脱战自动淡化 HUD\u001fFade HUD out of combat": {
+    "en-US": "Fade HUD out of combat",
+    "zh-CN": "脱战自动淡化 HUD",
+    "zh-TW": "脫戰自動淡化 HUD",
+    "ja-JP": "非戦闘時にHUDを自動フェード",
+    "ko-KR": "비전투 시 HUD 자동 흐리게",
+    "ru-RU": "Затемнять HUD вне боя",
+    "de-DE": "HUD außerhalb Kampf ausblenden",
+    "fr-FR": "Atténuer le HUD hors combat",
+    "es-MX": "Atenuar HUD fuera de combate",
+    "it-IT": "Dissolvi HUD fuori combattimento",
+    "pt-BR": "Esmaecer HUD fora de combate",
+    "pl-PL": "Przygaś HUD poza walką",
+    "tr-TR": "Savaş dışında HUD'u soldur"
+  },
   "自疗\u001fSelf": {
     "en-US": "Self",
     "zh-CN": "自疗",
@@ -3575,7 +3725,7 @@
     "zh-TW": "觸",
     "ja-JP": "発",
     "ko-KR": "발",
-    "ru-RU": "П",
+    "ru-RU": "Пр",
     "de-DE": "P",
     "fr-FR": "P",
     "es-MX": "P",
@@ -3643,21 +3793,6 @@
     "pt-BR": "Incluir dano objetos",
     "pl-PL": "Uwzględnij obiekty",
     "tr-TR": "Yıkılabilir nesneleri dahil et"
-  },
-  "计入木桩/训练目标\u001fInclude training targets": {
-    "en-US": "Include training targets",
-    "zh-CN": "计入木桩/训练目标",
-    "zh-TW": "計入木樁/訓練目標",
-    "ja-JP": "訓練ターゲットを含める",
-    "ko-KR": "훈련 표적 포함",
-    "ru-RU": "Учитывать манекены",
-    "de-DE": "Trainingsziele einbeziehen",
-    "fr-FR": "Inclure mannequins",
-    "es-MX": "Incluir maniquíes",
-    "it-IT": "Includi manichini",
-    "pt-BR": "Incluir manequins",
-    "pl-PL": "Uwzględnij manekiny",
-    "tr-TR": "Eğitim hedeflerini dahil et"
   },
   "计入环境伤害\u001fInclude environment damage": {
     "en-US": "Include environment damage",
@@ -3749,6 +3884,21 @@
     "pl-PL": "Ustawienia zapisane.",
     "tr-TR": "Ayarlar kaydedildi."
   },
+  "设置页实时预览 HUD\u001fLive preview HUD while editing": {
+    "en-US": "Live preview HUD while editing",
+    "zh-CN": "设置页实时预览 HUD",
+    "zh-TW": "設定頁即時預覽 HUD",
+    "ja-JP": "設定中にHUDをライブ表示",
+    "ko-KR": "설정 중 HUD 실시간 미리보기",
+    "ru-RU": "Предпросмотр HUD в настройках",
+    "de-DE": "HUD-Vorschau beim Bearbeiten",
+    "fr-FR": "Aperçu HUD pendant l'édition",
+    "es-MX": "Vista previa HUD al editar",
+    "it-IT": "Anteprima HUD durante modifica",
+    "pt-BR": "Prévia ao vivo do HUD",
+    "pl-PL": "Podgląd HUD podczas edycji",
+    "tr-TR": "Düzenlerken HUD'u canlı önizle"
+  },
   "该槽位暂无处理器增减伤归因记录。\u001fNo processor modifiers recorded for this slot yet.": {
     "en-US": "No processor modifiers recorded for this slot yet.",
     "zh-CN": "该槽位暂无处理器增减伤归因记录。",
@@ -3809,6 +3959,21 @@
     "pl-PL": "Język, skróty i HUD",
     "tr-TR": "Dil, Kısayollar ve HUD"
   },
+  "语言包重载警告 ({0})：{1}\u001fLocalization override warning ({0}): {1}": {
+    "en-US": "Localization override warning ({0}): {1}",
+    "zh-CN": "语言包重载警告 ({0})：{1}",
+    "zh-TW": "語言包重載警告 ({0})：{1}",
+    "ja-JP": "言語オーバーライド警告 ({0})：{1}",
+    "ko-KR": "언어 팩 재로드 경고 ({0}): {1}",
+    "ru-RU": "Предупреждение локализации ({0}): {1}",
+    "de-DE": "Sprachdatei-Warnung ({0}): {1}",
+    "fr-FR": "Avertissement traduction ({0}) : {1}",
+    "es-MX": "Aviso de idioma ({0}): {1}",
+    "it-IT": "Avviso traduzione ({0}): {1}",
+    "pt-BR": "Aviso de tradução ({0}): {1}",
+    "pl-PL": "Ostrzeżenie tłumaczenia ({0}): {1}",
+    "tr-TR": "Dil dosyası uyarısı ({0}): {1}"
+  },
   "请按键... (Esc取消)\u001fPress key... (Esc)": {
     "en-US": "Press key... (Esc)",
     "zh-CN": "请按键... (Esc取消)",
@@ -3835,7 +4000,7 @@
     "fr-FR": "Frein dégâts : {0} ({1})",
     "es-MX": "Freno daño: {0} ({1})",
     "it-IT": "Freno danno: {0} ({1})",
-    "pt-BR": "Freno dano: {0} ({1})",
+    "pt-BR": "Redução de dano: {0} ({1})",
     "pl-PL": "Spadek obr.: {0} ({1})",
     "tr-TR": "Hasar kaybı: {0} ({1})"
   },
@@ -3945,12 +4110,12 @@
     "tr-TR": "Fazla"
   },
   "近 30s 伤害趋势\u001f30s Damage Timeline": {
-    "en-US": "30s Trend",
+    "en-US": "30s Damage Timeline",
     "zh-CN": "近 30s 伤害趋势",
     "zh-TW": "近 30s 傷害趨勢",
     "ja-JP": "30秒推移",
     "ko-KR": "최근 30초 피해 추세",
-    "ru-RU": "30с",
+    "ru-RU": "Тренд 30с",
     "de-DE": "30s-Verlauf",
     "fr-FR": "Tendance 30s",
     "es-MX": "Tendencia 30s",
@@ -3988,6 +4153,21 @@
     "pt-BR": "Entre na partida para classificar.",
     "pl-PL": "Wejdź do gry po ranking.",
     "tr-TR": "Sıralama için bir koşuya girin."
+  },
+  "选择界面语言\u001fSelect Interface Language": {
+    "en-US": "Select Interface Language",
+    "zh-CN": "选择界面语言",
+    "zh-TW": "選擇介面語言",
+    "ja-JP": "表示言語を選択",
+    "ko-KR": "인터페이스 언어 선택",
+    "ru-RU": "Выберите язык интерфейса",
+    "de-DE": "Sprache auswählen",
+    "fr-FR": "Choisir la langue",
+    "es-MX": "Seleccionar idioma",
+    "it-IT": "Seleziona lingua",
+    "pt-BR": "Selecionar idioma",
+    "pl-PL": "Wybierz język interfejsu",
+    "tr-TR": "Arayüz Dilini Seçin"
   },
   "遥测与预测引擎\u001fTelemetry & Prediction": {
     "en-US": "Telemetry & Prediction",
@@ -4034,6 +4214,36 @@
     "pl-PL": "Resetuj pozycję HUD",
     "tr-TR": "HUD konumunu sıfırla"
   },
+  "重置工作台布局\u001fReset Window": {
+    "en-US": "Reset Window",
+    "zh-CN": "重置工作台布局",
+    "zh-TW": "重置工作台版面",
+    "ja-JP": "画面位置を初期化",
+    "ko-KR": "창 레이아웃 초기화",
+    "ru-RU": "Сброс окна",
+    "de-DE": "Fenster zurücksetzen",
+    "fr-FR": "Réinit. fenêtre",
+    "es-MX": "Restablecer ventana",
+    "it-IT": "Reimposta finestra",
+    "pt-BR": "Redefinir janela",
+    "pl-PL": "Resetuj okno",
+    "tr-TR": "Pencereyi Sıfırla"
+  },
+  "重置快捷键二次确认 (防误触)\u001fDouble-press to confirm stats reset": {
+    "en-US": "Double-press to confirm stats reset",
+    "zh-CN": "重置快捷键二次确认 (防误触)",
+    "zh-TW": "重置快捷鍵二次確認 (防誤觸)",
+    "ja-JP": "リセットキーは2回押しで確認",
+    "ko-KR": "통계 초기화 키 2회 입력 확인",
+    "ru-RU": "Двойное нажатие для сброса",
+    "de-DE": "Doppeldruck für Statistik-Reset",
+    "fr-FR": "Double appui pour réinit. stats",
+    "es-MX": "Doble pulsación para reiniciar",
+    "it-IT": "Doppio tocco per azzerare",
+    "pt-BR": "Toque duplo para resetar stats",
+    "pl-PL": "Podwójne kliknięcie do resetu",
+    "tr-TR": "Sıfırlama için çift basma onayı"
+  },
   "重置统计按键\u001fReset stats hotkey": {
     "en-US": "Reset stats hotkey",
     "zh-CN": "重置统计按键",
@@ -4063,6 +4273,21 @@
     "pt-BR": "Recarregar",
     "pl-PL": "Przeładuj",
     "tr-TR": "Yenile"
+  },
+  "金\u001fg": {
+    "en-US": "g",
+    "zh-CN": "金",
+    "zh-TW": "金",
+    "ja-JP": "G",
+    "ko-KR": "G",
+    "ru-RU": "з",
+    "de-DE": "G",
+    "fr-FR": "or",
+    "es-MX": "oro",
+    "it-IT": "o",
+    "pt-BR": "o",
+    "pl-PL": "zł",
+    "tr-TR": "a"
   },
   "链\u001fC": {
     "en-US": "C",
@@ -4108,6 +4333,21 @@
     "pt-BR": "Bloquear posição HUD",
     "pl-PL": "Zablokuj pozycję HUD",
     "tr-TR": "HUD konumunu kilitle"
+  },
+  "锁定 HUD 时点击穿透\u001fClick-through HUD when locked": {
+    "en-US": "Click-through HUD when locked",
+    "zh-CN": "锁定 HUD 时点击穿透",
+    "zh-TW": "鎖定 HUD 時點擊穿透",
+    "ja-JP": "HUD固定時はクリック透過",
+    "ko-KR": "HUD 잠금 시 클릭 통과",
+    "ru-RU": "Пропуск кликов при закреплении",
+    "de-DE": "Klick-Durchgang wenn gesperrt",
+    "fr-FR": "Clic traversant si verrouillé",
+    "es-MX": "Clic transparente al bloquear",
+    "it-IT": "Click passante se bloccato",
+    "pt-BR": "Clique transparente ao bloquear",
+    "pl-PL": "Przepuszczaj kliknięcia po blokadzie",
+    "tr-TR": "Kilitliyken HUD tıklama geçirgen"
   },
   "闪避\u001fDash": {
     "en-US": "Dash",
@@ -4213,21 +4453,6 @@
     "pt-BR": "Melhor no slot de maior DPS",
     "pl-PL": "Więcej zysku w głównym gnieździe",
     "tr-TR": "Yüksek DPS yuvasında daha verimli"
-  },
-  "魔法\u001fMagic": {
-    "en-US": "Magic",
-    "zh-CN": "魔法",
-    "zh-TW": "魔法",
-    "ja-JP": "魔法",
-    "ko-KR": "마법",
-    "ru-RU": "Магический",
-    "de-DE": "Magisch",
-    "fr-FR": "Magique",
-    "es-MX": "Mágico",
-    "it-IT": "Magico",
-    "pt-BR": "Mágico",
-    "pl-PL": "Magiczne",
-    "tr-TR": "Büyü"
   },
   "黑暗\u001fDark": {
     "en-US": "Dark",

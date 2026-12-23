@@ -1,0 +1,231 @@
+using System;
+using System.Collections.Generic;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace ShapeOfDreamsSkillControl
+{
+    /// <summary>
+    /// Tab 4: Settings — Telemetry & Prediction switches, 13-Language Popup Picker,
+    /// Hotkeys + F6 confirm guard, HUD click-through / auto-fade / mini-goal / live preview,
+    /// DetailWindowFontSize scaling, and position/size resets.
+    /// </summary>
+    internal sealed class SettingsTabView
+    {
+        private readonly CombatInsightWindow _host;
+        private readonly ShapeOfDreamsSkillControl _mod;
+        private readonly Transform _content;
+        private readonly List<Action> _refreshBindings = new List<Action>();
+
+        private Button _hkToggleBtn;
+        private Button _hkResetBtn;
+        private bool _suppress;
+        private bool _liveHudPreview;
+
+        public bool LiveHudPreviewEnabled { get { return _liveHudPreview; } }
+
+        public SettingsTabView(CombatInsightWindow host, Transform pageRoot)
+        {
+            _host = host;
+            _mod = host.Mod;
+            GameObject scrollGo;
+            UiFactory.ScrollView(pageRoot, "SettingsScroll", out scrollGo, out _content);
+            UiFactory.SetLayout(scrollGo, -1f, -1f, 1f, 1f);
+        }
+
+        public void RebuildControls(int capturingKind)
+        {
+            UiFactory.ClearChildrenImmediateSafe(_content);
+            _refreshBindings.Clear();
+            _hkToggleBtn = null;
+            _hkResetBtn = null;
+
+            ModConfig cfg = _mod.Config;
+
+            GameObject twoCols = UiFactory.Horizontal("TwoCols", _content, 10f, null, TextAnchor.UpperLeft);
+            GameObject colL = UiFactory.Vertical("ColL", twoCols.transform, 6f, null, TextAnchor.UpperLeft);
+            UiFactory.SetLayout(colL, -1f, -1f, 0.5f, 0f);
+            GameObject colR = UiFactory.Vertical("ColR", twoCols.transform, 6f, null, TextAnchor.UpperLeft);
+            UiFactory.SetLayout(colR, -1f, -1f, 0.5f, 0f);
+
+            // Left card: Telemetry & Prediction (dead IncludeTrainingTargets toggle stripped)
+            GameObject c1 = MakeCard(colL.transform, Loc.T("遥测与预测引擎", "Telemetry & Prediction"));
+            AddToggle(c1.transform, Loc.T("启用战斗数据收集", "Enable combat telemetry"), delegate { return cfg.EnableCombatInsight; }, delegate(bool v) { cfg.EnableCombatInsight = v; _mod.Ui.NotifyConfigChanged(); });
+            AddToggle(c1.transform, Loc.T("升级弹窗显示收益预测", "Show upgrade impact preview"), delegate { return cfg.ShowUpgradeImpactPreview; }, delegate(bool v) { cfg.ShowUpgradeImpactPreview = v; });
+            AddToggle(c1.transform, Loc.T("升级弹窗显示全身顺位徽章", "Show Tooltip build-rank badge"), delegate { return cfg.ShowTooltipRankBadge; }, delegate(bool v) { cfg.ShowTooltipRankBadge = v; });
+            AddToggle(c1.transform, Loc.T("掉落/商店精粹显示最佳槽位", "Show ground essence socket advice"), delegate { return cfg.ShowGroundGemAdvice; }, delegate(bool v) { cfg.ShowGroundGemAdvice = v; });
+            AddToggle(c1.transform, Loc.T("显示构筑诊断雷达", "Show build diagnostic radar"), delegate { return cfg.ShowBuildDiagnostics; }, delegate(bool v) { cfg.ShowBuildDiagnostics = v; });
+            AddToggle(c1.transform, Loc.T("普通悬浮窗显示实测数据", "Show live synergy preview"), delegate { return cfg.ShowBuildSynergyPreview; }, delegate(bool v) { cfg.ShowBuildSynergyPreview = v; });
+            AddToggle(c1.transform, Loc.T("记录处理器归因", "Track processor attributions"), delegate { return cfg.TrackProcessorContributions; }, delegate(bool v) { cfg.TrackProcessorContributions = v; });
+            AddToggle(c1.transform, Loc.T("记录公式缩放向量", "Track formula scaling vectors"), delegate { return cfg.TrackFormulaBreakdown; }, delegate(bool v) { cfg.TrackFormulaBreakdown = v; });
+            AddToggle(c1.transform, Loc.T("计入 NoTracking 伤害", "Include NoTracking damage"), delegate { return cfg.IncludeNoTrackingDamage; }, delegate(bool v) { cfg.IncludeNoTrackingDamage = v; });
+            AddToggle(c1.transform, Loc.T("计入环境伤害", "Include environment damage"), delegate { return cfg.IncludeEnvironmentDamage; }, delegate(bool v) { cfg.IncludeEnvironmentDamage = v; });
+            AddToggle(c1.transform, Loc.T("计入友军伤害", "Include friendly damage"), delegate { return cfg.IncludeFriendlyDamage; }, delegate(bool v) { cfg.IncludeFriendlyDamage = v; });
+            AddToggle(c1.transform, Loc.T("计入可破坏物伤害", "Include prop damage"), delegate { return cfg.IncludePropDamage; }, delegate(bool v) { cfg.IncludePropDamage = v; });
+            AddToggle(c1.transform, Loc.T("多人显示玩家名", "Show player names"), delegate { return cfg.IncludePlayerName; }, delegate(bool v) { cfg.IncludePlayerName = v; });
+            AddToggle(c1.transform, Loc.T("显示技术类型名", "Show technical names"), delegate { return cfg.ShowTechnicalSourceNames; }, delegate(bool v) { cfg.ShowTechnicalSourceNames = v; });
+            AddSlider(c1.transform, Loc.T("工作台字号", "Workbench font size"), 11f, 22f, true, "0", delegate { return cfg.DetailWindowFontSize; }, delegate(float v) { cfg.DetailWindowFontSize = v; _mod.Ui.NotifyConfigChanged(); });
+            AddSlider(c1.transform, Loc.T("详情最大行数", "Detail max rows"), 10f, 120f, true, "0", delegate { return cfg.DetailRows; }, delegate(float v) { cfg.DetailRows = Mathf.RoundToInt(v); });
+            AddSlider(c1.transform, Loc.T("联机同步间隔 (秒)", "Sync interval (s)"), 1f, 5f, false, "0.0", delegate { return cfg.MultiplayerSyncInterval; }, delegate(float v) { cfg.MultiplayerSyncInterval = v; });
+
+            // Right card: Language, Hotkeys & HUD
+            GameObject c2 = MakeCard(colR.transform, Loc.T("语言、快捷键与 HUD", "Language, Hotkeys & HUD"));
+
+            // 13-Language popup picker row
+            GameObject langRow = UiFactory.Horizontal("LangRow", c2.transform, 6f, new RectOffset(4, 4, 2, 2), TextAnchor.MiddleLeft);
+            UiFactory.SetLayout(langRow, -1f, 28f, 1f, 0f);
+            TextMeshProUGUI lLbl = UiFactory.Text("Lbl", langRow.transform, Loc.T("界面语言", "Language"), 12.5f, TextAlignmentOptions.MidlineLeft, UiTheme.Text, false, false);
+            LayoutElement lLe = UiFactory.SetLayout(lLbl.gameObject, 100f, -1f, 0.30f, 0f);
+            lLe.minWidth = 76f;
+            Button langBtn = UiFactory.Button("LangPick", langRow.transform, Loc.LanguageDisplayName(cfg.LanguageOverride) + " »", 11.5f, -1f, 24f, delegate
+            {
+                _host.OpenLanguagePicker();
+            });
+            UiFactory.Button("LangReload", langRow.transform, Loc.T("重载语言包", "Reload"), 11f, 88f, 24f, delegate
+            {
+                _mod.ReloadLocalizationOverrides();
+                _host.UpdateStatusText();
+            });
+            _refreshBindings.Add(delegate { UiFactory.SetButtonText(langBtn, Loc.LanguageDisplayName(cfg.LanguageOverride) + " »"); });
+
+            // Hotkeys rows (responsive label widths so ru-RU/de-DE capture prompt fits even at 780px width)
+            GameObject hk1 = UiFactory.Horizontal("HkToggle", c2.transform, 6f, new RectOffset(4, 4, 2, 2), TextAnchor.MiddleLeft);
+            UiFactory.SetLayout(hk1, -1f, 28f, 1f, 0f);
+            TextMeshProUGUI h1Lbl = UiFactory.Text("Lbl", hk1.transform, Loc.T("打开工作台按键", "Workbench hotkey"), 12.5f, TextAlignmentOptions.MidlineLeft, UiTheme.Text, false, false);
+            h1Lbl.enableAutoSizing = true;
+            h1Lbl.fontSizeMin = 9.5f;
+            h1Lbl.fontSizeMax = 12.5f;
+            LayoutElement h1Le = UiFactory.SetLayout(h1Lbl.gameObject, 150f, -1f, 0.45f, 0f);
+            h1Le.minWidth = 110f;
+            _hkToggleBtn = UiFactory.Button("HkToggleBtn", hk1.transform, cfg.ToggleWindowKey.ToString(), 11.5f, -1f, 24f, delegate
+            {
+                _host.ToggleHotkeyCapture(1);
+            });
+            UiFactory.SetLayout(_hkToggleBtn.gameObject, 120f, 24f, 0.55f, 0f);
+
+            GameObject hk2 = UiFactory.Horizontal("HkReset", c2.transform, 6f, new RectOffset(4, 4, 2, 2), TextAnchor.MiddleLeft);
+            UiFactory.SetLayout(hk2, -1f, 28f, 1f, 0f);
+            TextMeshProUGUI h2Lbl = UiFactory.Text("Lbl", hk2.transform, Loc.T("重置统计按键", "Reset stats hotkey"), 12.5f, TextAlignmentOptions.MidlineLeft, UiTheme.Text, false, false);
+            h2Lbl.enableAutoSizing = true;
+            h2Lbl.fontSizeMin = 9.5f;
+            h2Lbl.fontSizeMax = 12.5f;
+            LayoutElement h2Le = UiFactory.SetLayout(h2Lbl.gameObject, 150f, -1f, 0.45f, 0f);
+            h2Le.minWidth = 110f;
+            _hkResetBtn = UiFactory.Button("HkResetBtn", hk2.transform, cfg.ResetStatsKey.ToString(), 11.5f, -1f, 24f, delegate
+            {
+                _host.ToggleHotkeyCapture(2);
+            });
+            UiFactory.SetLayout(_hkResetBtn.gameObject, 120f, 24f, 0.55f, 0f);
+
+            AddToggle(c2.transform, Loc.T("重置快捷键二次确认 (防误触)", "Double-press to confirm stats reset"), delegate { return cfg.ConfirmF6Reset; }, delegate(bool v) { cfg.ConfirmF6Reset = v; });
+            AddToggle(c2.transform, Loc.T("显示常驻悬浮 HUD", "Show pinned HUD"), delegate { return cfg.ShowPinnedPanel; }, delegate(bool v) { cfg.ShowPinnedPanel = v; _mod.Ui.NotifyConfigChanged(); });
+            AddToggle(c2.transform, Loc.T("设置页实时预览 HUD", "Live preview HUD while editing"), delegate { return _liveHudPreview; }, delegate(bool v) { _liveHudPreview = v; _mod.Ui.NotifyConfigChanged(); });
+            AddToggle(c2.transform, Loc.T("锁定 HUD 位置（防误拖）", "Lock HUD position"), delegate { return cfg.HudLocked; }, delegate(bool v) { cfg.HudLocked = v; _mod.Ui.NotifyConfigChanged(); });
+            AddToggle(c2.transform, Loc.T("锁定 HUD 时点击穿透", "Click-through HUD when locked"), delegate { return cfg.HudLockedClickThrough; }, delegate(bool v) { cfg.HudLockedClickThrough = v; _mod.Ui.NotifyConfigChanged(); });
+            AddToggle(c2.transform, Loc.T("脱战自动淡化 HUD", "Fade HUD out of combat"), delegate { return cfg.HudOutOfCombatFade; }, delegate(bool v) { cfg.HudOutOfCombatFade = v; _mod.Ui.NotifyConfigChanged(); });
+            AddToggle(c2.transform, Loc.T("极简 HUD 固定 #1 升级目标", "Pin #1 upgrade goal on Mini HUD"), delegate { return cfg.PinTopUpgradeOnMiniHud; }, delegate(bool v) { cfg.PinTopUpgradeOnMiniHud = v; _mod.Ui.NotifyConfigChanged(); });
+
+            GameObject modeRow = UiFactory.Horizontal("BarColorRow", c2.transform, 6f, new RectOffset(4, 4, 2, 2), TextAnchor.MiddleLeft);
+            UiFactory.SetLayout(modeRow, -1f, 28f, 1f, 0f);
+            TextMeshProUGUI mcLbl = UiFactory.Text("Lbl", modeRow.transform, Loc.T("HUD 进度条配色", "HUD Bar Colors"), 12.5f, TextAlignmentOptions.MidlineLeft, UiTheme.Text, false, false);
+            mcLbl.enableAutoSizing = true;
+            mcLbl.fontSizeMin = 9.5f;
+            mcLbl.fontSizeMax = 12.5f;
+            LayoutElement mcLe = UiFactory.SetLayout(mcLbl.gameObject, 130f, -1f, 0.40f, 0f);
+            mcLe.minWidth = 96f;
+            Button cCausal = UiFactory.Button("BarCausal", modeRow.transform, Loc.T("因果构成", "Causal"), 11.5f, -1f, 24f, null);
+            Button cType = UiFactory.Button("BarType", modeRow.transform, Loc.T("伤害类型", "Dmg Type"), 11.5f, -1f, 24f, null);
+            cCausal.onClick.AddListener(delegate { cfg.HudBarColorMode = HudBarColorModes.Causal; UiFactory.SetButtonSelected(cCausal, true); UiFactory.SetButtonSelected(cType, false); _mod.Ui.NotifyConfigChanged(); });
+            cType.onClick.AddListener(delegate { cfg.HudBarColorMode = HudBarColorModes.DamageType; UiFactory.SetButtonSelected(cCausal, false); UiFactory.SetButtonSelected(cType, true); _mod.Ui.NotifyConfigChanged(); });
+            _refreshBindings.Add(delegate
+            {
+                bool isCausal = cfg.HudBarColorMode == HudBarColorModes.Causal;
+                UiFactory.SetButtonSelected(cCausal, isCausal);
+                UiFactory.SetButtonSelected(cType, !isCausal);
+            });
+
+            AddSlider(c2.transform, Loc.T("HUD 宽度", "HUD width"), 340f, 680f, true, "0", delegate { return cfg.PanelWidth; }, delegate(float v) { cfg.PanelWidth = v; _mod.Ui.NotifyConfigChanged(); });
+            AddSlider(c2.transform, Loc.T("HUD 不透明度", "HUD opacity"), 0.30f, 0.98f, false, "0.00", delegate { return cfg.PanelOpacity; }, delegate(float v) { cfg.PanelOpacity = v; _mod.Ui.NotifyConfigChanged(); });
+            AddSlider(c2.transform, Loc.T("脱战淡化透明度", "Out-of-combat HUD opacity"), 0.10f, 0.90f, false, "0.00", delegate { return cfg.HudOutOfCombatOpacity; }, delegate(float v) { cfg.HudOutOfCombatOpacity = v; _mod.Ui.NotifyConfigChanged(); });
+            AddSlider(c2.transform, Loc.T("HUD 最大行数", "HUD max rows"), 3f, 14f, true, "0", delegate { return cfg.PanelRows; }, delegate(float v) { cfg.PanelRows = Mathf.RoundToInt(v); _mod.Ui.NotifyConfigChanged(); });
+
+            GameObject resetPosRow = UiFactory.Horizontal("ResetPos", c2.transform, 8f, new RectOffset(4, 4, 6, 2), TextAnchor.MiddleLeft);
+            UiFactory.SetLayout(resetPosRow, -1f, 28f, 1f, 0f);
+            UiFactory.Button("ResetHudPos", resetPosRow.transform, Loc.T("重置 HUD 到右上默认位", "Reset HUD Position"), 11.5f, -1f, 26f, delegate
+            {
+                cfg.HasHudPosition = false;
+                cfg.HudLocked = false;
+                _mod.Ui.NotifyConfigChanged();
+                RefreshControlsFromConfig();
+                _mod.SetStatus(Loc.T("HUD 已恢复默认右上位置。", "HUD position reset."));
+                _host.UpdateStatusText();
+            });
+            UiFactory.Button("ResetWinPos", resetPosRow.transform, Loc.T("重置工作台布局", "Reset Window"), 11.5f, -1f, 26f, delegate
+            {
+                _host.ResetWindowLayout();
+            });
+
+            // Always sync button highlights immediately after rebuild so BarCausal/BarType stay selected!
+            RefreshControlsFromConfig();
+            RefreshHotkeyButtons(capturingKind);
+        }
+
+        public void RefreshControlsFromConfig()
+        {
+            _suppress = true;
+            try
+            {
+                for (int i = 0; i < _refreshBindings.Count; i++) _refreshBindings[i]();
+            }
+            finally { _suppress = false; }
+        }
+
+        public void RefreshHotkeyButtons(int capturingKind)
+        {
+            if (_hkToggleBtn != null)
+            {
+                UiFactory.SetButtonText(_hkToggleBtn, capturingKind == 1
+                    ? Loc.T("请按键... (Esc取消)", "Press key... (Esc)")
+                    : _mod.Config.ToggleWindowKey.ToString());
+                UiFactory.SetButtonSelected(_hkToggleBtn, capturingKind == 1);
+            }
+            if (_hkResetBtn != null)
+            {
+                UiFactory.SetButtonText(_hkResetBtn, capturingKind == 2
+                    ? Loc.T("请按键... (Esc取消)", "Press key... (Esc)")
+                    : _mod.Config.ResetStatsKey.ToString());
+                UiFactory.SetButtonSelected(_hkResetBtn, capturingKind == 2);
+            }
+        }
+
+        private static GameObject MakeCard(Transform parent, string title)
+        {
+            GameObject card = UiFactory.Card("Card_" + title, parent, UiTheme.SurfaceCard, false);
+            VerticalLayoutGroup vl = card.AddComponent<VerticalLayoutGroup>();
+            vl.spacing = 4f;
+            vl.padding = new RectOffset(12, 12, 10, 12);
+            vl.childControlWidth = true;
+            vl.childControlHeight = true;
+            vl.childForceExpandWidth = true;
+            vl.childForceExpandHeight = false;
+            UiFactory.Text("Title", card.transform, title, 13.5f, TextAlignmentOptions.MidlineLeft, UiTheme.Accent, true, false);
+            UiFactory.Divider(card.transform, 1f);
+            return card;
+        }
+
+        private void AddToggle(Transform parent, string label, Func<bool> getter, Action<bool> setter)
+        {
+            TextMeshProUGUI lbl;
+            Toggle t = UiFactory.ToggleRow(parent, label, 12.5f, getter, delegate(bool v) { if (!_suppress) setter(v); }, out lbl);
+            _refreshBindings.Add(delegate { t.isOn = getter(); });
+        }
+
+        private void AddSlider(Transform parent, string label, float min, float max, bool whole, string fmt, Func<float> getter, Action<float> setter)
+        {
+            TextMeshProUGUI lbl, val;
+            Slider s = UiFactory.SliderRow(parent, label, min, max, whole, fmt, 12.5f, getter, delegate(float v) { if (!_suppress) setter(v); }, out lbl, out val);
+            _refreshBindings.Add(delegate { float cur = getter(); s.value = cur; val.text = cur.ToString(fmt); });
+        }
+    }
+}

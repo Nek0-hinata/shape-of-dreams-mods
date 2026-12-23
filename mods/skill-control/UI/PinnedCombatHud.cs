@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -7,10 +8,11 @@ using UnityEngine.UI;
 
 namespace ShapeOfDreamsSkillControl
 {
-    internal sealed class HudRowHoverTrigger : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
+    internal sealed class HudRowHoverTrigger : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, IPointerClickHandler
     {
         public Action OnEnter;
         public Action OnExit;
+        public Action OnClick;
 
         public void OnPointerEnter(PointerEventData eventData)
         {
@@ -21,22 +23,33 @@ namespace ShapeOfDreamsSkillControl
         {
             if (OnExit != null) OnExit();
         }
+
+        public void OnPointerClick(PointerEventData eventData)
+        {
+            if (eventData != null && eventData.button == PointerEventData.InputButton.Left && OnClick != null)
+            {
+                OnClick();
+            }
+        }
     }
 
     /// <summary>
     /// Adaptive 3-mode draggable Dream-Prism HUD:
-    /// - Minimal: 1-line KPI + 30s sparkline (~84px tall)
-    /// - Standard: compact native-icon rows with causal/type bars + hover micro-card
+    /// - Minimal: 1-line KPI + 30s sparkline + optional #1 pinned upgrade goal
+    /// - Standard: compact native-icon rows with causal/type bars + click-to-inspect + hover micro-card
     /// - Support: healing/shield/absorb/taken rows
-    /// ContentSizeFitter hugs active rows so zero empty dead panel appears.
+    /// Supports locked click-through, out-of-combat smooth fade, and ultrawide safe bounds.
     /// </summary>
     internal sealed class PinnedCombatHud
     {
         private readonly ShapeOfDreamsSkillControl _mod;
         private readonly RectTransform _canvasRect;
+        private readonly Action<string, string> _onInspectSlot;
         private readonly GameObject _root;
         private readonly RectTransform _rect;
+        private readonly CanvasGroup _rootGroup;
         private readonly Image _bg;
+        private readonly Image _headerHit;
         private readonly RuntimeWindowDragHandle _drag;
 
         private readonly TextMeshProUGUI _title;
@@ -50,7 +63,10 @@ namespace ShapeOfDreamsSkillControl
         private readonly GameObject _sparkWrap;
         private readonly DpsSparklineGraphic _spark;
         private readonly TextMeshProUGUI _sparkPeak;
+        private readonly GameObject _miniGoalWrap;
+        private readonly TextMeshProUGUI _miniGoalText;
         private readonly GameObject _rowsContainer;
+        private readonly CanvasGroup _rowsGroup;
         private readonly Transform _rowsParent;
         private readonly TextMeshProUGUI _empty;
         private readonly float[] _timelineBuf = new float[30];
@@ -58,7 +74,7 @@ namespace ShapeOfDreamsSkillControl
         private readonly List<HudRow> _pool = new List<HudRow>();
         private readonly List<Entry> _currentEntries = new List<Entry>();
 
-        // Hover drill-down micro-card anchored immediately left of the HUD
+        // Hover drill-down micro-card anchored next to HUD
         private readonly GameObject _hoverCard;
         private readonly RectTransform _hoverRect;
         private readonly Image _hoverIconBorder;
@@ -68,6 +84,29 @@ namespace ShapeOfDreamsSkillControl
         private readonly TextMeshProUGUI _hoverSub;
         private readonly TextMeshProUGUI _hoverBody;
         private int _hoveredIndex = -1;
+
+        // Dirty-check state for ApplyLayoutIfNeeded (prevents per-frame drag snap-back!)
+        private bool _layoutDirty = true;
+        private Vector2 _lastCanvasSize;
+        private float _lastAppliedHeight;
+        private float _lastPanelWidth;
+        private float _lastPanelTop;
+        private float _lastPanelRight;
+        private float _lastOpacity;
+        private float _lastTitleFont;
+        private float _lastBodyFont;
+        private float _lastSubFont;
+        private float _lastRowHeight;
+        private bool _lastHasPos;
+        private float _lastPosX;
+        private float _lastPosY;
+        private bool _lastLocked;
+        private bool _lastClickThrough;
+        private KeyCode _lastToggleKey;
+
+        // Cached Mini-HUD top upgrade goal
+        private string _miniGoalCacheKey;
+        private string _miniGoalCachedText;
 
         private sealed class HudRow
         {
@@ -89,10 +128,6 @@ namespace ShapeOfDreamsSkillControl
         {
             public string Label;
             public string Sub;
-            public string PlayerKey;
-            public string RootSkillKey;
-            public int RootSkillSlot;
-            public int ConfigIndex;
             public float Value;
             public float Share;
             public float S0;
@@ -104,10 +139,16 @@ namespace ShapeOfDreamsSkillControl
             public UiIconInfo IconInfo;
         }
 
-        public PinnedCombatHud(ShapeOfDreamsSkillControl mod, Transform canvasParent, RectTransform canvasRect, Action onOpenDetail)
+        public PinnedCombatHud(
+            ShapeOfDreamsSkillControl mod,
+            Transform canvasParent,
+            RectTransform canvasRect,
+            Action onOpenDetail,
+            Action<string, string> onInspectSlot)
         {
             _mod = mod;
             _canvasRect = canvasRect;
+            _onInspectSlot = onInspectSlot;
 
             _root = UiFactory.Panel("PinnedCombatHud", canvasParent, UiTheme.Surface, true, true);
             _rect = _root.GetComponent<RectTransform>();
@@ -115,6 +156,8 @@ namespace ShapeOfDreamsSkillControl
             _rect.anchorMax = new Vector2(1f, 1f);
             _rect.pivot = new Vector2(1f, 1f);
             _bg = _root.GetComponent<Image>();
+            _rootGroup = _root.AddComponent<CanvasGroup>();
+            _rootGroup.alpha = 1f;
             Outline outline = _root.AddComponent<Outline>();
             outline.effectColor = UiTheme.Border;
             outline.effectDistance = new Vector2(1f, -1f);
@@ -133,12 +176,12 @@ namespace ShapeOfDreamsSkillControl
 
             UiFactory.TopAccentBar(_root.transform, 2f);
 
-            // Draggable Header
-            GameObject header = UiFactory.Horizontal("Header", _root.transform, 4f, null, TextAnchor.MiddleLeft);
+            // Draggable Header (compact button widths so Title stays readable even at 340px width)
+            GameObject header = UiFactory.Horizontal("Header", _root.transform, 3f, null, TextAnchor.MiddleLeft);
             UiFactory.SetLayout(header, -1f, 24f, 1f, 0f);
-            Image headerHit = header.AddComponent<Image>();
-            headerHit.color = new Color(0f, 0f, 0f, 0f);
-            headerHit.raycastTarget = true;
+            _headerHit = header.AddComponent<Image>();
+            _headerHit.color = new Color(0f, 0f, 0f, 0f);
+            _headerHit.raycastTarget = true;
             _drag = header.AddComponent<RuntimeWindowDragHandle>();
             _drag.Target = _rect;
             _drag.Bounds = _canvasRect;
@@ -147,39 +190,47 @@ namespace ShapeOfDreamsSkillControl
                 _mod.Config.HasHudPosition = true;
                 _mod.Config.HudPositionX = pos.x;
                 _mod.Config.HudPositionY = pos.y;
+                _lastHasPos = true;
+                _lastPosX = pos.x;
+                _lastPosY = pos.y;
                 PositionHoverCard();
             };
 
             _title = UiFactory.Text("Title", header.transform, string.Empty, 14f, TextAlignmentOptions.MidlineLeft, UiTheme.Accent, true, false);
+            _title.enableAutoSizing = true;
+            _title.fontSizeMin = 9.5f;
+            _title.fontSizeMax = 14f;
             UiFactory.SetLayout(_title.gameObject, -1f, -1f, 1f, 0f);
 
             for (int i = 0; i < 3; i++)
             {
                 int idx = i;
-                _scopeButtons[i] = UiFactory.Button("Scope" + i, header.transform, string.Empty, 10f, 48f, 21f, delegate
+                _scopeButtons[i] = UiFactory.Button("Scope" + i, header.transform, string.Empty, 10f, 42f, 21f, delegate
                 {
                     _mod.Config.PinnedScope = ScopeKeys.FromIndex(idx);
+                    HideHoverPreview();
                     RefreshButtons();
-                    RefreshData();
+                    RefreshData(true);
                 });
             }
 
-            _modeBtn = UiFactory.Button("ModeBtn", header.transform, string.Empty, 10f, 46f, 21f, delegate
+            _modeBtn = UiFactory.Button("ModeBtn", header.transform, string.Empty, 10f, 42f, 21f, delegate
             {
                 _mod.Config.HudMode = HudModes.Next(_mod.Config.HudMode);
                 HideHoverPreview();
                 RefreshButtons();
-                RefreshData();
+                RefreshData(true);
             });
 
-            _lockBtn = UiFactory.Button("LockBtn", header.transform, string.Empty, 10f, 30f, 21f, delegate
+            _lockBtn = UiFactory.Button("LockBtn", header.transform, string.Empty, 10f, 24f, 21f, delegate
             {
                 _mod.Config.HudLocked = !_mod.Config.HudLocked;
-                _drag.DragEnabled = !_mod.Config.HudLocked;
+                _layoutDirty = true;
+                ApplyLayoutIfNeeded();
                 RefreshButtons();
             });
 
-            _openBtn = UiFactory.Button("OpenBtn", header.transform, "F7", 10f, 34f, 21f, onOpenDetail);
+            _openBtn = UiFactory.Button("OpenBtn", header.transform, UiFactory.ShortKeyName(_mod.Config.ToggleWindowKey), 10f, 30f, 21f, onOpenDetail);
 
             // KPI line + sub line
             _summary = UiFactory.Text("Summary", _root.transform, string.Empty, 12.5f, TextAlignmentOptions.MidlineLeft, UiTheme.Text, false, false);
@@ -206,19 +257,27 @@ namespace ShapeOfDreamsSkillControl
             spkRt.offsetMin = new Vector2(4f, -13f);
             spkRt.offsetMax = new Vector2(-5f, -1f);
 
+            // Pinned #1 Upgrade Goal strip (Minimal mode)
+            _miniGoalWrap = UiFactory.Card("MiniGoal", _root.transform, new Color(0.08f, 0.11f, 0.145f, 0.85f), false);
+            UiFactory.SetLayout(_miniGoalWrap, -1f, 21f, 1f, 0f);
+            _miniGoalText = UiFactory.Text("GoalTxt", _miniGoalWrap.transform, string.Empty, 10.5f, TextAlignmentOptions.MidlineLeft, UiTheme.Gold, false, false);
+            UiFactory.Stretch(_miniGoalText.rectTransform, 6f, 1f);
+            _miniGoalWrap.SetActive(false);
+
             // Adaptive rows container (hidden in Minimal mode)
             _rowsContainer = UiFactory.Vertical("Rows", _root.transform, 3f, new RectOffset(0, 0, 2, 0), TextAnchor.UpperLeft);
+            _rowsGroup = _rowsContainer.AddComponent<CanvasGroup>();
             _rowsParent = _rowsContainer.transform;
             _empty = UiFactory.Text("Empty", _rowsParent, string.Empty, 11f, TextAlignmentOptions.Center, UiTheme.TextMuted, false, false);
             UiFactory.SetLayout(_empty.gameObject, -1f, 28f, 1f, 0f);
 
-            // Floating hover drill-down micro-card (sibling of HUD on canvas, non-blocking)
+            // Floating hover drill-down micro-card (sibling of HUD on HUD canvas, non-blocking)
             _hoverCard = UiFactory.Panel("HudHoverCard", canvasParent, new Color(0.035f, 0.048f, 0.072f, 0.97f), true, false);
             _hoverRect = _hoverCard.GetComponent<RectTransform>();
             _hoverRect.anchorMin = new Vector2(1f, 1f);
             _hoverRect.anchorMax = new Vector2(1f, 1f);
             _hoverRect.pivot = new Vector2(1f, 1f);
-            _hoverRect.sizeDelta = new Vector2(280f, 140f);
+            _hoverRect.sizeDelta = new Vector2(284f, 140f);
             Outline hOut = _hoverCard.AddComponent<Outline>();
             hOut.effectColor = UiTheme.Accent;
             hOut.effectDistance = new Vector2(1f, -1f);
@@ -247,7 +306,12 @@ namespace ShapeOfDreamsSkillControl
             _hoverCard.SetActive(false);
 
             RefreshLocalization();
-            ApplyLayout();
+            ApplyLayoutIfNeeded();
+        }
+
+        public void MarkLayoutDirty()
+        {
+            _layoutDirty = true;
         }
 
         public void SetVisible(bool visible)
@@ -256,36 +320,105 @@ namespace ShapeOfDreamsSkillControl
             if (!visible) HideHoverPreview();
         }
 
+        public void UpdateFade(bool anyInCombat, bool forceFullAlpha)
+        {
+            ModConfig cfg = _mod.Config;
+            float target = (cfg.HudOutOfCombatFade && !anyInCombat && !forceFullAlpha)
+                ? Mathf.Clamp(cfg.HudOutOfCombatOpacity, 0.10f, 0.90f)
+                : 1f;
+            if (Math.Abs(_rootGroup.alpha - target) < 0.005f)
+            {
+                _rootGroup.alpha = target;
+            }
+            else
+            {
+                _rootGroup.alpha = Mathf.MoveTowards(_rootGroup.alpha, target, Time.unscaledDeltaTime * 2.5f);
+            }
+        }
+
         public void RefreshLocalization()
         {
             _title.text = Loc.T("战斗洞察", "INSIGHT");
             _empty.text = Loc.T("等待战斗结算数据", "Waiting for combat data");
             for (int i = 0; i < 3; i++)
             {
-                TextMeshProUGUI lbl = _scopeButtons[i].GetComponentInChildren<TextMeshProUGUI>(true);
-                if (lbl != null) lbl.text = Loc.Scope(ScopeKeys.FromIndex(i));
+                UiFactory.SetButtonText(_scopeButtons[i], Loc.Scope(ScopeKeys.FromIndex(i)));
             }
+            _miniGoalCacheKey = null;
             RefreshButtons();
         }
 
-        public void ApplyLayout()
+        public void ApplyLayoutIfNeeded()
         {
+            // Never overwrite anchoredPosition while the user is actively dragging!
+            if (_drag != null && _drag.IsDragging) return;
+
             ModConfig cfg = _mod.Config;
+            Vector2 canvasSize = _canvasRect.rect.size;
+            float curHeight = _rect.rect.height;
+
+            bool changed = _layoutDirty
+                || Math.Abs(canvasSize.x - _lastCanvasSize.x) > 0.5f
+                || Math.Abs(canvasSize.y - _lastCanvasSize.y) > 0.5f
+                || Math.Abs(curHeight - _lastAppliedHeight) > 1f
+                || Math.Abs(cfg.PanelWidth - _lastPanelWidth) > 0.5f
+                || Math.Abs(cfg.PanelTop - _lastPanelTop) > 0.5f
+                || Math.Abs(cfg.PanelRight - _lastPanelRight) > 0.5f
+                || Math.Abs(cfg.PanelOpacity - _lastOpacity) > 0.005f
+                || Math.Abs(cfg.PanelTitleFontSize - _lastTitleFont) > 0.1f
+                || Math.Abs(cfg.PanelFontSize - _lastBodyFont) > 0.1f
+                || Math.Abs(cfg.PanelSubFontSize - _lastSubFont) > 0.1f
+                || Math.Abs(cfg.PanelRowHeight - _lastRowHeight) > 0.5f
+                || cfg.HasHudPosition != _lastHasPos
+                || Math.Abs(cfg.HudPositionX - _lastPosX) > 0.5f
+                || Math.Abs(cfg.HudPositionY - _lastPosY) > 0.5f
+                || cfg.HudLocked != _lastLocked
+                || cfg.HudLockedClickThrough != _lastClickThrough
+                || cfg.ToggleWindowKey != _lastToggleKey;
+
+            if (!changed) return;
+
+            _layoutDirty = false;
             cfg.Normalize();
-            float w = Mathf.Min(cfg.PanelWidth, Mathf.Max(340f, _canvasRect.rect.width - 16f));
+
+            _lastCanvasSize = canvasSize;
+            _lastAppliedHeight = curHeight;
+            _lastPanelWidth = cfg.PanelWidth;
+            _lastPanelTop = cfg.PanelTop;
+            _lastPanelRight = cfg.PanelRight;
+            _lastOpacity = cfg.PanelOpacity;
+            _lastTitleFont = cfg.PanelTitleFontSize;
+            _lastBodyFont = cfg.PanelFontSize;
+            _lastSubFont = cfg.PanelSubFontSize;
+            _lastRowHeight = cfg.PanelRowHeight;
+            _lastHasPos = cfg.HasHudPosition;
+            _lastPosX = cfg.HudPositionX;
+            _lastPosY = cfg.HudPositionY;
+            _lastLocked = cfg.HudLocked;
+            _lastClickThrough = cfg.HudLockedClickThrough;
+            _lastToggleKey = cfg.ToggleWindowKey;
+
+            float w = Mathf.Min(cfg.PanelWidth, Mathf.Max(340f, canvasSize.x - 16f));
             _rect.sizeDelta = new Vector2(w, _rect.sizeDelta.y);
             if (cfg.HasHudPosition)
             {
                 _rect.anchoredPosition = new Vector2(cfg.HudPositionX, cfg.HudPositionY);
-                _drag.ClampToBounds();
             }
             else
             {
                 _rect.anchoredPosition = new Vector2(-cfg.PanelRight, -cfg.PanelTop);
             }
+            _drag.ClampToBounds();
+
+            bool clickThrough = cfg.HudLocked && cfg.HudLockedClickThrough;
             _drag.DragEnabled = !cfg.HudLocked;
+            _bg.raycastTarget = !clickThrough;
+            _headerHit.raycastTarget = !clickThrough;
+            _rowsGroup.blocksRaycasts = !clickThrough;
+            if (clickThrough) HideHoverPreview();
+
             _bg.color = new Color(UiTheme.Surface.r, UiTheme.Surface.g, UiTheme.Surface.b, cfg.PanelOpacity);
-            _title.fontSize = Math.Max(12f, cfg.PanelTitleFontSize - 1f);
+            _title.fontSizeMax = Math.Max(12f, cfg.PanelTitleFontSize - 1f);
             _summary.fontSize = Math.Max(11f, cfg.PanelFontSize - 0.5f);
             _subSummary.fontSize = Math.Max(9.5f, cfg.PanelSubFontSize - 0.5f);
             for (int i = 0; i < _pool.Count; i++)
@@ -296,10 +429,11 @@ namespace ShapeOfDreamsSkillControl
                 _pool[i].Sub.fontSize = Math.Max(9.5f, cfg.PanelSubFontSize - 0.5f);
                 _pool[i].Share.fontSize = Math.Max(9.5f, cfg.PanelSubFontSize - 0.5f);
             }
+            UiFactory.SetButtonText(_openBtn, UiFactory.ShortKeyName(cfg.ToggleWindowKey));
             if (_hoverCard.activeSelf) PositionHoverCard();
         }
 
-        public void RefreshData()
+        public void RefreshData(bool revisionChanged)
         {
             ModConfig cfg = _mod.Config;
             ScopeSummary sum = _mod.Combat.GetSummary(cfg.PinnedScope);
@@ -325,6 +459,7 @@ namespace ShapeOfDreamsSkillControl
                     Loc.T("承伤", "Taken"), UiFactory.FormatAmount(sum.DamageTaken));
                 _subSummary.gameObject.SetActive(true);
                 _sparkWrap.SetActive(false);
+                _miniGoalWrap.SetActive(false);
             }
             else if (isMinimal)
             {
@@ -336,6 +471,7 @@ namespace ShapeOfDreamsSkillControl
                 _subSummary.gameObject.SetActive(false);
                 _sparkWrap.SetActive(true);
                 UiFactory.SetLayout(_sparkWrap, -1f, 38f, 1f, 0f);
+                UpdateMiniUpgradeGoal(cfg);
             }
             else
             {
@@ -353,6 +489,7 @@ namespace ShapeOfDreamsSkillControl
                 _subSummary.gameObject.SetActive(true);
                 _sparkWrap.SetActive(true);
                 UiFactory.SetLayout(_sparkWrap, -1f, 34f, 1f, 0f);
+                _miniGoalWrap.SetActive(false);
             }
 
             if (isMinimal)
@@ -368,7 +505,10 @@ namespace ShapeOfDreamsSkillControl
             _currentEntries.Clear();
             _currentEntries.AddRange(entries);
 
-            int count = Math.Min(cfg.PanelRows, entries.Count);
+            // Cap visible rows safely on ultrawide/short viewports so HUD cannot grow taller than the canvas.
+            float canvasH = Math.Max(420f, _canvasRect.rect.height);
+            int maxFitRows = Math.Max(2, (int)((canvasH - 160f) / Math.Max(36f, cfg.PanelRowHeight + 3f)));
+            int count = Math.Min(Math.Min(cfg.PanelRows, maxFitRows), entries.Count);
             EnsurePool(count);
 
             for (int i = 0; i < _pool.Count; i++)
@@ -395,9 +535,64 @@ namespace ShapeOfDreamsSkillControl
             }
         }
 
+        private void UpdateMiniUpgradeGoal(ModConfig cfg)
+        {
+            if (!cfg.PinTopUpgradeOnMiniHud || DewPlayer.local == null || DewPlayer.local.hero == null)
+            {
+                _miniGoalWrap.SetActive(false);
+                return;
+            }
+
+            DewPlayer local = DewPlayer.local;
+            string pk = IdentityResolver.PlayerKey(local);
+            PlayerEpochSnapshot ep = _mod.Combat.Epochs.GetSnapshot(pk);
+            int epVer = ep != null ? ep.EpochVersion : -1;
+            int dust = 0;
+            try { dust = local.dreamDust; } catch { }
+
+            string key = pk + ":" + epVer + ":" + dust + ":" + cfg.AdvisorGemQualityStep + ":" + cfg.AdvisorSortMode + ":" + Loc.CurrentLanguage();
+            if (!string.Equals(key, _miniGoalCacheKey, StringComparison.Ordinal))
+            {
+                _miniGoalCacheKey = key;
+                _miniGoalCachedText = string.Empty;
+                List<UpgradeRecommendation> ranked = _mod.Predictor.RankBuildUpgrades(local, 1, cfg.AdvisorGemQualityStep, cfg.AdvisorSortMode);
+                if (ranked != null && ranked.Count > 0)
+                {
+                    UpgradeRecommendation top = ranked[0];
+                    string slotTag = "[" + SkillSlotIds.Label(top.Slot) + "]";
+                    string step = top.IsSkill ? "+1" : ("+" + (top.NextValue - top.CurrentValue) + "%");
+                    string gain = top.Report != null && top.Report.WholeBuildDpsPercent.HasValue
+                        ? top.Report.WholeBuildDpsPercent.Value.ToString("+0.#;-0.#;0") + "%"
+                        : (top.ScorePercent.ToString("+0.#;-0.#;0") + "%");
+                    string costPart = string.Empty;
+                    if (top.DreamDustCost > 0)
+                    {
+                        string costCol = dust >= top.DreamDustCost ? "#70eb8f" : "#ffd65c";
+                        costPart = string.Format(" · <color={0}>{1}/{2}{3}</color>", costCol, dust, top.DreamDustCost, Loc.T("尘", " dust"));
+                    }
+                    _miniGoalCachedText = string.Format(
+                        "★ {0} {1} {2} <color=#70eb8f>({3})</color>{4}",
+                        slotTag,
+                        UiFactory.Trim(top.DisplayName, 14),
+                        step,
+                        gain,
+                        costPart);
+                }
+            }
+
+            bool hasGoal = !string.IsNullOrEmpty(_miniGoalCachedText);
+            _miniGoalWrap.SetActive(hasGoal);
+            if (hasGoal) _miniGoalText.text = _miniGoalCachedText;
+        }
+
         internal void ShowHoverPreviewForRow(int index)
         {
             if (index < 0 || index >= _currentEntries.Count || _mod.Config.HudMode == HudModes.Minimal)
+            {
+                HideHoverPreview();
+                return;
+            }
+            if (_mod.Config.HudLocked && _mod.Config.HudLockedClickThrough)
             {
                 HideHoverPreview();
                 return;
@@ -416,17 +611,41 @@ namespace ShapeOfDreamsSkillControl
             if (_hoverCard != null && _hoverCard.activeSelf) _hoverCard.SetActive(false);
         }
 
+        private void HandleRowClick(int index)
+        {
+            if (_onInspectSlot == null || index < 0 || index >= _currentEntries.Count) return;
+            Entry e = _currentEntries[index];
+            if (e.SlotRow != null)
+            {
+                HideHoverPreview();
+                _onInspectSlot(e.SlotRow.Key, e.SlotRow.PlayerKey);
+            }
+        }
+
         private void PositionHoverCard()
         {
-            if (_hoverRect == null || _rect == null) return;
+            if (_hoverRect == null || _rect == null || !_hoverCard.activeSelf) return;
+            LayoutRebuilder.ForceRebuildLayoutImmediate(_hoverRect);
+
             Vector2 pos = _rect.anchoredPosition;
-            float x = pos.x - _rect.rect.width - 8f;
-            float minX = -_canvasRect.rect.width + _hoverRect.sizeDelta.x + 8f;
+            float hudW = _rect.rect.width > 1f ? _rect.rect.width : _rect.sizeDelta.x;
+            float hovW = _hoverRect.rect.width > 1f ? _hoverRect.rect.width : _hoverRect.sizeDelta.x;
+            float hovH = _hoverRect.rect.height > 1f ? _hoverRect.rect.height : _hoverRect.sizeDelta.y;
+            float canvasW = _canvasRect.rect.width;
+            float canvasH = _canvasRect.rect.height;
+
+            // Default: anchor right edge of hover card 8px left of HUD left edge.
+            float x = pos.x - hudW - 8f;
+            float minX = -canvasW + hovW + 8f;
             if (x < minX)
             {
-                x = pos.x + _rect.rect.width + 8f;
+                // Flip to right side of HUD: hover left edge = pos.x + 8 => right edge (pivot.x=1) = pos.x + 8 + hovW.
+                x = Mathf.Min(-8f, pos.x + hovW + 8f);
             }
-            _hoverRect.anchoredPosition = new Vector2(x, pos.y);
+
+            float minY = -canvasH + hovH + 8f;
+            float y = minY <= -8f ? Mathf.Clamp(pos.y, minY, -8f) : -8f;
+            _hoverRect.anchoredPosition = new Vector2(x, y);
         }
 
         private void PopulateHoverCard(Entry e, Hero liveHero)
@@ -435,7 +654,7 @@ namespace ShapeOfDreamsSkillControl
             _hoverTitle.text = UiFactory.Trim(e.Label, 24);
             _hoverSub.text = string.Format("{0} · {1:0.#}%", UiFactory.FormatAmount(e.Value), e.Share * 100f);
 
-            System.Text.StringBuilder sb = new System.Text.StringBuilder(256);
+            StringBuilder sb = new StringBuilder(256);
             if (e.SlotRow != null)
             {
                 CausalSlotRow r = e.SlotRow;
@@ -451,10 +670,12 @@ namespace ShapeOfDreamsSkillControl
                     float sum = Math.Max(0.01f, prim.FormulaBase + prim.FormulaLevel + prim.FormulaAd + prim.FormulaAp + prim.FormulaArmor + prim.FormulaBonusHp + prim.FormulaCrit);
                     sb.Append("\n<color=#9eb5c7>").Append(Loc.T("缩放: ", "Scale: ")).Append("</color>");
                     AppendScaleTerm(sb, Loc.T("基础", "Base"), prim.FormulaBase / sum);
+                    AppendScaleTerm(sb, Loc.T("等级", "Lv"), prim.FormulaLevel / sum);
                     AppendScaleTerm(sb, "AD", prim.FormulaAd / sum);
                     AppendScaleTerm(sb, "AP", prim.FormulaAp / sum);
                     AppendScaleTerm(sb, Loc.T("护甲", "Arm"), prim.FormulaArmor / sum);
                     AppendScaleTerm(sb, Loc.T("生命", "HP"), prim.FormulaBonusHp / sum);
+                    AppendScaleTerm(sb, Loc.T("暴击", "Crit"), prim.FormulaCrit / sum);
                 }
 
                 List<ModifierAttributionRow> mods = _mod.Combat.GetModifiersForSkill(_mod.Config.PinnedScope, r.PlayerKey, r.RootSkillKey, 3, true);
@@ -471,11 +692,15 @@ namespace ShapeOfDreamsSkillControl
                     }
                 }
 
-                // +1 level preview if local player owns this slot
-                if (liveHero != null && liveHero.Skill != null && r.RootSkillSlot >= 0 && r.RootSkillSlot <= 5)
+                // +1 level preview ONLY if the hovered row actually belongs to the local player & matches the equipped skill!
+                string localKey = DewPlayer.local != null ? IdentityResolver.PlayerKey(DewPlayer.local) : string.Empty;
+                if (liveHero != null && liveHero.Skill != null
+                    && !string.IsNullOrEmpty(localKey)
+                    && string.Equals(r.PlayerKey, localKey, StringComparison.Ordinal)
+                    && r.RootSkillSlot >= 0 && r.RootSkillSlot <= 5)
                 {
                     SkillTrigger st = liveHero.Skill.GetSkill((HeroSkillLocation)r.RootSkillSlot);
-                    if (st != null)
+                    if (st != null && string.Equals(st.GetType().Name, r.RootSkillKey, StringComparison.Ordinal))
                     {
                         ImpactReport up = _mod.Predictor.PredictSkillUpgrade(DewPlayer.local, st, st.level + 1);
                         if (up != null && up.WholeBuildDpsPercent.HasValue)
@@ -502,9 +727,10 @@ namespace ShapeOfDreamsSkillControl
                     Loc.T("承伤", "Taken"), UiFactory.FormatAmount(s.DamageTaken));
             }
             _hoverBody.text = sb.ToString();
+            if (_hoverCard.activeSelf) PositionHoverCard();
         }
 
-        private static void AppendScaleTerm(System.Text.StringBuilder sb, string label, float ratio)
+        private static void AppendScaleTerm(StringBuilder sb, string label, float ratio)
         {
             if (ratio < 0.04f) return;
             sb.Append(label).Append(' ').Append(Mathf.RoundToInt(ratio * 100f)).Append("%  ");
@@ -540,7 +766,7 @@ namespace ShapeOfDreamsSkillControl
                     e.S3 = r.DamageTaken / r.TotalValue;
                     e.SupportRow = r;
                     e.IconInfo = r.IsTakenRow
-                        ? new UiIconInfo { RarityColor = UiTheme.Negative, FallbackGlyph = Loc.T("防", "D") }
+                        ? new UiIconInfo { RarityColor = r.IsSelfDamage ? UiTheme.Gold : UiTheme.Negative, FallbackGlyph = Loc.T("防", "D") }
                         : UiIconCache.ResolveSkill(!string.IsNullOrEmpty(r.SkillKey) ? r.SkillKey : r.TechnicalName, r.SkillConfigIndex, liveHero);
                     list.Add(e);
                 }
@@ -550,17 +776,13 @@ namespace ShapeOfDreamsSkillControl
             bool causalBar = cfg.HudBarColorMode == HudBarColorModes.Causal;
             List<CausalSlotRow> slots = _mod.Combat.GetSlotRows(cfg.PinnedScope, 30);
             float denom = Math.Max(1f, sum.EffectiveDamage);
-            bool multiPlayer = HasMultiplePlayers(rowsOrSlots: slots);
+            bool multiPlayer = HasMultiplePlayers(slots);
             for (int i = 0; i < slots.Count; i++)
             {
                 CausalSlotRow r = slots[i];
                 if (r.TotalDamage <= 0.01f) continue;
                 Entry e = new Entry();
                 e.Label = r.DisplayName(multiPlayer && cfg.IncludePlayerName);
-                e.PlayerKey = r.PlayerKey;
-                e.RootSkillKey = r.RootSkillKey;
-                e.RootSkillSlot = r.RootSkillSlot;
-                e.ConfigIndex = r.RootSkillConfigIndex;
                 e.Value = r.TotalDamage;
                 e.Share = r.TotalDamage / denom;
                 e.Sub = string.Format(
@@ -585,10 +807,33 @@ namespace ShapeOfDreamsSkillControl
                     e.S3 = r.OtherDamage / tot;
                 }
                 e.SlotRow = r;
-                e.IconInfo = UiIconCache.ResolveSkill(r.RootSkillKey, r.RootSkillConfigIndex, liveHero);
+                Hero ownerHero = ResolveHeroForPlayerKey(r.PlayerKey, liveHero);
+                e.IconInfo = UiIconCache.ResolveSkill(r.RootSkillKey, r.RootSkillConfigIndex, ownerHero);
                 list.Add(e);
             }
             return list;
+        }
+
+        private static Hero ResolveHeroForPlayerKey(string playerKey, Hero fallbackLocalHero)
+        {
+            try
+            {
+                if (DewPlayer.gamePlayers != null && !string.IsNullOrEmpty(playerKey))
+                {
+                    for (int i = 0; i < DewPlayer.gamePlayers.Count; i++)
+                    {
+                        DewPlayer p = DewPlayer.gamePlayers[i];
+                        if (p != null && p.hero != null && string.Equals(IdentityResolver.PlayerKey(p), playerKey, StringComparison.Ordinal))
+                        {
+                            return p.hero;
+                        }
+                    }
+                }
+            }
+            catch
+            {
+            }
+            return fallbackLocalHero;
         }
 
         private void EnsurePool(int count)
@@ -640,6 +885,7 @@ namespace ShapeOfDreamsSkillControl
                 {
                     if (_hoveredIndex == capturedIdx) HideHoverPreview();
                 };
+                r.Hover.OnClick = delegate { HandleRowClick(capturedIdx); };
 
                 _pool.Add(r);
             }
@@ -680,18 +926,18 @@ namespace ShapeOfDreamsSkillControl
             }
         }
 
-        private void RefreshButtons()
+        public void RefreshButtons()
         {
             int si = ScopeKeys.ToIndex(_mod.Config.PinnedScope);
             for (int i = 0; i < 3; i++) UiFactory.SetButtonSelected(_scopeButtons[i], i == si);
 
-            TextMeshProUGUI mLbl = _modeBtn.GetComponentInChildren<TextMeshProUGUI>(true);
-            if (mLbl != null) mLbl.text = HudModes.Label(_mod.Config.HudMode);
+            UiFactory.SetButtonText(_modeBtn, HudModes.Label(_mod.Config.HudMode));
             UiFactory.SetButtonSelected(_modeBtn, _mod.Config.HudMode != HudModes.Standard);
 
-            TextMeshProUGUI lLbl = _lockBtn.GetComponentInChildren<TextMeshProUGUI>(true);
-            if (lLbl != null) lLbl.text = _mod.Config.HudLocked ? Loc.T("锁", "L") : Loc.T("拖", "D");
+            UiFactory.SetButtonText(_lockBtn, _mod.Config.HudLocked ? Loc.T("锁", "L") : Loc.T("拖", "D"));
             UiFactory.SetButtonSelected(_lockBtn, _mod.Config.HudLocked);
+
+            UiFactory.SetButtonText(_openBtn, UiFactory.ShortKeyName(_mod.Config.ToggleWindowKey));
         }
 
         private static bool HasMultiplePlayers(List<CausalSlotRow> rowsOrSlots)

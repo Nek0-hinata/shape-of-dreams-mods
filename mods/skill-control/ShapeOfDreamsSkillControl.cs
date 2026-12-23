@@ -12,6 +12,7 @@ namespace ShapeOfDreamsSkillControl
     {
         private const string ConfigFolderName = "ShapeOfDreamsSkillControl";
         private const string ConfigFileName = "config.json";
+        private const float ResetConfirmWindowSeconds = 3f;
 
         internal static ShapeOfDreamsSkillControl Instance { get; private set; }
 
@@ -24,6 +25,8 @@ namespace ShapeOfDreamsSkillControl
         internal ModDiagnostics Diagnostics { get; private set; }
         internal ModUi Ui { get; private set; }
         internal string Status { get; private set; }
+
+        private float _resetConfirmUntil;
 
         private string DataFolder
         {
@@ -133,10 +136,16 @@ namespace ShapeOfDreamsSkillControl
         private void Update()
         {
             bool blockHotkeys = (Ui != null && Ui.IsCapturingHotkey) || IsTypingInInputField();
-            if (!blockHotkeys)
+            if (!blockHotkeys && Config != null)
             {
-                if (Input.GetKeyDown(Config.ToggleWindowKey)) Ui.ToggleWindow();
-                if (Input.GetKeyDown(Config.ResetStatsKey)) ResetCombatStats();
+                if (Config.ToggleWindowKey != KeyCode.None && Input.GetKeyDown(Config.ToggleWindowKey))
+                {
+                    Ui.ToggleWindow();
+                }
+                if (Config.ResetStatsKey != KeyCode.None && Input.GetKeyDown(Config.ResetStatsKey))
+                {
+                    HandleResetHotkey();
+                }
             }
 
             bool anyInCombat = IsAnyHeroInCombat();
@@ -145,7 +154,21 @@ namespace ShapeOfDreamsSkillControl
             AutoCast.Update();
             Sync.Update();
             Diagnostics.Update();
-            Ui.Update();
+            Ui.Update(anyInCombat);
+        }
+
+        private void HandleResetHotkey()
+        {
+            if (Config.ConfirmF6Reset && Time.unscaledTime > _resetConfirmUntil)
+            {
+                _resetConfirmUntil = Time.unscaledTime + ResetConfirmWindowSeconds;
+                SetStatus(string.Format(
+                    Loc.T("再次按下 {0}（3秒内）确认重置全部统计。", "Press {0} again within 3s to confirm reset."),
+                    UiFactory.ShortKeyName(Config.ResetStatsKey)));
+                return;
+            }
+            _resetConfirmUntil = 0f;
+            ResetCombatStats();
         }
 
         public void CmdToggleWindow() { Ui.ToggleWindow(); }
@@ -154,6 +177,7 @@ namespace ShapeOfDreamsSkillControl
 
         internal void ResetCombatStats()
         {
+            _resetConfirmUntil = 0f;
             Combat.ResetAll();
             Sync.MarkDirty();
             Persistence.SaveSync();
@@ -162,6 +186,7 @@ namespace ShapeOfDreamsSkillControl
 
         internal void NotifyRunStarted()
         {
+            UiIconCache.Clear();
             Persistence.NotifyRunStarted();
             Sync.MarkDirty();
         }
@@ -182,6 +207,7 @@ namespace ShapeOfDreamsSkillControl
 
         internal void SaveConfig()
         {
+            if (Config == null) return;
             try
             {
                 Directory.CreateDirectory(DataFolder);
@@ -198,12 +224,25 @@ namespace ShapeOfDreamsSkillControl
         {
             string lang = Loc.ReloadExternalOverrides();
             if (Ui != null) Ui.ForceLocalizationRefresh();
-            SetStatus(string.Format(Loc.T("已重载语言包 ({0})。", "Reloaded localization overrides ({0})."), lang));
+            if (!string.IsNullOrEmpty(Loc.LastOverrideError))
+            {
+                SetStatus(string.Format(
+                    Loc.T("语言包重载警告 ({0})：{1}", "Localization override warning ({0}): {1}"),
+                    lang,
+                    Loc.LastOverrideError));
+            }
+            else
+            {
+                SetStatus(string.Format(
+                    Loc.T("已重载语言包 ({0})。", "Reloaded localization overrides ({0})."),
+                    lang));
+            }
         }
 
         internal void SetStatus(string value)
         {
             Status = value ?? string.Empty;
+            if (Ui != null) Ui.NotifyStatusChanged();
         }
 
         private static bool IsTypingInInputField()
@@ -231,6 +270,7 @@ namespace ShapeOfDreamsSkillControl
                     if (loaded != null)
                     {
                         loaded.Normalize();
+                        EnsureDistinctHotkeys(loaded);
                         return loaded;
                     }
                 }
@@ -241,7 +281,17 @@ namespace ShapeOfDreamsSkillControl
             }
             ModConfig defaults = new ModConfig();
             defaults.Normalize();
+            EnsureDistinctHotkeys(defaults);
             return defaults;
+        }
+
+        private static void EnsureDistinctHotkeys(ModConfig cfg)
+        {
+            if (cfg == null) return;
+            if (cfg.ToggleWindowKey != KeyCode.None && cfg.ToggleWindowKey == cfg.ResetStatsKey)
+            {
+                cfg.ResetStatsKey = cfg.ToggleWindowKey == KeyCode.F6 ? KeyCode.F8 : KeyCode.F6;
+            }
         }
 
         private static bool IsAnyHeroInCombat()

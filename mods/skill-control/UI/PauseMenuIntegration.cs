@@ -13,8 +13,6 @@ namespace ShapeOfDreamsSkillControl
         private const string ButtonName = "ShapeOfDreams_CombatInsightButton";
         private readonly Action _openWindow;
         private readonly List<MenuEntry> _entries = new List<MenuEntry>();
-        private Type _menuType;
-        private bool _typeSearched;
         private float _nextProbe;
         private bool _ready;
         private MenuEntry _activeEntry;
@@ -22,6 +20,7 @@ namespace ShapeOfDreamsSkillControl
         private sealed class MenuEntry
         {
             public Component Menu;
+            public IMenuView MenuView;
             public Component ListView;
             public Button Button;
         }
@@ -60,7 +59,11 @@ namespace ShapeOfDreamsSkillControl
             if (_activeEntry == null) return;
             MenuEntry e = _activeEntry;
             _activeEntry = null;
-            if (e.Menu != null && !InvokeNoArg(e.Menu, "SetMenuState"))
+
+            // Only restore menuListView if the parent pause menu is still actively showing.
+            if (e.Menu == null || !IsMenuShowing(e)) return;
+
+            if (!InvokeNoArg(e.Menu, "SetMenuState"))
             {
                 InvokeNoArg(e.ListView, "Show");
             }
@@ -89,53 +92,72 @@ namespace ShapeOfDreamsSkillControl
                 if (_entries[i].Menu == null || _entries[i].Button == null) _entries.RemoveAt(i);
             }
 
-            if (!_typeSearched)
+            GlobalUIManager mgr = GlobalUIManager.softInstance;
+            if (mgr == null || mgr.currentMenuView == null) return;
+
+            Component menu = mgr.currentMenuView as Component;
+            if (menu == null || !menu.gameObject.scene.IsValid() || HasMenu(menu)) return;
+
+            Component listView = ReadMember(menu, "menuListView") as Component;
+            if (listView == null) return;
+            Button settings = FindSettingsButton(listView.gameObject);
+            if (settings == null || settings.transform.parent == null) return;
+
+            // Search the exact parent where cloned buttons live so deduplication works on reload.
+            Transform existing = settings.transform.parent.Find(ButtonName);
+            Button btn = existing != null ? existing.GetComponent<Button>() : null;
+            if (btn == null)
             {
-                _typeSearched = true;
-                _menuType = FindType("UI_Common_MenuView");
+                GameObject clone = UnityEngine.Object.Instantiate(settings.gameObject, settings.transform.parent, false);
+                clone.name = ButtonName;
+                clone.transform.SetSiblingIndex(settings.transform.GetSiblingIndex() + 1);
+                btn = clone.GetComponent<Button>();
             }
-            if (_menuType == null) return;
+            if (btn == null) return;
 
-            UnityEngine.Object[] menus;
-            try { menus = Resources.FindObjectsOfTypeAll(_menuType); } catch { return; }
-            for (int i = 0; i < menus.Length; i++)
+            // Disable & strip DewLocalizedText immediately so Start() cannot overwrite our label on the same frame.
+            DewLocalizedText[] loc = btn.GetComponentsInChildren<DewLocalizedText>(true);
+            for (int j = 0; j < loc.Length; j++)
             {
-                Component menu = menus[i] as Component;
-                if (menu == null || !menu.gameObject.scene.IsValid() || HasMenu(menu)) continue;
-                Component listView = ReadMember(menu, "menuListView") as Component;
-                if (listView == null) continue;
-                Button settings = FindSettingsButton(listView.gameObject);
-                if (settings == null) continue;
+                if (loc[j] == null) continue;
+                loc[j].enabled = false;
+                try { UnityEngine.Object.DestroyImmediate(loc[j]); }
+                catch { UnityEngine.Object.Destroy(loc[j]); }
+            }
 
-                Transform existing = listView.transform.Find(ButtonName);
-                Button btn = existing != null ? existing.GetComponent<Button>() : null;
-                if (btn == null)
+            MenuEntry entry = new MenuEntry();
+            entry.Menu = menu;
+            entry.MenuView = mgr.currentMenuView;
+            entry.ListView = listView;
+            entry.Button = btn;
+            btn.onClick = new Button.ButtonClickedEvent();
+            MenuEntry captured = entry;
+            btn.onClick.AddListener(delegate
+            {
+                _activeEntry = captured;
+                if (!SetMenuStateCustom(captured.Menu)) InvokeNoArg(captured.ListView, "Hide");
+                _openWindow();
+            });
+            _entries.Add(entry);
+            RefreshLocalization();
+        }
+
+        private static bool IsMenuShowing(MenuEntry e)
+        {
+            try
+            {
+                if (e.MenuView != null) return e.MenuView.IsShowing();
+                if (e.Menu == null) return false;
+                MethodInfo m = e.Menu.GetType().GetMethod("IsShowing", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                if (m != null && m.GetParameters().Length == 0 && m.ReturnType == typeof(bool))
                 {
-                    GameObject clone = UnityEngine.Object.Instantiate(settings.gameObject, settings.transform.parent, false);
-                    clone.name = ButtonName;
-                    clone.transform.SetSiblingIndex(settings.transform.GetSiblingIndex() + 1);
-                    btn = clone.GetComponent<Button>();
+                    return (bool)m.Invoke(e.Menu, null);
                 }
-                if (btn == null) continue;
-
-                DewLocalizedText[] loc = btn.GetComponentsInChildren<DewLocalizedText>(true);
-                for (int j = 0; j < loc.Length; j++) if (loc[j] != null) UnityEngine.Object.Destroy(loc[j]);
-
-                MenuEntry entry = new MenuEntry();
-                entry.Menu = menu;
-                entry.ListView = listView;
-                entry.Button = btn;
-                btn.onClick = new Button.ButtonClickedEvent();
-                MenuEntry captured = entry;
-                btn.onClick.AddListener(delegate
-                {
-                    _activeEntry = captured;
-                    if (!SetMenuStateCustom(captured.Menu)) InvokeNoArg(captured.ListView, "Hide");
-                    _openWindow();
-                });
-                _entries.Add(entry);
-                RefreshLocalization();
             }
+            catch
+            {
+            }
+            return false;
         }
 
         private bool HasMenu(Component menu)
@@ -205,25 +227,6 @@ namespace ShapeOfDreamsSkillControl
                 return p == null ? null : p.GetValue(target, null);
             }
             catch { return null; }
-        }
-
-        private static Type FindType(string name)
-        {
-            Assembly[] asms = AppDomain.CurrentDomain.GetAssemblies();
-            for (int i = 0; i < asms.Length; i++)
-            {
-                Type direct = asms[i].GetType(name, false);
-                if (direct != null) return direct;
-                Type[] types;
-                try { types = asms[i].GetTypes(); }
-                catch (ReflectionTypeLoadException ex) { types = ex.Types; }
-                catch { continue; }
-                for (int j = 0; j < types.Length; j++)
-                {
-                    if (types[j] != null && string.Equals(types[j].Name, name, StringComparison.Ordinal)) return types[j];
-                }
-            }
-            return null;
         }
     }
 }
