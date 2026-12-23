@@ -1,0 +1,2532 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Reflection;
+using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
+using System.Runtime.Serialization;
+using System.Text;
+using System.Threading;
+using HarmonyLib;
+using UnityEngine;
+
+namespace ShapeOfDreamsSkillControl.Tests
+{
+    internal static class SkillControlTests
+    {
+        private static string _managedDir = string.Empty;
+        private static string _testDir = string.Empty;
+        private static int _onlySuite = 0;
+
+        private static int Main(string[] args)
+        {
+            _testDir = AppDomain.CurrentDomain.BaseDirectory;
+            if (args != null && args.Length > 0 && !string.IsNullOrEmpty(args[0]))
+            {
+                _managedDir = args[0];
+            }
+            if (args != null && args.Length > 1)
+            {
+                int parsed;
+                if (int.TryParse(args[1], out parsed)) _onlySuite = parsed;
+            }
+
+            AppDomain.CurrentDomain.AssemblyResolve += ResolveGameAssembly;
+            return RunAll();
+        }
+
+        private static Assembly ResolveGameAssembly(object sender, ResolveEventArgs args)
+        {
+            string simple = new AssemblyName(args.Name).Name;
+            // Never override Mono's own BCL assemblies with the game's copies.
+            if (simple == "mscorlib"
+                || simple == "System"
+                || simple == "System.Core"
+                || simple == "netstandard"
+                || simple == "System.IO.Compression"
+                || simple == "System.Runtime.Serialization")
+            {
+                return null;
+            }
+
+            string file = simple + ".dll";
+            if (!string.IsNullOrEmpty(_testDir))
+            {
+                string local = Path.Combine(_testDir, file);
+                if (File.Exists(local)) return Assembly.LoadFrom(local);
+            }
+            if (!string.IsNullOrEmpty(_managedDir))
+            {
+                string managed = Path.Combine(_managedDir, file);
+                if (File.Exists(managed)) return Assembly.LoadFrom(managed);
+            }
+            return null;
+        }
+
+        private sealed class SuiteEntry
+        {
+            public string Name;
+            public Action Body;
+
+            public SuiteEntry(string name, Action body)
+            {
+                Name = name;
+                Body = body;
+            }
+        }
+
+        private static int _suitesPassed;
+        private static int _suitesFailed;
+        private static int _testsPassed;
+        private static readonly List<string> _failures = new List<string>();
+        private static string _currentSuite = string.Empty;
+        private static int _currentSuiteFailures;
+
+        private static FieldInfo _unityCachedPtrField;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static int RunAll()
+        {
+            Thread.CurrentThread.CurrentCulture = CultureInfo.InvariantCulture;
+            Thread.CurrentThread.CurrentUICulture = CultureInfo.InvariantCulture;
+            _unityCachedPtrField = typeof(UnityEngine.Object).GetField("m_CachedPtr", BindingFlags.Instance | BindingFlags.NonPublic);
+
+            SuiteEntry[] suites = new[]
+            {
+                new SuiteEntry("Suite 1: Harmony Patch Targets", RunSuite1_HarmonyPatchTargets),
+                new SuiteEntry("Suite 2: DamageProcessorGroupPatch Transpiler", RunSuite2_DamageProcessorTranspiler),
+                new SuiteEntry("Suite 3: AttributionMath", RunSuite3_AttributionMath),
+                new SuiteEntry("Suite 4: CombatClock", RunSuite4_CombatClock),
+                new SuiteEntry("Suite 5: ExpressionMath", RunSuite5_ExpressionMath),
+                new SuiteEntry("Suite 6: GemRegistry 105/105 Bijection & Contracts", RunSuite6_GemRegistry),
+                new SuiteEntry("Suite 7: NativeStatProjector", RunSuite7_NativeStatProjector),
+                new SuiteEntry("Suite 8: LoadoutEpochTracker & EmpiricalImpactSolver", RunSuite8_EpochAndEmpiricalSolver),
+                new SuiteEntry("Suite 9: ColdStartSolver & GemCatalogAnalyzer", RunSuite9_ColdStartSolver),
+                new SuiteEntry("Suite 10: CombatSyncProtocol v7 & Chunk Reassembler", RunSuite10_CombatSyncProtocol),
+                new SuiteEntry("Suite 11: AutoCastController & ModConfig v9", RunSuite11_AutoCastAndConfig),
+                new SuiteEntry("Suite 12: Loc, TooltipRenderer & ScopeSnapshot Immutability", RunSuite12_LocTooltipSnapshot),
+            };
+
+            int totalSuitesRun = 0;
+            for (int i = 0; i < suites.Length; i++)
+            {
+                if (_onlySuite > 0 && (i + 1) != _onlySuite) continue;
+                totalSuitesRun++;
+                _currentSuite = suites[i].Name;
+                _currentSuiteFailures = 0;
+                Console.WriteLine("=== " + _currentSuite + " ===");
+                try
+                {
+                    suites[i].Body();
+                }
+                catch (Exception ex)
+                {
+                    _currentSuiteFailures++;
+                    _failures.Add(_currentSuite + " (unhandled) -> " + ex.GetType().Name + ": " + ex.Message);
+                }
+
+                if (_currentSuiteFailures == 0)
+                {
+                    _suitesPassed++;
+                    Console.WriteLine("SUITE PASS: " + _currentSuite);
+                }
+                else
+                {
+                    _suitesFailed++;
+                    Console.WriteLine("SUITE FAIL: " + _currentSuite + " (" + _currentSuiteFailures + " failure(s))");
+                }
+            }
+
+            Console.WriteLine("");
+            Console.WriteLine(string.Format(
+                "Summary: Suites={0}/{1} passed, Tests={2} passed, {3} failed.",
+                _suitesPassed,
+                totalSuitesRun,
+                _testsPassed,
+                _failures.Count));
+
+            if (_failures.Count > 0)
+            {
+                for (int i = 0; i < _failures.Count; i++)
+                {
+                    Console.WriteLine("FAIL: " + _failures[i]);
+                }
+                return 1;
+            }
+            return 0;
+        }
+
+        private static void Test(string name, Action body)
+        {
+            try
+            {
+                body();
+                _testsPassed++;
+                Console.WriteLine("  PASS: " + name);
+            }
+            catch (Exception ex)
+            {
+                _currentSuiteFailures++;
+                _failures.Add("[" + _currentSuite + "] " + name + " -> " + ex.Message);
+                Console.WriteLine("  FAIL: " + name + " -> " + ex.Message);
+            }
+        }
+
+        private static void AssertTrue(bool condition, string message)
+        {
+            if (!condition) throw new Exception(message);
+        }
+
+        private static void AssertFalse(bool condition, string message)
+        {
+            if (condition) throw new Exception(message);
+        }
+
+        private static void AssertNotNull(object obj, string message)
+        {
+            if (obj == null) throw new Exception(message);
+        }
+
+        private static void AssertNull(object obj, string message)
+        {
+            if (obj != null) throw new Exception(message + " (got: " + obj + ")");
+        }
+
+        private static void AssertEqual(object expected, object actual, string message)
+        {
+            if (!object.Equals(expected, actual))
+            {
+                throw new Exception(string.Format(
+                    "{0} (expected: {1}, actual: {2})",
+                    message,
+                    expected == null ? "<null>" : expected.ToString(),
+                    actual == null ? "<null>" : actual.ToString()));
+            }
+        }
+
+        private static void AssertNear(double expected, double actual, double tolerance, string message)
+        {
+            if (double.IsNaN(actual) || double.IsInfinity(actual) || Math.Abs(expected - actual) > tolerance)
+            {
+                throw new Exception(string.Format(
+                    "{0} (expected: {1:G9}, actual: {2:G9}, tol: {3:G6})",
+                    message,
+                    expected,
+                    actual,
+                    tolerance));
+            }
+        }
+
+        private static void AssertThrows<TException>(Action action, string message) where TException : Exception
+        {
+            try
+            {
+                action();
+            }
+            catch (TException)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                throw new Exception(message + " (expected " + typeof(TException).Name + ", got " + ex.GetType().Name + ": " + ex.Message + ")");
+            }
+            throw new Exception(message + " (no exception thrown)");
+        }
+
+        private static T CreateAliveUnityMock<T>() where T : UnityEngine.Object
+        {
+            object raw = FormatterServices.GetUninitializedObject(typeof(T));
+            AssertNotNull(_unityCachedPtrField, "UnityEngine.Object.m_CachedPtr field must exist.");
+            _unityCachedPtrField.SetValue(raw, new IntPtr(1));
+            T typed = (T)raw;
+            AssertTrue(typed != null, "Mock UnityEngine.Object should evaluate as alive (!= null).");
+            return typed;
+        }
+
+        private static void SetField(object target, string fieldName, object value)
+        {
+            FieldInfo f = FindFieldRecursive(target.GetType(), fieldName);
+            AssertNotNull(f, "Field " + target.GetType().Name + "." + fieldName + " not found.");
+            f.SetValue(target, value);
+        }
+
+        private static FieldInfo FindFieldRecursive(Type type, string fieldName)
+        {
+            Type cur = type;
+            while (cur != null && cur != typeof(object))
+            {
+                FieldInfo f = cur.GetField(fieldName, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+                if (f != null) return f;
+                cur = cur.BaseType;
+            }
+            return null;
+        }
+
+        private static PropertyInfo FindPropertyRecursive(Type type, string propName)
+        {
+            Type cur = type;
+            while (cur != null && cur != typeof(object))
+            {
+                PropertyInfo p = cur.GetProperty(propName, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+                if (p != null) return p;
+                cur = cur.BaseType;
+            }
+            return null;
+        }
+
+        private static ScalingValue MakeScaling(float baseVal, float apFactor, float adFactor, LevelScaling leveling)
+        {
+            ScalingValue sv = new ScalingValue();
+            sv.baseValue = baseVal;
+            sv.apFactor = apFactor;
+            sv.adFactor = adFactor;
+            sv.leveling = leveling;
+            return sv;
+        }
+
+        private static string CreateTempDir(string tag)
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "sod_sc_test_" + tag + "_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            return dir;
+        }
+
+        private static void SafeDeleteDir(string dir)
+        {
+            try
+            {
+                if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
+                {
+                    Directory.Delete(dir, true);
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        // =========================================================================
+        // Suite 1: Harmony Patch Targets Resolution
+        // =========================================================================
+
+        private static void RunSuite1_HarmonyPatchTargets()
+        {
+            Test("GetAllPatchTypes_ContainsRequiredV2Patches", delegate
+            {
+                Type[] patchTypes = ShapeOfDreamsSkillControl.GetAllPatchTypes();
+                AssertNotNull(patchTypes, "GetAllPatchTypes returned null.");
+                AssertTrue(patchTypes.Length >= 28, "Expected at least 28 patch types, got " + patchTypes.Length);
+
+                HashSet<Type> set = new HashSet<Type>(patchTypes);
+                AssertEqual(patchTypes.Length, set.Count, "GetAllPatchTypes must not contain duplicates.");
+
+                Type[] required = new[]
+                {
+                    typeof(DamageOriginPatch),
+                    typeof(ApplyElementalPatch),
+                    typeof(HeroKnockedOutPatch),
+                    typeof(HeroDeathPatch),
+                    typeof(DamageProcessorGroupPatch),
+                    typeof(BismuthAutoCastPatch),
+                    typeof(ParanoiaAutoCastPatch),
+                    typeof(AutoCastQueuePatch),
+                    typeof(MassCleanseInstancePatch),
+                    typeof(EditSkillShrineTooltipPatch),
+                    typeof(SkillDescriptionTooltipPatch),
+                    typeof(GemDescriptionTooltipPatch),
+                };
+                for (int i = 0; i < required.Length; i++)
+                {
+                    AssertTrue(set.Contains(required[i]), "Missing required patch type: " + required[i].Name);
+                }
+            });
+
+            Test("AllPatchTypes_ResolveNonNullAgainstGameAssemblies", delegate
+            {
+                Type[] patchTypes = ShapeOfDreamsSkillControl.GetAllPatchTypes();
+                int totalResolvedMethods = 0;
+
+                for (int i = 0; i < patchTypes.Length; i++)
+                {
+                    Type pt = patchTypes[i];
+                    List<MethodBase> targets = ResolveHarmonyTargets(pt);
+                    AssertTrue(targets.Count > 0, "Patch " + pt.Name + " resolved 0 target methods.");
+                    for (int j = 0; j < targets.Count; j++)
+                    {
+                        AssertNotNull(targets[j], "Patch " + pt.Name + " yielded null target at index " + j);
+                    }
+
+                    bool hasHandler =
+                        pt.GetMethod("Prefix", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic) != null
+                        || pt.GetMethod("Postfix", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic) != null
+                        || pt.GetMethod("Transpiler", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic) != null
+                        || pt.GetMethod("Finalizer", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic) != null;
+                    AssertTrue(hasHandler, "Patch " + pt.Name + " defines no Prefix/Postfix/Transpiler/Finalizer.");
+
+                    totalResolvedMethods += targets.Count;
+                }
+
+                // Multi-target patches must resolve every expected overload/member.
+                AssertEqual(2, ResolveHarmonyTargets(typeof(DamageOriginPatch)).Count, "DamageOriginPatch must resolve both FinalDamageData & FinalHealData overloads.");
+                AssertEqual(2, ResolveHarmonyTargets(typeof(DamageProcessorGroupPatch)).Count, "DamageProcessorGroupPatch must resolve Process & ProcessMerged.");
+                AssertEqual(6, ResolveHarmonyTargets(typeof(LoadoutChangePatch)).Count, "LoadoutChangePatch must resolve all 6 loadout methods.");
+                AssertTrue(totalResolvedMethods >= 35, "Expected >= 35 total resolved patch targets, got " + totalResolvedMethods);
+            });
+        }
+
+        private static List<MethodBase> ResolveHarmonyTargets(Type patchType)
+        {
+            List<MethodBase> results = new List<MethodBase>();
+            BindingFlags flags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+
+            MethodInfo targetMethods = patchType.GetMethod("TargetMethods", flags);
+            if (targetMethods != null)
+            {
+                IEnumerable enumerable = targetMethods.Invoke(null, null) as IEnumerable;
+                AssertNotNull(enumerable, patchType.Name + ".TargetMethods returned null.");
+                foreach (object item in enumerable)
+                {
+                    MethodBase mb = item as MethodBase;
+                    AssertNotNull(mb, patchType.Name + ".TargetMethods yielded a null MethodBase.");
+                    results.Add(mb);
+                }
+                return results;
+            }
+
+            MethodInfo targetMethod = patchType.GetMethod("TargetMethod", flags);
+            if (targetMethod != null)
+            {
+                MethodBase mb = targetMethod.Invoke(null, null) as MethodBase;
+                AssertNotNull(mb, patchType.Name + ".TargetMethod returned null.");
+                results.Add(mb);
+                return results;
+            }
+
+            List<HarmonyMethod> attrMethods = HarmonyMethodExtensions.GetFromType(patchType);
+            AssertTrue(attrMethods != null && attrMethods.Count > 0, patchType.Name + " has no [HarmonyPatch] attributes.");
+            HarmonyMethod merged = HarmonyMethod.Merge(attrMethods);
+            AssertNotNull(merged.declaringType, patchType.Name + " [HarmonyPatch] has null declaringType.");
+
+            MethodBase resolved = null;
+            MethodType mt = merged.methodType.HasValue ? merged.methodType.Value : MethodType.Normal;
+            if (mt == MethodType.Constructor)
+            {
+                resolved = AccessTools.Constructor(merged.declaringType, merged.argumentTypes);
+            }
+            else if (mt == MethodType.StaticConstructor)
+            {
+                resolved = AccessTools.Constructor(merged.declaringType, merged.argumentTypes, true);
+            }
+            else if (mt == MethodType.Getter)
+            {
+                resolved = AccessTools.PropertyGetter(merged.declaringType, merged.methodName);
+            }
+            else if (mt == MethodType.Setter)
+            {
+                resolved = AccessTools.PropertySetter(merged.declaringType, merged.methodName);
+            }
+            else
+            {
+                resolved = AccessTools.Method(merged.declaringType, merged.methodName, merged.argumentTypes);
+            }
+
+            AssertNotNull(
+                resolved,
+                string.Format("Failed to resolve [HarmonyPatch] on {0} ({1}.{2})", patchType.Name, merged.declaringType.FullName, merged.methodName));
+            results.Add(resolved);
+            return results;
+        }
+
+        // =========================================================================
+        // Suite 2: DamageProcessorGroupPatch.Transpiler
+        // =========================================================================
+
+        private static void RunSuite2_DamageProcessorTranspiler()
+        {
+            MethodInfo trackedMethod = AccessTools.Method(typeof(TelemetryRuntime), "InvokeTracked");
+            AssertNotNull(trackedMethod, "TelemetryRuntime.InvokeTracked must exist.");
+
+            string[] methodNames = { "Process", "ProcessMerged" };
+            for (int i = 0; i < methodNames.Length; i++)
+            {
+                string methodName = methodNames[i];
+                Test("Transpiler_ReplacesDataProcessorInvoke_In_" + methodName, delegate
+                {
+                    Type groupType = typeof(DataProcessorGroup<DamageData, Actor, Entity>);
+                    MethodInfo original = AccessTools.Method(groupType, methodName);
+                    AssertNotNull(original, "Missing DataProcessorGroup<DamageData, Actor, Entity>." + methodName);
+
+                    List<CodeInstruction> before = ReadMethodInstructions(original);
+                    AssertTrue(before != null && before.Count > 0, "Could not read IL instructions for " + methodName);
+
+                    int originalInvokes = CountDataProcessorInvokes(before);
+                    AssertTrue(originalInvokes > 0, methodName + " should contain at least 1 DataProcessor.Invoke callvirt.");
+
+                    List<CodeInstruction> after = new List<CodeInstruction>(
+                        DamageProcessorGroupPatch.Transpiler(before, original));
+
+                    int remainingInvokes = CountDataProcessorInvokes(after);
+                    int trackedCalls = 0;
+                    for (int k = 0; k < after.Count; k++)
+                    {
+                        if (after[k].opcode == OpCodes.Call && object.Equals(after[k].operand, trackedMethod))
+                        {
+                            trackedCalls++;
+                        }
+                    }
+
+                    AssertEqual(0, remainingInvokes, methodName + " still contains unreplaced DataProcessor.Invoke calls.");
+                    AssertEqual(originalInvokes, trackedCalls, methodName + " InvokeTracked call count should match original Invoke count.");
+                });
+            }
+
+            Test("Transpiler_ThrowsWhenNoProcessorInvokePresent", delegate
+            {
+                List<CodeInstruction> dummy = new List<CodeInstruction>();
+                dummy.Add(new CodeInstruction(OpCodes.Nop));
+                dummy.Add(new CodeInstruction(OpCodes.Ret));
+                AssertThrows<InvalidOperationException>(delegate
+                {
+                    List<CodeInstruction> unused = new List<CodeInstruction>(
+                        DamageProcessorGroupPatch.Transpiler(dummy, null));
+                }, "Transpiler must abort with InvalidOperationException when no DataProcessor.Invoke is found.");
+            });
+        }
+
+        private static int CountDataProcessorInvokes(IList<CodeInstruction> il)
+        {
+            int count = 0;
+            for (int i = 0; i < il.Count; i++)
+            {
+                MethodInfo called = il[i].operand as MethodInfo;
+                if (il[i].opcode == OpCodes.Callvirt
+                    && called != null
+                    && called.Name == "Invoke"
+                    && called.DeclaringType != null
+                    && called.DeclaringType.IsGenericType
+                    && called.DeclaringType.GetGenericTypeDefinition() == typeof(DataProcessor<,,>))
+                {
+                    count++;
+                }
+            }
+            return count;
+        }
+
+        private static OpCode[] _singleByteOpCodes;
+        private static OpCode[] _multiByteOpCodes;
+
+        private static void EnsureOpCodeTables()
+        {
+            if (_singleByteOpCodes != null) return;
+            _singleByteOpCodes = new OpCode[256];
+            _multiByteOpCodes = new OpCode[256];
+            FieldInfo[] fields = typeof(OpCodes).GetFields(BindingFlags.Public | BindingFlags.Static);
+            for (int i = 0; i < fields.Length; i++)
+            {
+                if (fields[i].FieldType != typeof(OpCode)) continue;
+                OpCode op = (OpCode)fields[i].GetValue(null);
+                ushort val = (ushort)op.Value;
+                if (val < 256)
+                {
+                    _singleByteOpCodes[val] = op;
+                }
+                else if ((val & 0xFF00) == 0xFE00)
+                {
+                    _multiByteOpCodes[val & 0xFF] = op;
+                }
+            }
+        }
+
+        private static List<CodeInstruction> ReadMethodInstructions(MethodBase method)
+        {
+            EnsureOpCodeTables();
+            MethodBody body = method.GetMethodBody();
+            AssertNotNull(body, "MethodBody null for " + method.Name);
+            byte[] il = body.GetILAsByteArray();
+            AssertTrue(il != null && il.Length > 0, "Empty IL for " + method.Name);
+
+            Module module = method.Module;
+            Type[] typeArgs = method.DeclaringType != null && method.DeclaringType.IsGenericType
+                ? method.DeclaringType.GetGenericArguments()
+                : Type.EmptyTypes;
+            Type[] methodArgs = method.IsGenericMethod
+                ? method.GetGenericArguments()
+                : Type.EmptyTypes;
+
+            List<CodeInstruction> result = new List<CodeInstruction>();
+            int pos = 0;
+            while (pos < il.Length)
+            {
+                OpCode op;
+                byte b = il[pos++];
+                if (b == 0xFE)
+                {
+                    op = _multiByteOpCodes[il[pos++]];
+                }
+                else
+                {
+                    op = _singleByteOpCodes[b];
+                }
+
+                object operand = null;
+                switch (op.OperandType)
+                {
+                    case OperandType.InlineNone:
+                        break;
+                    case OperandType.ShortInlineBrTarget:
+                    case OperandType.ShortInlineI:
+                    case OperandType.ShortInlineVar:
+                        operand = il[pos++];
+                        break;
+                    case OperandType.InlineVar:
+                        operand = BitConverter.ToInt16(il, pos);
+                        pos += 2;
+                        break;
+                    case OperandType.InlineI:
+                    case OperandType.InlineBrTarget:
+                    case OperandType.ShortInlineR:
+                    case OperandType.InlineSig:
+                        operand = BitConverter.ToInt32(il, pos);
+                        pos += 4;
+                        break;
+                    case OperandType.InlineI8:
+                    case OperandType.InlineR:
+                        operand = BitConverter.ToInt64(il, pos);
+                        pos += 8;
+                        break;
+                    case OperandType.InlineString:
+                        {
+                            int token = BitConverter.ToInt32(il, pos);
+                            pos += 4;
+                            operand = module.ResolveString(token);
+                            break;
+                        }
+                    case OperandType.InlineField:
+                        {
+                            int token = BitConverter.ToInt32(il, pos);
+                            pos += 4;
+                            operand = module.ResolveField(token, typeArgs, methodArgs);
+                            break;
+                        }
+                    case OperandType.InlineType:
+                        {
+                            int token = BitConverter.ToInt32(il, pos);
+                            pos += 4;
+                            operand = module.ResolveType(token, typeArgs, methodArgs);
+                            break;
+                        }
+                    case OperandType.InlineMethod:
+                        {
+                            int token = BitConverter.ToInt32(il, pos);
+                            pos += 4;
+                            operand = module.ResolveMethod(token, typeArgs, methodArgs);
+                            break;
+                        }
+                    case OperandType.InlineTok:
+                        {
+                            int token = BitConverter.ToInt32(il, pos);
+                            pos += 4;
+                            operand = module.ResolveMember(token, typeArgs, methodArgs);
+                            break;
+                        }
+                    case OperandType.InlineSwitch:
+                        {
+                            int count = BitConverter.ToInt32(il, pos);
+                            pos += 4 + (count * 4);
+                            break;
+                        }
+                    default:
+                        throw new InvalidOperationException("Unsupported IL operand type: " + op.OperandType);
+                }
+
+                result.Add(new CodeInstruction(op, operand));
+            }
+            return result;
+        }
+
+        // =========================================================================
+        // Suite 3: AttributionMath
+        // =========================================================================
+
+        private static ProcessorStep MakeStep(string id, float raw, float flat, float amp, float red)
+        {
+            ProcessorStep s = new ProcessorStep();
+            s.SourceKey = id;
+            s.SourceName = id;
+            s.TechnicalName = id;
+            s.Stage = TracePhase.Outgoing;
+            s.RawFactor = raw;
+            s.FlatDelta = flat;
+            s.AmpFactor = amp;
+            s.RedFactor = red;
+            return s;
+        }
+
+        private static void RunSuite3_AttributionMath()
+        {
+            Test("FiveArgOverload_MatchesEightArgNeutralEntry", delegate
+            {
+                ProcessorStep[] steps = new[]
+                {
+                    MakeStep("raw", 1.25f, 0f, 1f, 1f),
+                    MakeStep("flat", 1f, 40f, 1f, 1f),
+                    MakeStep("amp", 1f, 0f, 1.5f, 1f),
+                };
+                float pre = (100f * 1.25f + 40f) * 1.5f; // 247.5
+                float eff = pre * 0.8f; // 198.0
+
+                StepAttribution[] out5 = new StepAttribution[steps.Length];
+                StepAttribution[] out8 = new StepAttribution[steps.Length];
+                AttributionMath.Compute(100f, pre, eff, steps, out5);
+                AttributionMath.Compute(100f, 0f, 1f, 1f, pre, eff, steps, out8);
+
+                for (int i = 0; i < steps.Length; i++)
+                {
+                    AssertNear(out8[i].CounterfactualDelta, out5[i].CounterfactualDelta, 1e-4, "5-arg vs 8-arg CF mismatch at " + i);
+                    AssertNear(out8[i].ShapleyDelta, out5[i].ShapleyDelta, 1e-4, "5-arg vs 8-arg Shapley mismatch at " + i);
+                    AssertNear(out8[i].EffectiveMultiplier, out5[i].EffectiveMultiplier, 1e-4, "5-arg vs 8-arg Mult mismatch at " + i);
+                }
+            });
+
+            Test("PermutationInvariance_All24PermutationsExact", delegate
+            {
+                ProcessorStep[] baseSteps = new[]
+                {
+                    MakeStep("S0_Raw", 1.4f, 0f, 1f, 1f),
+                    MakeStep("S1_Flat", 1f, 60f, 1f, 1f),
+                    MakeStep("S2_Amp", 1f, 0f, 1.5f, 1f),
+                    MakeStep("S3_Red", 1f, 0f, 1f, 0.8f),
+                };
+
+                float entryOrig = 100f;
+                float entryFlat = 20f;
+                float entryAmp = 1.25f;
+                float entryRed = 0.9f;
+                double entryMult = entryAmp * entryRed;
+                double modelPre = (entryOrig * 1.4 + entryFlat + 60.0) * (entryMult * 1.5 * 0.8);
+                double resolveRatio = 0.75;
+                float pre = (float)modelPre;
+                float eff = (float)(modelPre * resolveRatio);
+                double expectedShapleySum = (modelPre - (entryOrig + entryFlat) * entryMult) * resolveRatio;
+
+                StepAttribution[] reference = new StepAttribution[4];
+                AttributionMath.Compute(entryOrig, entryFlat, entryAmp, entryRed, pre, eff, baseSteps, reference);
+
+                int[] idx = { 0, 1, 2, 3 };
+                int permCount = 0;
+                do
+                {
+                    ProcessorStep[] perm = new ProcessorStep[4];
+                    for (int i = 0; i < 4; i++) perm[i] = baseSteps[idx[i]];
+                    StepAttribution[] attr = new StepAttribution[4];
+                    AttributionMath.Compute(entryOrig, entryFlat, entryAmp, entryRed, pre, eff, perm, attr);
+
+                    double shSum = 0.0;
+                    for (int i = 0; i < 4; i++)
+                    {
+                        int origIndex = idx[i];
+                        AssertNear(reference[origIndex].CounterfactualDelta, attr[i].CounterfactualDelta, 1e-3, "CF permutation invariance failed on perm #" + permCount);
+                        AssertNear(reference[origIndex].ShapleyDelta, attr[i].ShapleyDelta, 1e-3, "Shapley permutation invariance failed on perm #" + permCount);
+                        AssertNear(reference[origIndex].EffectiveMultiplier, attr[i].EffectiveMultiplier, 1e-5, "Mult permutation invariance failed on perm #" + permCount);
+                        shSum += attr[i].ShapleyDelta;
+                    }
+                    AssertNear(expectedShapleySum, shSum, 1e-2, "Shapley sum conservation failed on perm #" + permCount);
+                    permCount++;
+                } while (NextPermutation(idx));
+
+                AssertEqual(24, permCount, "Should have tested all 24 permutations.");
+            });
+
+            Test("EntryPreAmplification_EntryAmpAndEntryFlat", delegate
+            {
+                // entryOriginal=100, entryFlat=20, entryAmp=1.5, entryRed=0.8 -> baseInner=120, entryMult=1.2, basePre=144
+                // Step: AmpFactor=2.0 -> modelPre = 120 * 1.2 * 2.0 = 288
+                ProcessorStep[] steps1 = new[] { MakeStep("amp2", 1f, 0f, 2.0f, 1f) };
+                StepAttribution[] out1 = new StepAttribution[1];
+                AttributionMath.Compute(100f, 20f, 1.5f, 0.8f, 288f, 288f, steps1, out1);
+                AssertNear(144.0, out1[0].CounterfactualDelta, 1e-3, "EntryAmp/EntryFlat CF mismatch.");
+                AssertNear(144.0, out1[0].ShapleyDelta, 1e-3, "EntryAmp/EntryFlat Shapley mismatch.");
+
+                // Step: Flat=+50 with entryAmp=2.0 -> modelPre = (100+20+50)*2 = 340, without = 240 -> delta=100
+                ProcessorStep[] steps2 = new[] { MakeStep("flat50", 1f, 50f, 1f, 1f) };
+                StepAttribution[] out2 = new StepAttribution[1];
+                AttributionMath.Compute(100f, 20f, 2.0f, 1.0f, 340f, 340f, steps2, out2);
+                AssertNear(100.0, out2[0].CounterfactualDelta, 1e-3, "Flat step under entryAmp=2 should gain 100.");
+                AssertNear(100.0, out2[0].ShapleyDelta, 1e-3, "Flat step Shapley under entryAmp=2 should gain 100.");
+            });
+
+            Test("RawFactor_OnlyMultipliesEntryOriginal_NotFlats", delegate
+            {
+                // D_pre = (100 * 2.0 + 50 + 100) * 1 = 350 (NOT (100+50+100)*2 = 500)
+                ProcessorStep[] steps = new[]
+                {
+                    MakeStep("raw2", 2.0f, 0f, 1f, 1f),
+                    MakeStep("flat100", 1f, 100f, 1f, 1f),
+                };
+                StepAttribution[] attr = new StepAttribution[2];
+                AttributionMath.Compute(100f, 50f, 1f, 1f, 350f, 350f, steps, attr);
+
+                // Removing raw2 -> 100*1 + 50 + 100 = 250 -> CF = 100
+                // Removing flat100 -> 100*2 + 50 = 250 -> CF = 100
+                AssertNear(100.0, attr[0].CounterfactualDelta, 1e-3, "RawFactor CF must not multiply flats.");
+                AssertNear(100.0, attr[1].CounterfactualDelta, 1e-3, "FlatDelta CF mismatch.");
+                AssertNear(100.0, attr[0].ShapleyDelta, 1e-3, "RawFactor Shapley mismatch.");
+                AssertNear(100.0, attr[1].ShapleyDelta, 1e-3, "FlatDelta Shapley mismatch.");
+            });
+
+            Test("SymmetricFlatTimesMult_ShapleySplit", delegate
+            {
+                // entryOriginal=100, flat=+100, amp=2.0 -> base=100, final=(100+100)*2=400, gain=300
+                // CF(flat) = 400 - 200 = 200, CF(amp) = 400 - 200 = 200
+                // Shapley(flat) = 150, Shapley(amp) = 150, sum = 300
+                ProcessorStep[] steps = new[]
+                {
+                    MakeStep("flat100", 1f, 100f, 1f, 1f),
+                    MakeStep("amp2", 1f, 0f, 2.0f, 1f),
+                };
+                StepAttribution[] attr = new StepAttribution[2];
+                AttributionMath.Compute(100f, 400f, 400f, steps, attr);
+
+                AssertNear(200.0, attr[0].CounterfactualDelta, 1e-3, "Flat CF should be 200.");
+                AssertNear(200.0, attr[1].CounterfactualDelta, 1e-3, "Amp CF should be 200.");
+                AssertNear(150.0, attr[0].ShapleyDelta, 1e-3, "Symmetric flat*mult Shapley(flat) should be 150.");
+                AssertNear(150.0, attr[1].ShapleyDelta, 1e-3, "Symmetric flat*mult Shapley(amp) should be 150.");
+                AssertNear(300.0, attr[0].ShapleyDelta + attr[1].ShapleyDelta, 1e-3, "Shapley sum should equal exact total gain 300.");
+            });
+
+            Test("ZeroingSteps_SingleAndDoubleZero", delegate
+            {
+                // Single RedFactor=0 with AmpFactor=2 -> removing zero step restores 200 -> CF=-200, Shapley=-200
+                ProcessorStep[] steps1 = new[]
+                {
+                    MakeStep("amp2", 1f, 0f, 2f, 1f),
+                    MakeStep("zeroRed", 1f, 0f, 1f, 0f),
+                };
+                StepAttribution[] out1 = new StepAttribution[2];
+                AttributionMath.Compute(100f, 0f, 0f, steps1, out1);
+                AssertNear(0.0, out1[0].CounterfactualDelta, 1e-3, "Non-zero amp step CF under zeroing should be 0.");
+                AssertNear(-200.0, out1[1].CounterfactualDelta, 1e-3, "Single zeroing step CF should be -200.");
+                AssertNear(-200.0, out1[1].ShapleyDelta, 1e-3, "Single zeroing step Shapley should be -200.");
+
+                // Single RawFactor=0 -> CF=-100, Shapley=-100
+                ProcessorStep[] steps2 = new[] { MakeStep("zeroRaw", 0f, 0f, 1f, 1f) };
+                StepAttribution[] out2 = new StepAttribution[1];
+                AttributionMath.Compute(100f, 0f, 0f, steps2, out2);
+                AssertNear(-100.0, out2[0].CounterfactualDelta, 1e-3, "RawFactor=0 CF should be -100.");
+                AssertNear(-100.0, out2[0].ShapleyDelta, 1e-3, "RawFactor=0 Shapley should be -100.");
+
+                // Two simultaneous zeroing steps -> CF=0 each, Shapley splits -100 evenly (-50 each)
+                ProcessorStep[] steps3 = new[]
+                {
+                    MakeStep("zeroA", 1f, 0f, 1f, 0f),
+                    MakeStep("zeroB", 1f, 0f, 1f, 0f),
+                };
+                StepAttribution[] out3 = new StepAttribution[2];
+                AttributionMath.Compute(100f, 0f, 0f, steps3, out3);
+                AssertNear(0.0, out3[0].CounterfactualDelta, 1e-3, "Double-zero CF[0] should be 0.");
+                AssertNear(0.0, out3[1].CounterfactualDelta, 1e-3, "Double-zero CF[1] should be 0.");
+                AssertNear(-50.0, out3[0].ShapleyDelta, 1e-3, "Double-zero Shapley[0] should be -50.");
+                AssertNear(-50.0, out3[1].ShapleyDelta, 1e-3, "Double-zero Shapley[1] should be -50.");
+            });
+
+            Test("NegativeArmor6x_NoUpperClamp", delegate
+            {
+                // entryOriginal=100, Amp=1.5 -> preDefense=150; negative armor resolves 6x -> effectiveDamage=900
+                // Removing Amp=1.5 drops preDefense by 50 -> resolved loss = 50 * 6 = 300!
+                ProcessorStep[] steps = new[] { MakeStep("amp15", 1f, 0f, 1.5f, 1f) };
+                StepAttribution[] attr = new StepAttribution[1];
+                AttributionMath.Compute(100f, 150f, 900f, steps, attr);
+
+                AssertNear(300.0, attr[0].CounterfactualDelta, 1e-3, "Negative armor 6x CF must NOT be clamped to 1x.");
+                AssertNear(300.0, attr[0].ShapleyDelta, 1e-3, "Negative armor 6x Shapley must NOT be clamped to 1x.");
+                AssertNear(1.5, attr[0].EffectiveMultiplier, 1e-5, "EffectiveMultiplier should be 1.5.");
+            });
+        }
+
+        private static bool NextPermutation(int[] a)
+        {
+            int i = a.Length - 2;
+            while (i >= 0 && a[i] >= a[i + 1]) i--;
+            if (i < 0) return false;
+            int j = a.Length - 1;
+            while (a[j] <= a[i]) j--;
+            int t = a[i];
+            a[i] = a[j];
+            a[j] = t;
+            Array.Reverse(a, i + 1, a.Length - i - 1);
+            return true;
+        }
+
+        // =========================================================================
+        // Suite 4: CombatClock
+        // =========================================================================
+
+        private static void RunSuite4_CombatClock()
+        {
+            Test("Fractional5sWindowDps_Exact", delegate
+            {
+                CombatClock clk = new CombatClock();
+                clk.Reset(10.0f);
+                clk.RecordDamageAt(10.2f, 100f);
+                clk.RecordDamageAt(11.3f, 100f);
+                clk.RecordDamageAt(12.4f, 100f);
+                clk.RecordDamageAt(13.5f, 100f);
+                clk.RecordDamageAt(14.1f, 50f);
+
+                // At t=14.5: buckets 10..14 sum = 450, effectiveWindow = (5 - 1) + 0.5 = 4.5s -> 100 DPS
+                AssertNear(100.0, clk.GetWindowDps(14.5f, 5), 1e-3, "5s fractional window DPS at 14.5s should be 100.");
+                // At t=14.0: effectiveWindow = 4.0s -> 450 / 4.0 = 112.5 DPS
+                AssertNear(112.5, clk.GetWindowDps(14.0f, 5), 1e-3, "5s window DPS at 14.0s should be 112.5.");
+                // At t=15.5: buckets 11..15 sum = 350, effectiveWindow = 4.5s -> 77.7778 DPS
+                AssertNear(350.0 / 4.5, clk.GetWindowDps(15.5f, 5), 1e-2, "5s window DPS after second 10 ages out.");
+            });
+
+            Test("Tail1_5s_And_ClearTail", delegate
+            {
+                AssertNear(1.5, CombatClock.CombatTailSeconds, 1e-5, "CombatTailSeconds constant must be 1.5f.");
+                CombatClock clk = new CombatClock();
+                clk.Reset(1.0f);
+                clk.RecordDamageAt(1.0f, 100f);
+
+                // Within 1.5s tail (1.5 - 1.0 = 0.5 <= 1.5)
+                clk.Tick(1.5f, false, false);
+                AssertNear(0.5, clk.ActiveCombatSeconds, 1e-4, "Tail should advance ActiveCombatSeconds at +0.5s.");
+
+                // At exact tail boundary (2.5 - 1.0 = 1.5 <= 1.5)
+                clk.Tick(2.5f, false, false);
+                AssertNear(1.5, clk.ActiveCombatSeconds, 1e-4, "Tail should advance ActiveCombatSeconds up to 1.5s.");
+
+                // Past tail boundary (3.0 - 1.0 = 2.0 > 1.5)
+                clk.Tick(3.0f, false, false);
+                AssertNear(1.5, clk.ActiveCombatSeconds, 1e-4, "ActiveCombatSeconds must stop advancing past 1.5s tail.");
+                AssertNear(2.0, clk.ScopeSeconds, 1e-4, "ScopeSeconds should still advance out of combat.");
+
+                // ClearTail immediately terminates tail even at +0.2s after damage
+                clk.Tick(4.0f, false, false);
+                clk.Tick(5.0f, false, false);
+                clk.RecordDamageAt(5.0f, 100f);
+                clk.ClearTail();
+                clk.Tick(5.2f, false, false);
+                AssertNear(1.5, clk.ActiveCombatSeconds, 1e-4, "ClearTail() must immediately prevent tail advancement.");
+            });
+
+            Test("PauseFreeze_StopsBothClocksWithoutUnpauseJump", delegate
+            {
+                CombatClock clk = new CombatClock();
+                clk.Reset(10.0f);
+                clk.Tick(11.0f, true, false);
+                AssertNear(1.0, clk.ActiveCombatSeconds, 1e-4, "Pre-pause active time should be 1s.");
+                AssertNear(1.0, clk.ScopeSeconds, 1e-4, "Pre-pause scope time should be 1s.");
+
+                // Paused for 2 seconds in small steps
+                clk.Tick(12.0f, true, true);
+                clk.Tick(13.0f, true, true);
+                AssertNear(1.0, clk.ActiveCombatSeconds, 1e-4, "Paused tick must freeze ActiveCombatSeconds.");
+                AssertNear(1.0, clk.ScopeSeconds, 1e-4, "Paused tick must freeze ScopeSeconds.");
+
+                // Resume for 0.5s: must advance ONLY 0.5s (not 2.5s!)
+                clk.Tick(13.5f, true, false);
+                AssertNear(1.5, clk.ActiveCombatSeconds, 1e-4, "Unpause must not accumulate paused time.");
+                AssertNear(1.5, clk.ScopeSeconds, 1e-4, "Unpause ScopeSeconds must advance only 0.5s.");
+            });
+
+            Test("Timeline30sBuckets_RingWrapAndOrder", delegate
+            {
+                CombatClock clk = new CombatClock();
+                clk.Reset(100f);
+                for (int sec = 100; sec <= 135; sec++)
+                {
+                    clk.RecordDamageAt(sec + 0.25f, sec * 10f);
+                }
+
+                float[] dest = new float[30];
+                clk.CopyRecentBuckets(135.4f, dest);
+                // Oldest bucket = 135 - 29 = 106, newest = 135; wrapped 100..105 must be overwritten (not accumulated!)
+                AssertNear(1060.0, dest[0], 1e-3, "Oldest 30s bucket should correspond to sec 106.");
+                AssertNear(1300.0, dest[24], 1e-3, "Wrapped bucket sec 130 must overwrite sec 100 without summing.");
+                AssertNear(1350.0, dest[29], 1e-3, "Newest 30s bucket should correspond to sec 135.");
+
+                // Restore preserves clocks cleanly
+                clk.Restore(200f, 45.5f, 90.25f);
+                AssertNear(45.5, clk.ActiveCombatSeconds, 1e-4, "Restore ActiveCombatSeconds mismatch.");
+                AssertNear(90.25, clk.ScopeSeconds, 1e-4, "Restore ScopeSeconds mismatch.");
+            });
+        }
+
+        // =========================================================================
+        // Suite 5: ExpressionMath
+        // =========================================================================
+
+        private static void RunSuite5_ExpressionMath()
+        {
+            Test("PrecedenceAssociativityParensUnaryAndResolver", delegate
+            {
+                float v;
+                AssertTrue(ExpressionMath.TryEvaluate("2 + 3 * 4", out v), "2+3*4 failed.");
+                AssertNear(14.0, v, 1e-5, "2+3*4 should be 14.");
+
+                AssertTrue(ExpressionMath.TryEvaluate("(2 + 3) * (10 - 6) / 2", out v), "Parens failed.");
+                AssertNear(10.0, v, 1e-5, "(2+3)*(10-6)/2 should be 10.");
+
+                AssertTrue(ExpressionMath.TryEvaluate("10 - 3 - 2", out v), "Left-assoc minus failed.");
+                AssertNear(5.0, v, 1e-5, "10-3-2 should be 5.");
+
+                AssertTrue(ExpressionMath.TryEvaluate("24 / 6 / 2", out v), "Left-assoc div failed.");
+                AssertNear(2.0, v, 1e-5, "24/6/2 should be 2.");
+
+                AssertTrue(ExpressionMath.TryEvaluate("-5 + --4 * +3", out v), "Unary failed.");
+                AssertNear(7.0, v, 1e-5, "-5 + (--4)*3 should be 7.");
+
+                AssertTrue(ExpressionMath.TryEvaluate("-(2 + 3) * -4.5 + 1.5e1", out v), "Unary+sci failed.");
+                AssertNear(37.5, v, 1e-4, "-(2+3)*-4.5+1.5e1 should be 37.5.");
+
+                Func<string, float?> resolver = delegate(string tok)
+                {
+                    if (tok == "ad") return 120f;
+                    if (tok == "ap") return 80f;
+                    return null;
+                };
+                AssertTrue(ExpressionMath.TryEvaluate("ad * 1.5 + ap * 0.5", resolver, out v), "Resolver eval failed.");
+                AssertNear(220.0, v, 1e-4, "ad*1.5 + ap*0.5 should be 220.");
+            });
+
+            Test("ErrorRejection_MalformedDivZeroOverflowAndDepth", delegate
+            {
+                float v;
+                AssertFalse(ExpressionMath.TryEvaluate(null, out v), "null must fail.");
+                AssertFalse(ExpressionMath.TryEvaluate("", out v), "empty must fail.");
+                AssertFalse(ExpressionMath.TryEvaluate("   ", out v), "whitespace must fail.");
+                AssertFalse(ExpressionMath.TryEvaluate("10 / 0", out v), "div by 0 must fail.");
+                AssertFalse(ExpressionMath.TryEvaluate("10 / (3 - 3)", out v), "div by expr 0 must fail.");
+                AssertFalse(ExpressionMath.TryEvaluate("(2 + 3", out v), "unclosed paren must fail.");
+                AssertFalse(ExpressionMath.TryEvaluate("2 + 3)", out v), "extra close paren must fail.");
+                AssertFalse(ExpressionMath.TryEvaluate("()", out v), "empty parens must fail.");
+                AssertFalse(ExpressionMath.TryEvaluate("2 + 3 junk", out v), "trailing token must fail.");
+                AssertFalse(ExpressionMath.TryEvaluate("unknownVar + 1", out v), "unknown ident without resolver must fail.");
+                AssertFalse(ExpressionMath.TryEvaluate("x", delegate { return float.NaN; }, out v), "NaN from resolver must fail.");
+                AssertFalse(ExpressionMath.TryEvaluate("x", delegate { return float.PositiveInfinity; }, out v), "Infinity from resolver must fail.");
+                AssertFalse(ExpressionMath.TryEvaluate(new string('1', 513), out v), ">512 chars must fail.");
+                AssertFalse(ExpressionMath.TryEvaluate(new string('-', 40) + "1", out v), "depth >32 unary must fail.");
+            });
+        }
+
+        // =========================================================================
+        // Suite 6: GemRegistry 105/105 Bijection & Contracts
+        // =========================================================================
+
+        private static void RunSuite6_GemRegistry()
+        {
+            Assembly contentsAsm = typeof(Gem_C_Sulfur).Assembly;
+            Assembly coreAsm = typeof(Gem).Assembly;
+
+            Dictionary<string, Type> contentsTypes = new Dictionary<string, Type>(StringComparer.Ordinal);
+            Dictionary<string, Type> gemTypesInDll = new Dictionary<string, Type>(StringComparer.Ordinal);
+            Type[] allContents = contentsAsm.GetTypes();
+            for (int i = 0; i < allContents.Length; i++)
+            {
+                Type t = allContents[i];
+                if (!contentsTypes.ContainsKey(t.Name)) contentsTypes[t.Name] = t;
+                if (!t.IsAbstract && typeof(Gem).IsAssignableFrom(t))
+                {
+                    gemTypesInDll[t.Name] = t;
+                }
+            }
+
+            Dictionary<string, Type> coreTypes = new Dictionary<string, Type>(StringComparer.Ordinal);
+            Type[] allCore = coreAsm.GetTypes();
+            for (int i = 0; i < allCore.Length; i++)
+            {
+                Type t = allCore[i];
+                if (!coreTypes.ContainsKey(t.Name)) coreTypes[t.Name] = t;
+            }
+
+            Func<string, Type> findType = delegate(string name)
+            {
+                Type found;
+                if (contentsTypes.TryGetValue(name, out found)) return found;
+                if (coreTypes.TryGetValue(name, out found)) return found;
+                return null;
+            };
+
+            Test("Bijective105of105_MatchAgainstDewContentsDll", delegate
+            {
+                AssertEqual(105, gemTypesInDll.Count, "Dew.Contents.dll concrete Gem subclass count should be 105.");
+                AssertEqual(105, GemRegistry.Count, "GemRegistry.Count should be 105.");
+
+                List<string> missingInRegistry = new List<string>();
+                foreach (string name in gemTypesInDll.Keys)
+                {
+                    if (GemRegistry.GetDescriptor(name) == null) missingInRegistry.Add(name);
+                }
+
+                List<string> extraInRegistry = new List<string>();
+                foreach (GemDescriptor desc in GemRegistry.GetAllDescriptors())
+                {
+                    if (!gemTypesInDll.ContainsKey(desc.GemTypeName)) extraInRegistry.Add(desc.GemTypeName);
+                }
+
+                AssertEqual(0, missingInRegistry.Count, "Missing in GemRegistry: " + string.Join(", ", missingInRegistry.ToArray()));
+                AssertEqual(0, extraInRegistry.Count, "Extra in GemRegistry (not in Dew.Contents.dll): " + string.Join(", ", extraInRegistry.ToArray()));
+            });
+
+            Test("ScopeClassifications_GlobalHybridSlotLocal", delegate
+            {
+                string[] globals =
+                {
+                    "Gem_L_Perfect", "Gem_L_Supersymmetry", "Gem_E_Domination", "Gem_E_Crimson",
+                    "Gem_E_Reflex", "Gem_R_Shock", "Gem_R_Snow", "Gem_R_Spiral", "Gem_U_SoulPrison", "Gem_L_MetalCrystal"
+                };
+                for (int i = 0; i < globals.Length; i++)
+                {
+                    AssertEqual(GemEffectScope.Global, GemRegistry.GetScope(globals[i]), globals[i] + " must be Global.");
+                    AssertTrue(GemRegistry.IsGlobalOnly(globals[i]), globals[i] + " IsGlobalOnly must be true.");
+                    AssertTrue(GemRegistry.HasGlobalEffect(globals[i]), globals[i] + " HasGlobalEffect must be true.");
+                }
+
+                string[] hybrids =
+                {
+                    "Gem_C_Sulfur", "Gem_C_Vengeance", "Gem_E_Apathy", "Gem_E_Might", "Gem_E_Fangs",
+                    "Gem_E_Metal", "Gem_E_Predation", "Gem_E_Thunder", "Gem_E_Twilight", "Gem_L_DivineFaith",
+                    "Gem_L_Embertail", "Gem_L_Paranoia", "Gem_R_Crucible", "Gem_R_Flow", "Gem_R_Frost",
+                    "Gem_R_Glass", "Gem_R_Hedgehog", "Gem_R_Momentum", "Gem_R_Panic", "Gem_R_Slippery", "Gem_U_GlacialCore"
+                };
+                for (int i = 0; i < hybrids.Length; i++)
+                {
+                    AssertEqual(GemEffectScope.Hybrid, GemRegistry.GetScope(hybrids[i]), hybrids[i] + " must be Hybrid.");
+                    AssertFalse(GemRegistry.IsGlobalOnly(hybrids[i]), hybrids[i] + " IsGlobalOnly must be false (still socket-sensitive).");
+                    AssertTrue(GemRegistry.HasGlobalEffect(hybrids[i]), hybrids[i] + " HasGlobalEffect must be true.");
+                }
+
+                string[] slotLocals =
+                {
+                    "Gem_C_Efficiency", "Gem_C_Talc", "Gem_C_Shatter", "Gem_C_Guidance",
+                    "Gem_E_Blossom", "Gem_E_Inversion", "Gem_E_Virtuousness", "Gem_R_Ricochet",
+                    "Gem_R_Blade", "Gem_R_Lightweight", "Gem_U_EternalFlame"
+                };
+                for (int i = 0; i < slotLocals.Length; i++)
+                {
+                    AssertEqual(GemEffectScope.SlotLocal, GemRegistry.GetScope(slotLocals[i]), slotLocals[i] + " must be SlotLocal.");
+                    AssertFalse(GemRegistry.IsGlobalOnly(slotLocals[i]), slotLocals[i] + " IsGlobalOnly must be false.");
+                    AssertFalse(GemRegistry.HasGlobalEffect(slotLocals[i]), slotLocals[i] + " HasGlobalEffect must be false.");
+                }
+
+                AssertEqual(GemEffectScope.SlotLocal, GemRegistry.GetScope("Gem_Unknown_Fake"), "Unknown gem should default to SlotLocal.");
+            });
+
+            Test("CompanionPrefabsAndFields_ExistOnTargetTypes", delegate
+            {
+                List<string> missing = new List<string>();
+                foreach (GemDescriptor d in GemRegistry.GetAllDescriptors())
+                {
+                    Type gemType = findType(d.GemTypeName);
+                    if (gemType == null)
+                    {
+                        missing.Add(d.GemTypeName + " (type missing)");
+                        continue;
+                    }
+
+                    CheckTypeAndField(findType, gemType, d.ProcPrefabType, d.ProcDamageField, d.GemTypeName + ".ProcDamage", missing);
+                    CheckTypeAndField(findType, gemType, d.ProcPrefabType, d.ProcSecondaryDamageField, d.GemTypeName + ".ProcSecondaryDamage", missing);
+                    CheckTypeAndField(findType, gemType, null, d.ProcCountFieldOnGem, d.GemTypeName + ".ProcCount", missing);
+                    CheckTypeAndField(findType, gemType, d.CooldownCompanionType, d.CooldownField, d.GemTypeName + ".Cooldown", missing);
+                    CheckTypeAndField(findType, gemType, null, d.ModifierField, d.GemTypeName + ".Modifier", missing);
+                    CheckTypeAndField(findType, gemType, null, d.ModifierSecondaryField, d.GemTypeName + ".ModifierSecondary", missing);
+                    CheckTypeAndField(findType, gemType, d.HealPrefabType, d.HealField, d.GemTypeName + ".Heal", missing);
+                    CheckTypeAndField(findType, gemType, d.ShieldPrefabType, d.ShieldField, d.GemTypeName + ".Shield", missing);
+                    CheckTypeAndField(findType, gemType, d.BuffPrefabType, d.BuffField, d.GemTypeName + ".Buff", missing);
+                }
+
+                AssertEqual(0, missing.Count, "Broken GemRegistry prefab/field links: " + string.Join("; ", missing.ToArray()));
+            });
+
+            Test("NonOffensiveFieldExclusions_BlockDefensiveAndCostFields", delegate
+            {
+                AssertTrue(GemRegistry.IsNonOffensiveField("Gem_E_Domination", "critAmpMaxValue"), "critAmpMaxValue must be excluded.");
+                AssertTrue(GemRegistry.IsNonOffensiveField("Gem_L_Supersymmetry", "castDamageHpRatio"), "castDamageHpRatio must be excluded.");
+                AssertTrue(GemRegistry.IsNonOffensiveField("Gem_E_Flexibility", "dmgDivideAmount"), "dmgDivideAmount must be excluded.");
+                AssertTrue(GemRegistry.IsNonOffensiveField("Gem_L_SuppressedArcanum", "currentHpSacrificeRatio"), "currentHpSacrificeRatio must be excluded.");
+                AssertTrue(GemRegistry.IsNonOffensiveField("Gem_E_Inversion", "cooldownAmp"), "cooldownAmp must be excluded.");
+                AssertTrue(GemRegistry.IsNonOffensiveField("Gem_C_Guidance", "healAmp"), "healAmp must be excluded.");
+                AssertTrue(GemRegistry.IsNonOffensiveField("Gem_C_Sulfur", "fireAmpBonus"), "fireAmpBonus must be excluded.");
+                AssertTrue(GemRegistry.IsNonOffensiveField("Gem_C_Sulfur", ""), "empty field must be excluded.");
+
+                AssertFalse(GemRegistry.IsNonOffensiveField("Gem_C_Sulfur", "ampAmount"), "ampAmount is offensive and must NOT be excluded.");
+                AssertFalse(GemRegistry.IsNonOffensiveField("Gem_C_Talc", "addedDamage"), "addedDamage is offensive and must NOT be excluded.");
+                AssertFalse(GemRegistry.IsNonOffensiveField("Gem_E_Might", "dmgAmpPerUnitHealth"), "dmgAmpPerUnitHealth is offensive and must NOT be excluded.");
+                AssertFalse(GemRegistry.IsNonOffensiveField("Gem_R_Blade", "dmgFactor"), "dmgFactor is offensive and must NOT be excluded.");
+            });
+        }
+
+        private static void CheckTypeAndField(
+            Func<string, Type> findType,
+            Type gemType,
+            string companionTypeName,
+            string fieldName,
+            string label,
+            List<string> missing)
+        {
+            Type target = gemType;
+            if (!string.IsNullOrEmpty(companionTypeName))
+            {
+                target = findType(companionTypeName);
+                if (target == null)
+                {
+                    missing.Add(label + ": companion type '" + companionTypeName + "' not found");
+                    return;
+                }
+            }
+            if (string.IsNullOrEmpty(fieldName)) return;
+            if (FindFieldRecursive(target, fieldName) == null && FindPropertyRecursive(target, fieldName) == null)
+            {
+                missing.Add(label + ": member '" + fieldName + "' not found on " + target.Name);
+            }
+        }
+
+        // =========================================================================
+        // Suite 7: NativeStatProjector
+        // =========================================================================
+
+        private static void RunSuite7_NativeStatProjector()
+        {
+            Test("CalculateBonusHealth_NormalAndSupersymmetry", delegate
+            {
+                // Normal hero: base=500, flat=+200, pct=+25% -> maxHealth=(500+200)*1.25 = 875 -> bonusHp = 375
+                BonusStats normalBonus = new BonusStats();
+                normalBonus.maxHealthFlat = 200f;
+                normalBonus.maxHealthPercentage = 25f;
+                float normalHp = NativeStatProjector.CalculateBonusHealth(875f, 500f, normalBonus);
+                AssertNear(375.0, normalHp, 1e-3, "Normal CalculateBonusHealth mismatch.");
+
+                // Under Gem_L_Supersymmetry: maxHealth overridden to 1f, flat bonus HP = 300 must be preserved!
+                BonusStats ssBonus = new BonusStats();
+                ssBonus.maxHealthFlat = 300f;
+                ssBonus.maxHealthPercentage = 0f;
+                float ssHp = NativeStatProjector.CalculateBonusHealth(1f, 500f, ssBonus);
+                AssertNear(300.0, ssHp, 1e-3, "Supersymmetry CalculateBonusHealth must preserve maxHealthFlat.");
+
+                // Under Supersymmetry with both flat and percentage bonus
+                BonusStats ssBoth = new BonusStats();
+                ssBoth.maxHealthFlat = 300f;
+                ssBoth.maxHealthPercentage = 50f;
+                float ssBothHp = NativeStatProjector.CalculateBonusHealth(1f, 500f, ssBoth);
+                AssertNear(300.0 + (1.0 / 3.0), ssBothHp, 1e-3, "Supersymmetry with flat+pct mismatch.");
+
+                // Degenerate negative percentage (pctFactor <= 0): graceful fallback, no NaN/Infinity
+                BonusStats badPct = new BonusStats();
+                badPct.maxHealthPercentage = -100f;
+                float fallbackHp = NativeStatProjector.CalculateBonusHealth(400f, 300f, badPct);
+                AssertNear(100.0, fallbackHp, 1e-3, "Degenerate pctFactor should safely fall back.");
+
+                // Null EntityStatus fallback
+                FinalStats fs = new FinalStats();
+                fs.maxHealth = 900f;
+                fs.maxHealthWithoutBonus = 500f;
+                AssertNear(400.0, NativeStatProjector.GetEffectiveBonusHealth(null, fs), 1e-3, "GetEffectiveBonusHealth(null) mismatch.");
+
+                // Zero delta helper
+                AssertTrue(NativeStatProjector.IsZeroDelta(default(BonusStats)), "default BonusStats must be zero delta.");
+                BonusStats nonZero = new BonusStats();
+                nonZero.abilityPowerFlat = 10f;
+                AssertFalse(NativeStatProjector.IsZeroDelta(nonZero), "Non-zero BonusStats must return false.");
+            });
+
+            Test("FinalStatsProcessors_ReflectionBindingsAndDeltaProjection", delegate
+            {
+                Type projType = typeof(NativeStatProjector);
+                BindingFlags sFlags = BindingFlags.Static | BindingFlags.NonPublic;
+
+                string[] expectedFields =
+                {
+                    "VesperRatioField",
+                    "YubarRatioField",
+                    "KillingFlowRatioField",
+                    "AnnihilationAtkSpdField",
+                    "CetusAmpField",
+                };
+                for (int i = 0; i < expectedFields.Length; i++)
+                {
+                    FieldInfo staticField = projType.GetField(expectedFields[i], sFlags);
+                    AssertNotNull(staticField, "NativeStatProjector missing static binding field: " + expectedFields[i]);
+                    FieldInfo bound = staticField.GetValue(null) as FieldInfo;
+                    AssertNotNull(bound, "NativeStatProjector." + expectedFields[i] + " resolved to null against Dew.Contents.dll!");
+                }
+
+                // Verify ApplySimulatedDelta enforces Supersymmetry maxHealth=1f without mutating liveCurrent
+                MethodInfo applyDelta = projType.GetMethod("ApplySimulatedDelta", sFlags);
+                AssertNotNull(applyDelta, "NativeStatProjector.ApplySimulatedDelta not found.");
+
+                FinalStats live = new FinalStats();
+                live.attackDamage = 100f;
+                live.abilityPower = 120f;
+                live.maxHealth = 600f;
+                live.maxHealthWithoutBonus = 500f;
+
+                FinalStats simCur = live;
+                FinalStats simNext = live;
+                simNext.attackDamage = 135f;
+                simNext.maxHealth = 750f;
+
+                FinalStats normalRes = (FinalStats)applyDelta.Invoke(null, new object[] { live, simCur, simNext, false });
+                AssertNear(135.0, normalRes.attackDamage, 1e-3, "ApplySimulatedDelta AD mismatch.");
+                AssertNear(750.0, normalRes.maxHealth, 1e-3, "ApplySimulatedDelta normal maxHealth mismatch.");
+
+                FinalStats ssRes = (FinalStats)applyDelta.Invoke(null, new object[] { live, simCur, simNext, true });
+                AssertNear(1.0, ssRes.maxHealth, 1e-3, "ApplySimulatedDelta under Supersymmetry must keep maxHealth == 1f.");
+                AssertNear(135.0, ssRes.attackDamage, 1e-3, "ApplySimulatedDelta AD under Supersymmetry mismatch.");
+            });
+        }
+
+        // =========================================================================
+        // Suite 8: LoadoutEpochTracker & EmpiricalImpactSolver
+        // =========================================================================
+
+        private static void RunSuite8_EpochAndEmpiricalSolver()
+        {
+            Test("BilinearScaling_EliminatesJensenCovarianceBias", delegate
+            {
+                SlotEpochStats slot = new SlotEpochStats();
+
+                // Hit A: Base=100, AP=1.0, Extra=1.0, LevelingMode=1, AddedMultPerLevel=0.2
+                ScalingVector a = new ScalingVector();
+                a.HasData = true;
+                a.BaseCoeff = 100f;
+                a.ApCoeff = 1.0f;
+                a.ExtraMultiplier = 1.0f;
+                a.LevelingMode = 1;
+                a.AddedMultPerLevel = 0.2f;
+
+                // Hit B: Base=50, AP=2.0, Extra=3.0, LevelingMode=1, AddedMultPerLevel=0.5
+                ScalingVector b = new ScalingVector();
+                b.HasData = true;
+                b.BaseCoeff = 50f;
+                b.ApCoeff = 2.0f;
+                b.ExtraMultiplier = 3.0f;
+                b.LevelingMode = 1;
+                b.AddedMultPerLevel = 0.5f;
+
+                slot.AddScaling(a);
+                slot.AddScaling(b);
+
+                FinalStats stats = new FinalStats();
+                stats.abilityPower = 100f;
+                stats.maxHealth = 500f;
+                stats.maxHealthWithoutBonus = 500f;
+
+                // At L=1: HitA = (100+100)*1 = 200; HitB = (50+200)*3 = 750; exact mean = 475
+                float m1;
+                AssertTrue(slot.TryEvaluateMeanBase(1, stats, out m1), "TryEvaluateMeanBase(L=1) failed.");
+                AssertNear(475.0, m1, 1e-2, "Bilinear mean at L=1 mismatch.");
+
+                // At L=5 (s=4): HitA = 200*1*(1+0.8) = 360; HitB = 250*3*(1+2.0) = 2250; exact mean = 1305
+                // (Naive Jensen avg(e)*avg(a) would give 2.0*0.35=0.7 instead of avg(e*a)=0.85 -> wrong!)
+                float m5;
+                AssertTrue(slot.TryEvaluateMeanBase(5, stats, out m5), "TryEvaluateMeanBase(L=5) failed.");
+                AssertNear(1305.0, m5, 1e-2, "Bilinear mean at L=5 must match exact covariance-free mean 1305.");
+
+                // Non-leveling mode (LevelingMode == 0) ignores AddedMultPerLevel
+                SlotEpochStats flatSlot = new SlotEpochStats();
+                ScalingVector flatSv = a;
+                flatSv.LevelingMode = 0;
+                flatSlot.AddScaling(flatSv);
+                float f1;
+                float f5;
+                AssertTrue(flatSlot.TryEvaluateMeanBase(1, stats, out f1), "Flat leveling L=1 eval failed.");
+                AssertTrue(flatSlot.TryEvaluateMeanBase(5, stats, out f5), "Flat leveling L=5 eval failed.");
+                AssertNear(f1, f5, 1e-4, "LevelingMode==0 should not scale with level.");
+            });
+
+            Test("PerSlotActiveSeconds_DpsNormalizedSharesAfterResetSlot", delegate
+            {
+                // Q ran for 110s at 100 DPS (11,000 dmg); W was ResetSlot'd and ran 10s at 100 DPS (1,000 dmg).
+                // True DPS share of W is 100 / (100 + 100) = 50% (NOT 1000 / 12000 = 8.33%!).
+                PlayerEpochState state = new PlayerEpochState();
+                state.PlayerKey = "steam:1";
+                state.ActiveCombatSeconds = 110f;
+
+                SlotEpochStats q = new SlotEpochStats();
+                q.Slot = SkillSlotIds.Q;
+                q.SkillKey = "St_Q";
+                q.SkillLevel = 2;
+                q.SlotActiveSeconds = 100f;
+                q.DirectDamage = 10000f;
+                q.PostArmorDirect = 10000f;
+                q.DirectHits = 100;
+                q.TotalHits = 100;
+                state.Slots[SkillSlotIds.Q] = q;
+
+                SlotEpochStats wOld = new SlotEpochStats();
+                wOld.Slot = SkillSlotIds.W;
+                wOld.SkillKey = "St_W_Old";
+                wOld.SlotActiveSeconds = 100f;
+                wOld.DirectDamage = 10000f;
+                wOld.PostArmorDirect = 10000f;
+                state.Slots[SkillSlotIds.W] = wOld;
+                state.TotalBuildDamage = 20000f;
+                state.TotalBuildPostArmorDamage = 20000f;
+
+                // Reset ONLY slot W
+                state.ResetSlot(SkillSlotIds.W);
+                AssertFalse(state.Slots.ContainsKey(SkillSlotIds.W), "ResetSlot must remove slot W.");
+                AssertNear(10000.0, state.TotalBuildPostArmorDamage, 1e-3, "ResetSlot must subtract old slot damage.");
+
+                // Advance 10s of combat: Q adds +1000 dmg (+10s -> 110s), new W gets 1000 dmg (10s)
+                q.SlotActiveSeconds = 110f;
+                q.DirectDamage = 11000f;
+                q.PostArmorDirect = 11000f;
+
+                SlotEpochStats wNew = new SlotEpochStats();
+                wNew.Slot = SkillSlotIds.W;
+                wNew.SkillKey = "St_W_New";
+                wNew.SkillLevel = 1;
+                wNew.SlotActiveSeconds = 10f;
+                wNew.DirectDamage = 1000f;
+                wNew.PostArmorDirect = 1000f;
+                wNew.DirectHits = 10;
+                wNew.TotalHits = 10;
+                state.Slots[SkillSlotIds.W] = wNew;
+                state.TotalBuildDamage = 12000f;
+                state.TotalBuildPostArmorDamage = 12000f;
+
+                PlayerEpochSnapshot snap = state.ToSnapshot();
+                AssertNear(200.0, snap.CalibrationTotalBuildDps, 1e-2, "CalibrationTotalBuildDps should be 100 + 100 = 200 DPS.");
+
+                ImpactReport rep = EmpiricalImpactSolver.SolveSkillUpgradeWithStats(
+                    snap, SkillSlotIds.W, 1, 2, default(FinalStats), 5f, 5f, true, 1.20f, "Test W Upgrade");
+                AssertNotNull(rep, "SolveSkillUpgradeWithStats returned null.");
+                AssertTrue(rep.SlotOutputPercent.HasValue && rep.WholeBuildDpsPercent.HasValue, "Missing DPS percentages.");
+                AssertNear(20.0, rep.SlotOutputPercent.Value, 1e-2, "Slot W upgrade should be +20%.");
+                AssertNear(10.0, rep.WholeBuildDpsPercent.Value, 1e-2, "WholeBuildDpsPercent must use DPS-normalized 50% share (+10%, not +1.67%).");
+            });
+
+            Test("PartialCoverage_PlusCdr_MultiplicativeComposition", delegate
+            {
+                PlayerEpochSnapshot snap = MakeSingleSlotEpoch(SkillSlotIds.Q, 10000f, 10f, 100);
+                GemEpochStats gs = new GemEpochStats();
+                gs.GemKey = "Gem_L_Embertail@slot:0";
+                gs.GemTypeName = "Gem_L_Embertail";
+                gs.Slot = SkillSlotIds.Q;
+                gs.AffectedHitDamage = 5000f;
+                gs.PostArmorAffectedHitDamage = 5000f; // 50% coverage
+                gs.AffectedHits = 50;
+                gs.LogMultiplierSum = 50 * Math.Log(1.2);
+                snap.Gems[gs.GemKey] = gs;
+
+                GemUpgradeProfile prof = new GemUpgradeProfile();
+                prof.GemKey = "Gem_L_Embertail";
+                prof.RequiresCdr = true;
+                prof.CurModValue = 0.0f;
+                prof.NextModValue = 1.0f; // rMod = 2.0 -> slotMod = 1 + 0.5*(2-1) = 1.5
+                prof.OldCdFactor = 1.0f;
+                prof.NewCdFactor = 0.8f; // rGemCd = 1.25
+
+                // Expected: 1.5 * 1.25 - 1 = +87.5% (NOT 50% + 25% = 75%)
+                ImpactReport rep = EmpiricalImpactSolver.SolveGemUpgradeCore(
+                    snap, "Gem_L_Embertail", SkillSlotIds.Q, default(ProjectedStats), false, 1f, 1f, prof, true, "Embertail");
+                AssertNotNull(rep, "Partial coverage + CDR report was null.");
+                AssertNear(87.5, rep.WholeBuildDpsPercent.Value, 1e-2, "Partial coverage * CDR must compose multiplicatively (+87.5%).");
+                AssertNear(87.5, rep.SlotOutputPercent.Value, 1e-2, "Slot output % should be +87.5%.");
+            });
+
+            Test("Gem_C_Talc_8sInternalCooldownCadence", delegate
+            {
+                // 40s combat, 100 hits of 100 dmg each (10000 dmg, avgDirect = 100).
+                // Talc +100 flat delta on 8s CD -> max 40/8 = 5 empowered hits -> fraction = 5/100 = 0.05 -> +5% DPS!
+                PlayerEpochSnapshot snap = MakeSingleSlotEpoch(SkillSlotIds.Q, 10000f, 40f, 100);
+                GemUpgradeProfile prof = new GemUpgradeProfile();
+                prof.GemKey = "Gem_C_Talc";
+                prof.InternalCooldownSeconds = 8f;
+                prof.CurFlatBonus = 100f;
+                prof.NextFlatBonus = 200f;
+
+                ImpactReport rep = EmpiricalImpactSolver.SolveGemUpgradeCore(
+                    snap, "Gem_C_Talc", SkillSlotIds.Q, default(ProjectedStats), false, 1f, 1f, prof, true, "Talc");
+                AssertNotNull(rep, "Talc report was null.");
+                AssertNear(5.0, rep.WholeBuildDpsPercent.Value, 1e-2, "Talc 8s CD cadence should yield +5% (not +100%).");
+
+                // With explicit observed AffectedHits = 4 -> fraction = 4/100 = 0.04 -> +4%
+                GemEpochStats talcGs = new GemEpochStats();
+                talcGs.GemKey = "Gem_C_Talc@slot:0";
+                talcGs.GemTypeName = "Gem_C_Talc";
+                talcGs.Slot = SkillSlotIds.Q;
+                talcGs.AffectedHits = 4;
+                snap.Gems[talcGs.GemKey] = talcGs;
+
+                ImpactReport repObs = EmpiricalImpactSolver.SolveGemUpgradeCore(
+                    snap, "Gem_C_Talc", SkillSlotIds.Q, default(ProjectedStats), false, 1f, 1f, prof, true, "TalcObs");
+                AssertNotNull(repObs, "Talc observed report was null.");
+                AssertNear(4.0, repObs.WholeBuildDpsPercent.Value, 1e-2, "Talc with 4 observed empowered hits should yield +4%.");
+            });
+
+            Test("PureHealUpgrade_WholeBuildDpsPercentIsNull", delegate
+            {
+                PlayerEpochSnapshot snap = MakeSingleSlotEpoch(SkillSlotIds.Q, 10000f, 20f, 50);
+                GemEpochStats healGs = new GemEpochStats();
+                healGs.GemKey = "Gem_C_Regeneration@slot:0";
+                healGs.GemTypeName = "Gem_C_Regeneration";
+                healGs.Slot = SkillSlotIds.Q;
+                healGs.EffectiveHealing = 800f;
+                snap.Gems[healGs.GemKey] = healGs;
+
+                GemUpgradeProfile prof = new GemUpgradeProfile();
+                prof.GemKey = "Gem_C_Regeneration";
+                prof.CurHealValue = 40f;
+                prof.NextHealValue = 60f; // +50% heal
+
+                ImpactReport rep = EmpiricalImpactSolver.SolveGemUpgradeCore(
+                    snap, "Gem_C_Regeneration", SkillSlotIds.Q, default(ProjectedStats), false, 1f, 1f, prof, true, "Regen");
+                AssertNotNull(rep, "Pure heal report should not be null.");
+                AssertFalse(rep.WholeBuildDpsPercent.HasValue, "Pure heal upgrade MUST have WholeBuildDpsPercent == null (never 0%!).");
+                AssertFalse(rep.SlotOutputPercent.HasValue, "Pure heal upgrade should have SlotOutputPercent == null.");
+                AssertEqual(1, rep.PrimaryMetrics.Count, "Pure heal upgrade should emit healing metric.");
+                AssertNear(1200.0, rep.PrimaryMetrics[0].Next, 1e-2, "Expected healing to scale from 800 to 1200.");
+            });
+
+            Test("GlobalScopeKey_RecordedAndSolvedAcrossAllSlots", delegate
+            {
+                LoadoutEpochTracker tracker = new LoadoutEpochTracker();
+
+                // Record Slot Q damage with a global processor step (Gem_E_Apathy, IsGlobal = true)
+                TelemetryDamageEvent evQ = MakeDamageEvent("steam:1", SkillSlotIds.Q, "St_Q", 1000f, 10f);
+                ProcessorStep globalStep = MakeStep("gem:Gem_E_Apathy@global", 1f, 0f, 1f, 0.75f);
+                globalStep.GemTypeName = "Gem_E_Apathy";
+                globalStep.IsGlobal = true;
+                evQ.Steps.Add(globalStep);
+                StepAttribution[] attr = new[] { new StepAttribution { EffectiveMultiplier = 0.75f } };
+                tracker.RecordDamage(evQ, attr);
+
+                // Also record Slot W damage with same global processor
+                TelemetryDamageEvent evW = MakeDamageEvent("steam:1", SkillSlotIds.W, "St_W", 1000f, 10f);
+                evW.Steps.Add(globalStep);
+                tracker.RecordDamage(evW, attr);
+
+                List<PlayerEpochSnapshot> exported = tracker.ExportAllSnapshots();
+                AssertEqual(1, exported.Count, "Expected 1 exported player epoch.");
+                PlayerEpochSnapshot snap = exported[0];
+                snap.ActiveCombatSeconds = 10f;
+                snap.Slots[SkillSlotIds.Q].SlotActiveSeconds = 10f;
+                snap.Slots[SkillSlotIds.W].SlotActiveSeconds = 10f;
+
+                AssertTrue(snap.Gems.ContainsKey("Gem_E_Apathy@global"), "Global gem step must be keyed under '@global'.");
+                AssertEqual(SkillSlotIds.Unknown, snap.Gems["Gem_E_Apathy@global"].Slot, "@global gem Slot must be Unknown.");
+
+                // Solve upgrade when gem is socketed on Slot E (not Q or W): global coverage = 2000/2000 = 100%
+                // Suppose reduction shifts from 0.25 -> 0.10 => factor 0.75 -> 0.90 => rMod = 1.20 (+20% across build!)
+                GemUpgradeProfile prof = new GemUpgradeProfile();
+                prof.GemKey = "Gem_E_Apathy";
+                prof.Scope = GemEffectScope.Hybrid;
+                prof.IsReductionMod = true;
+                prof.CurModValue = 0.25f;
+                prof.NextModValue = 0.10f;
+
+                ImpactReport rep = EmpiricalImpactSolver.SolveGemUpgradeCore(
+                    snap, "Gem_E_Apathy", SkillSlotIds.E, default(ProjectedStats), false, 1f, 1f, prof, true, "ApathyGlobal");
+                AssertNotNull(rep, "@global gem report should not be null.");
+                AssertNear(20.0, rep.WholeBuildDpsPercent.Value, 1e-2, "@global modifier should scale across all slots (+20%).");
+            });
+
+            Test("CanReceiveCdrFalse_BlocksCdrScaling", delegate
+            {
+                PlayerEpochSnapshot snap = MakeSingleSlotEpoch(SkillSlotIds.R, 10000f, 20f, 40);
+                snap.SlotCanReceiveCdr[SkillSlotIds.R] = false;
+
+                // Skill upgrade with ONLY cooldown improvement and canReceiveCdr=false -> null
+                ImpactReport cdOnly = EmpiricalImpactSolver.SolveSkillUpgradeWithStats(
+                    snap, SkillSlotIds.R, 1, 2, default(FinalStats), 20f, 10f, false, 1.0f, "R CD only");
+                AssertTrue(cdOnly == null || Math.Abs(cdOnly.WholeBuildDpsPercent.GetValueOrDefault()) < 1e-4,
+                    "Skill with canReceiveCdr=false must not gain DPS from cooldown change alone.");
+
+                // Skill upgrade with +20% dmg AND 2x CD change, canReceiveCdr=false -> strictly +20%, CooldownChange==null
+                ImpactReport dmgPlusCd = EmpiricalImpactSolver.SolveSkillUpgradeWithStats(
+                    snap, SkillSlotIds.R, 1, 2, default(FinalStats), 20f, 10f, false, 1.20f, "R dmg+cd");
+                AssertNotNull(dmgPlusCd, "R dmg+cd report should not be null.");
+                AssertNull(dmgPlusCd.CooldownChange, "CooldownChange must be null when canReceiveCdr==false.");
+                AssertNear(20.0, dmgPlusCd.WholeBuildDpsPercent.Value, 1e-2, "Expected strictly +20% (ignoring 2x CD).");
+
+                // CDR-requiring gem (Efficiency) on slot with boundSlotCanCdr=false -> null
+                GemUpgradeProfile effProf = new GemUpgradeProfile();
+                effProf.GemKey = "Gem_C_Efficiency";
+                effProf.RequiresCdr = true;
+                effProf.OldCdFactor = 1.0f;
+                effProf.NewCdFactor = 0.5f;
+                ImpactReport gemRep = EmpiricalImpactSolver.SolveGemUpgradeCore(
+                    snap, "Gem_C_Efficiency", SkillSlotIds.R, default(ProjectedStats), false, 1f, 1f, effProf, false, "EffOnR");
+                AssertNull(gemRep, "RequiresCdr gem on canReceiveCdr==false slot must return null.");
+            });
+
+            Test("SchemaV3ToV4_BackfillsSlotActiveSeconds", delegate
+            {
+                PlayerEpochSnapshot v3Snap = new PlayerEpochSnapshot();
+                v3Snap.PlayerKey = "steam:v3";
+                v3Snap.ActiveCombatSeconds = 75f;
+                v3Snap.TotalBuildDamage = 7500f;
+                v3Snap.TotalBuildPostArmorDamage = 7500f;
+
+                SlotEpochStats activeSlot = new SlotEpochStats();
+                activeSlot.Slot = SkillSlotIds.Q;
+                activeSlot.SkillKey = "St_Q";
+                activeSlot.SlotActiveSeconds = 0f; // missing in v3!
+                activeSlot.PostArmorDirect = 7500f;
+                v3Snap.Slots[SkillSlotIds.Q] = activeSlot;
+
+                SlotEpochStats emptySlot = new SlotEpochStats();
+                emptySlot.Slot = SkillSlotIds.W;
+                emptySlot.SkillKey = "St_W";
+                emptySlot.SlotActiveSeconds = 0f;
+                emptySlot.PostArmorDirect = 0f;
+                v3Snap.Slots[SkillSlotIds.W] = emptySlot;
+
+                LoadoutEpochTracker tracker = new LoadoutEpochTracker();
+                tracker.RestoreSnapshots(new List<PlayerEpochSnapshot> { v3Snap }, 200f);
+                List<PlayerEpochSnapshot> restored = tracker.ExportAllSnapshots();
+
+                AssertEqual(1, restored.Count, "Expected 1 restored epoch.");
+                AssertNear(75.0, restored[0].Slots[SkillSlotIds.Q].SlotActiveSeconds, 1e-3, "v3->v4 backfill must set active slot's SlotActiveSeconds = ActiveCombatSeconds.");
+                AssertNear(0.0, restored[0].Slots[SkillSlotIds.W].SlotActiveSeconds, 1e-3, "Empty slot with 0 damage should remain 0s.");
+            });
+        }
+
+        private static PlayerEpochSnapshot MakeSingleSlotEpoch(int slotId, float dmg, float activeSec, int hits)
+        {
+            PlayerEpochSnapshot snap = new PlayerEpochSnapshot();
+            snap.PlayerKey = "steam:test";
+            snap.ActiveCombatSeconds = activeSec;
+            snap.TotalBuildDamage = dmg;
+            snap.TotalBuildPostArmorDamage = dmg;
+
+            SlotEpochStats s = new SlotEpochStats();
+            s.Slot = slotId;
+            s.SkillKey = "St_Test";
+            s.SkillLevel = 1;
+            s.SlotActiveSeconds = activeSec;
+            s.DirectDamage = dmg;
+            s.PostArmorDirect = dmg;
+            s.DirectHits = hits;
+            s.TotalHits = hits;
+            snap.Slots[slotId] = s;
+            snap.SlotCanReceiveCdr[slotId] = true;
+            return snap;
+        }
+
+        private static TelemetryDamageEvent MakeDamageEvent(string playerKey, int slot, string skillKey, float dmg, float time)
+        {
+            TelemetryDamageEvent ev = new TelemetryDamageEvent();
+            ev.GameTime = time;
+            ev.EffectiveDamage = dmg;
+            ev.PostArmorDamage = dmg;
+            ev.PreDefenseDamage = dmg;
+            ev.HealthDamage = dmg;
+            ev.EntryOriginalAmount = dmg;
+            ev.Source = new SourceIdentity();
+            ev.Source.PlayerKey = playerKey;
+            ev.Source.PlayerName = "Hero1";
+            ev.Source.SkillKey = skillKey;
+            ev.Source.SkillName = skillKey;
+            ev.Source.SkillSlot = slot;
+            ev.Source.SkillLevel = 1;
+            ev.Source.RootSkillKey = skillKey;
+            ev.Source.RootSkillName = skillKey;
+            ev.Source.RootSkillSlot = slot;
+            return ev;
+        }
+
+        // =========================================================================
+        // Suite 9: ColdStartSolver & GemCatalogAnalyzer
+        // =========================================================================
+
+        private static void RunSuite9_ColdStartSolver()
+        {
+            Test("NoElementAmpMultiplierInflation", delegate
+            {
+                MethodInfo oldMethod = typeof(ColdStartSolver).GetMethod(
+                    "ElementAmpMultiplier",
+                    BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+                AssertNull(oldMethod, "ColdStartSolver must NOT have removed ElementAmpMultiplier inflation helper.");
+
+                ColdStartHitResult fireRes = ColdStartSolver.SimulateHit(100f, GemRegistry.ElementFire, false, new List<ColdStartGemSpec>());
+                AssertTrue(fireRes.Complete, "Fire hit simulation failed.");
+                AssertNear(100.0, fireRes.PrimaryDamage, 1e-4, "Direct Fire hit must NOT be inflated.");
+                AssertNear(100.0, fireRes.TotalDamage, 1e-4, "Direct Fire total damage must be 100.");
+            });
+
+            Test("Might_MaxHealthAmpWithoutPercentDivisor", delegate
+            {
+                Gem_E_Might might = CreateAliveUnityMock<Gem_E_Might>();
+                SetField(might, "unitHealthAmount", 100f);
+                SetField(might, "dmgAmpPerUnitHealth", MakeScaling(0.05f, 0f, 0f, LevelScaling.NoScaling));
+
+                FinalStats stats = new FinalStats();
+                stats.maxHealth = 1000f;
+                stats.maxHealthWithoutBonus = 500f;
+
+                GemUpgradeProfile prof = GemCatalogAnalyzer.Analyze(might, 100, 200, stats, stats, null, null);
+                AssertTrue(prof.CurModValue.HasValue, "Gem_E_Might CurModValue should be populated.");
+                // (1000 / 100) * 0.05 = 0.50 (NOT 0.005!)
+                AssertNear(0.50, prof.CurModValue.Value, 1e-4, "Gem_E_Might amp must be (maxHealth/unit)*dmgAmp without *0.01f.");
+
+                ColdStartGemSpec spec = new ColdStartGemSpec();
+                spec.Key = "Gem_E_Might";
+                spec.AmpFactor = 1f + prof.CurModValue.Value;
+                ColdStartHitResult sim = ColdStartSolver.SimulateHit(100f, -1, false, new[] { spec });
+                AssertNear(150.0, sim.TotalDamage, 1e-3, "Might +50% amp on 100 base should deal 150.");
+            });
+
+            Test("Blossom_ReductionAndHealRatio", delegate
+            {
+                Gem_E_Blossom blossom = CreateAliveUnityMock<Gem_E_Blossom>();
+                SetField(blossom, "damageReduction", 0.70f);
+                SetField(blossom, "conversionRatio", MakeScaling(0.40f, 0f, 0f, LevelScaling.NoScaling));
+
+                GemUpgradeProfile prof = GemCatalogAnalyzer.Analyze(blossom, 100, 200, default(FinalStats), default(FinalStats), null, null);
+                AssertTrue(prof.IsReductionMod, "Blossom must be marked IsReductionMod.");
+                AssertTrue(prof.IsRepeatModifier, "Blossom must be marked IsRepeatModifier.");
+                AssertNear(0.70, prof.CurModValue.Value, 1e-4, "Blossom damageReduction mismatch.");
+                AssertNear(0.40, prof.CurHealValue.Value, 1e-4, "Blossom conversionRatio heal value mismatch.");
+
+                ColdStartGemSpec spec = new ColdStartGemSpec();
+                spec.Key = "Gem_E_Blossom";
+                spec.RedFactor = 1f - prof.CurModValue.Value; // 0.30
+                spec.HealRatio = prof.CurHealValue.Value; // 0.40
+                spec.IsRepeatModifier = true;
+                ColdStartHitResult res = ColdStartSolver.SimulateHit(100f, -1, false, new[] { spec });
+                AssertNear(30.0, res.PrimaryDamage, 1e-3, "Blossom -70% dmg reduction on 100 should deal 30.");
+                AssertNear(12.0, res.SelfHealing, 1e-3, "Blossom 40% heal conversion of 30 dmg should heal 12.");
+            });
+
+            Test("Guidance_ExcessOnlyShieldConversion", delegate
+            {
+                Gem_C_Guidance guidance = CreateAliveUnityMock<Gem_C_Guidance>();
+                SetField(guidance, "healAmp", MakeScaling(0.50f, 0f, 0f, LevelScaling.NoScaling));
+                SetField(guidance, "shieldRatio", 0.80f);
+
+                GemUpgradeProfile prof = GemCatalogAnalyzer.Analyze(guidance, 100, 100, default(FinalStats), default(FinalStats), null, null);
+                AssertTrue(prof.HealIsExcessOnly, "Guidance must set HealIsExcessOnly=true.");
+                AssertNear(0.50, prof.CurHealValue.Value, 1e-4, "Guidance healAmp mismatch.");
+                AssertNear(0.80, prof.CurShieldValue.Value, 1e-4, "Guidance shieldRatio mismatch.");
+
+                ColdStartGemSpec clem = new ColdStartGemSpec();
+                clem.Key = "Gem_E_Clemency";
+                clem.HealRatio = 0.50f; // 100 dmg -> 50 base heal
+
+                ColdStartGemSpec guid = new ColdStartGemSpec();
+                guid.Key = "Gem_C_Guidance";
+                guid.HealAmp = prof.CurHealValue.Value; // 50 * 1.5 = 75 heal
+                guid.ShieldRatio = prof.CurShieldValue.Value; // 0.80
+                guid.HealIsExcessOnly = true; // 35% excess = 26.25 -> 26.25 * 0.80 = 21.0 shield
+
+                ColdStartHitResult res = ColdStartSolver.SimulateHit(100f, -1, false, new[] { clem, guid });
+                AssertNear(75.0, res.SelfHealing, 1e-3, "Guidance amplified heal should be 75.");
+                AssertNear(21.0, res.ShieldGranted, 1e-3, "Guidance excess-only shield should be 75 * 0.35 * 0.80 = 21.");
+            });
+
+            Test("Inversion_CooldownAmpIncreasesCooldown", delegate
+            {
+                Gem_E_Inversion inv = CreateAliveUnityMock<Gem_E_Inversion>();
+                SetField(inv, "dmgAmp", MakeScaling(0.80f, 0f, 0f, LevelScaling.NoScaling));
+                SetField(inv, "cooldownAmp", MakeScaling(0.50f, 0f, 0f, LevelScaling.NoScaling));
+
+                GemUpgradeProfile prof = GemCatalogAnalyzer.Analyze(inv, 100, 100, default(FinalStats), default(FinalStats), null, null);
+                AssertEqual(GemRegistry.ElementInvert, prof.ConvertElement, "Inversion ConvertElement should be ElementInvert (-2).");
+                AssertNear(0.80, prof.CurModValue.Value, 1e-4, "Inversion dmgAmp mismatch.");
+                AssertTrue(prof.OldCdFactor.HasValue, "Inversion OldCdFactor missing.");
+                AssertNear(1.50, prof.OldCdFactor.Value, 1e-4, "Inversion cooldown factor must be 1f + cooldownAmp (1.50).");
+            });
+
+            Test("Virtuousness_IsUtilityChargeOnly", delegate
+            {
+                Gem_E_Virtuousness virt = CreateAliveUnityMock<Gem_E_Virtuousness>();
+                SetField(virt, "requiredQualityPerCharge", 150);
+
+                GemUpgradeProfile prof = GemCatalogAnalyzer.Analyze(virt, 100, 200, default(FinalStats), default(FinalStats), null, null);
+                AssertTrue(prof.IsBurstChargeOnly, "Virtuousness must set IsBurstChargeOnly=true.");
+                AssertFalse(prof.OldCdFactor.HasValue, "Virtuousness must NOT fabricate OldCdFactor.");
+                AssertEqual(1, prof.AddedChargesCur, "Virtuousness at Q100 should add 1 charge.");
+                AssertEqual(2, prof.AddedChargesNext, "Virtuousness at Q200 should add 2 charges.");
+
+                ImpactReport rep = ColdStartSolver.SolveGemUpgrade(null, virt, 100, 200, default(ProjectedStats), prof, null);
+                AssertNotNull(rep, "Virtuousness tier-crossing report should not be null.");
+                AssertTrue(rep.IsUtilityChargeOnly, "Report must set IsUtilityChargeOnly=true.");
+                AssertFalse(rep.WholeBuildDpsPercent.HasValue, "Virtuousness must NOT fabricate WholeBuildDpsPercent.");
+                AssertFalse(rep.SlotOutputPercent.HasValue, "Virtuousness must NOT fabricate SlotOutputPercent.");
+                AssertEqual(1, rep.PrimaryMetrics.Count, "Virtuousness should emit bonus charge metric.");
+
+                // Same tier (Q50 -> Q100, still 1 charge) -> null
+                GemUpgradeProfile sameTier = GemCatalogAnalyzer.Analyze(virt, 50, 100, default(FinalStats), default(FinalStats), null, null);
+                ImpactReport noChange = ColdStartSolver.SolveGemUpgrade(null, virt, 50, 100, default(ProjectedStats), sameTier, null);
+                AssertNull(noChange, "Virtuousness upgrade within same charge tier should return null.");
+            });
+
+            Test("Ricochet_ChanceTimesRatio", delegate
+            {
+                Gem_R_Ricochet rico = CreateAliveUnityMock<Gem_R_Ricochet>();
+                Ai_Gem_R_Ricochet aiRico = CreateAliveUnityMock<Ai_Gem_R_Ricochet>();
+                SetField(aiRico, "ricochetRatio", MakeScaling(0.60f, 0f, 0f, LevelScaling.NoScaling));
+
+                FieldInfo cacheField = typeof(NativeExpressionEvaluator).GetField("ResourceCache", BindingFlags.Static | BindingFlags.NonPublic);
+                AssertNotNull(cacheField, "NativeExpressionEvaluator.ResourceCache not found.");
+                Dictionary<string, object> cache = cacheField.GetValue(null) as Dictionary<string, object>;
+                AssertNotNull(cache, "ResourceCache dictionary null.");
+
+                try
+                {
+                    cache["Ai_Gem_R_Ricochet"] = aiRico;
+
+                    // Q100: p = 1 - 1/(1+1) = 0.50 -> procValue = 0.60 * 0.50 = 0.30
+                    // Q300: p = 1 - 1/(1+3) = 0.75 -> procValue = 0.60 * 0.75 = 0.45
+                    GemUpgradeProfile prof = GemCatalogAnalyzer.Analyze(rico, 100, 300, default(FinalStats), default(FinalStats), null, null);
+                    AssertNear(0.60, prof.CurRawProcRatio.Value, 1e-4, "Ricochet raw ratio should be 0.60.");
+                    AssertNear(0.50, prof.CurProcProb, 1e-4, "Ricochet Q100 chance should be 0.50.");
+                    AssertNear(0.30, prof.CurProcValue.Value, 1e-4, "Ricochet Q100 chance*ratio should be 0.30.");
+                    AssertNear(0.45, prof.NextProcValue.Value, 1e-4, "Ricochet Q300 chance*ratio should be 0.45.");
+
+                    ColdStartGemSpec spec = new ColdStartGemSpec();
+                    spec.Key = "Gem_R_Ricochet";
+                    spec.IsAmountChain = true;
+                    spec.IsOtherTarget = true;
+                    spec.Ratio = prof.CurRawProcRatio.Value;
+                    spec.ProcProb = prof.CurProcProb;
+
+                    ColdStartHitResult twoT = ColdStartSolver.SimulateHit(100f, -1, true, new[] { spec });
+                    AssertNear(100.0, twoT.PrimaryDamage, 1e-3, "Ricochet primary damage mismatch.");
+                    AssertNear(30.0, twoT.NearbyDamage, 1e-3, "Ricochet nearby damage should be 100 * 0.60 * 0.50 = 30.");
+
+                    ColdStartHitResult oneT = ColdStartSolver.SimulateHit(100f, -1, false, new[] { spec });
+                    AssertNear(0.0, oneT.NearbyDamage, 1e-3, "Ricochet with single target should have 0 nearby damage.");
+                }
+                finally
+                {
+                    NativeExpressionEvaluator.ClearResourceCache();
+                }
+            });
+
+            Test("AntiRecursion_BitmaskTerminationAndSafetyCaps", delegate
+            {
+                // 1) Mutual damage chain (Pain + Ricochet) terminates via Reacted bitmask
+                ColdStartGemSpec pain = new ColdStartGemSpec { Key = "Gem_E_Pain", IsAmountChain = true, IsOtherTarget = true, Ratio = 0.5f };
+                ColdStartGemSpec rico = new ColdStartGemSpec { Key = "Gem_R_Ricochet", IsAmountChain = true, IsOtherTarget = true, Ratio = 0.5f };
+                ColdStartHitResult dmgLoop = ColdStartSolver.SimulateHit(100f, -1, true, new[] { pain, rico });
+                AssertTrue(dmgLoop.Complete, "Pain+Ricochet should terminate cleanly.");
+                AssertEqual(5, dmgLoop.Events, "Expected 5 events (seed + 2 + 2).");
+                AssertNear(150.0, dmgLoop.PrimaryDamage, 1e-3, "Primary damage should be 100 + 25 + 25 = 150.");
+                AssertNear(100.0, dmgLoop.NearbyDamage, 1e-3, "Nearby damage should be 50 + 50 = 100.");
+
+                // 2) Heal <-> Shield feedback loop (Clemency -> Guidance -> Glass -> Guidance blocked)
+                ColdStartGemSpec clem = new ColdStartGemSpec { Key = "Gem_E_Clemency", HealRatio = 0.5f };
+                ColdStartGemSpec guid = new ColdStartGemSpec { Key = "Gem_C_Guidance", ShieldRatio = 0.8f, HealIsExcessOnly = false };
+                ColdStartGemSpec glass = new ColdStartGemSpec { Key = "Gem_R_Glass", HealRatio = 0.5f };
+                ColdStartHitResult hsLoop = ColdStartSolver.SimulateHit(100f, -1, false, new[] { clem, guid, glass });
+                AssertTrue(hsLoop.Complete, "Clemency+Guidance+Glass feedback loop must terminate via Reacted bitmask.");
+                AssertTrue(hsLoop.SelfHealing > 50f && hsLoop.ShieldGranted > 0f, "Expected both heal and shield events.");
+
+                // 3) >256 events safety cap returns Complete=false without hanging
+                List<ColdStartGemSpec> explosive = new List<ColdStartGemSpec>();
+                for (int i = 0; i < 10; i++)
+                {
+                    explosive.Add(new ColdStartGemSpec { Key = "Chain_" + i, IsAmountChain = true, IsOtherTarget = false, Ratio = 0.5f });
+                }
+                ColdStartHitResult capped = ColdStartSolver.SimulateHit(100f, -1, false, explosive);
+                AssertFalse(capped.Complete, "Chain exceeding 256 events must abort with Complete=false.");
+
+                // 4) Invalid inputs (>32 gems or NaN seed)
+                ColdStartHitResult badSeed = ColdStartSolver.SimulateHit(float.NaN, -1, false, new List<ColdStartGemSpec>());
+                AssertFalse(badSeed.Complete, "NaN seed must return Complete=false.");
+            });
+        }
+
+        // =========================================================================
+        // Suite 10: CombatSyncProtocol v7 & SyncChunkReassembler
+        // =========================================================================
+
+        private static void RunSuite10_CombatSyncProtocol()
+        {
+            Test("ScopesV7RoundTrip_BossTtkLastBossIsSelfDamageValidMultCount", delegate
+            {
+                AssertEqual(7, CombatSyncProtocol.ProtocolVersion, "CombatSyncProtocol.ProtocolVersion must be 7.");
+                AssertEqual(40000, CombatSyncProtocol.MaxChunkChars, "MaxChunkChars must be 40000.");
+
+                ScopeSnapshot run = new ScopeSnapshot();
+                run.Summary = new ScopeSummary();
+                run.Summary.Scope = ScopeKeys.Run;
+                run.Summary.EffectiveDamage = 123456.5f;
+                run.Summary.BossDamage = 55000f;
+                run.Summary.BossCombatSeconds = 42.75f;
+                run.Summary.HealthDamage = 110000f;
+                run.Summary.ShieldDamage = 13456.5f;
+                run.Summary.OverkillDamage = 2500f;
+                run.Summary.AttemptedDamage = 140000f;
+                run.Summary.ArmorPrevented = 15000f;
+                run.Summary.ImmunityPrevented = 1543.5f;
+                run.Summary.EffectiveHealing = 8400f;
+                run.Summary.Overhealing = 1200f;
+                run.Summary.SelfHealing = 6000f;
+                run.Summary.AllyHealing = 2400f;
+                run.Summary.ShieldGranted = 5000f;
+                run.Summary.ShieldAbsorbed = 4200f;
+                run.Summary.DamageTaken = 9100f;
+                run.Summary.Attempts = 320;
+                run.Summary.Hits = 300;
+                run.Summary.Crits = 90;
+                run.Summary.ActiveCombatSeconds = 95.5f;
+                run.Summary.WindowDps = 1850.25f;
+                run.LastBossName = "Primus Boss (世界首领)";
+                run.TimelineBuckets = new float[30];
+                for (int i = 0; i < 30; i++) run.TimelineBuckets[i] = i * 100f;
+
+                ModifierAttributionRow modRow = new ModifierAttributionRow();
+                modRow.Key = "steam:1\u001fSt_Q\u001fgem:Gem_C_Sulfur@slot:0\u001fOutgoing";
+                modRow.PlayerKey = "steam:1";
+                modRow.PlayerName = "Hero";
+                modRow.SkillKey = "St_Q";
+                modRow.SkillName = "Fireball";
+                modRow.SourceKey = "gem:Gem_C_Sulfur@slot:0";
+                modRow.SourceName = "Sulfur";
+                modRow.TechnicalName = "Gem_C_Sulfur";
+                modRow.Stage = "Outgoing";
+                modRow.Count = 12;
+                modRow.ValidMultCount = 9;
+                modRow.CounterfactualDelta = 4200f;
+                modRow.ShapleyDelta = 3800f;
+                modRow.LogMultiplierSum = 9 * Math.Log(1.5);
+                run.Modifiers.Add(modRow);
+
+                SupportRow selfRow = new SupportRow();
+                selfRow.Key = "steam:1\u001f__taken\u001fself\u001fGem_E_Overload";
+                selfRow.PlayerKey = "steam:1";
+                selfRow.PlayerName = "Hero";
+                selfRow.SkillKey = "Gem_E_Overload";
+                selfRow.IsTakenRow = true;
+                selfRow.IsSelfDamage = true;
+                selfRow.SourceName = "Overload";
+                selfRow.TechnicalName = "Gem_E_Overload";
+                selfRow.DamageTaken = 750f;
+                run.Support.Add(selfRow);
+
+                string encoded = CombatSyncProtocol.EncodeScopes(new[] { run });
+                ScopeSnapshot[] decoded = CombatSyncProtocol.DecodeScopes(encoded);
+                AssertEqual(1, decoded.Length, "Expected 1 decoded scope.");
+                ScopeSnapshot d = decoded[0];
+                AssertEqual(ScopeKeys.Run, d.Summary.Scope, "Scope key mismatch.");
+                AssertNear(42.75, d.Summary.BossCombatSeconds, 1e-4, "BossCombatSeconds mismatch.");
+                AssertNear(42.75, d.Summary.BossTtkSeconds, 1e-4, "BossTtkSeconds property mismatch.");
+                AssertEqual("Primus Boss (世界首领)", d.LastBossName, "LastBossName UTF-8 round-trip mismatch.");
+                AssertEqual(30, d.TimelineBuckets.Length, "TimelineBuckets length mismatch.");
+                AssertNear(2900.0, d.TimelineBuckets[29], 1e-3, "TimelineBuckets[29] mismatch.");
+
+                AssertEqual(1, d.Modifiers.Count, "Modifier row count mismatch.");
+                AssertEqual(12, d.Modifiers[0].Count, "Modifier Count mismatch.");
+                AssertEqual(9, d.Modifiers[0].ValidMultCount, "Modifier ValidMultCount mismatch.");
+                AssertNear(1.5, d.Modifiers[0].GeometricMeanMultiplier, 1e-4, "GeometricMeanMultiplier must divide by ValidMultCount (9), not Count (12).");
+
+                AssertEqual(1, d.Support.Count, "Support row count mismatch.");
+                AssertTrue(d.Support[0].IsTakenRow, "SupportRow.IsTakenRow mismatch.");
+                AssertTrue(d.Support[0].IsSelfDamage, "SupportRow.IsSelfDamage v7 round-trip mismatch.");
+                AssertNear(750.0, d.Support[0].DamageTaken, 1e-3, "SupportRow.DamageTaken mismatch.");
+            });
+
+            Test("EpochV7RoundTrip_SlotActiveSecondsAndBilinearSums", delegate
+            {
+                PlayerEpochSnapshot ep = new PlayerEpochSnapshot();
+                ep.PlayerKey = "steam:999";
+                ep.Fingerprint = "Hero_Mist|0:St_Q|1:St_W";
+                ep.EpochVersion = 7;
+                ep.ActiveCombatSeconds = 123.5f;
+                ep.TotalBuildDamage = 50000f;
+                ep.TotalBuildPostArmorDamage = 48000f;
+                ep.TotalBuildHealing = 3000f;
+                ep.TotalBuildShield = 1500f;
+
+                SlotEpochStats s0 = new SlotEpochStats();
+                s0.Slot = SkillSlotIds.Q;
+                s0.SkillKey = "St_Q";
+                s0.SkillLevel = 4;
+                s0.SlotActiveSeconds = 123.5f;
+                s0.DirectDamage = 40000f;
+                s0.PostArmorDirect = 39000f;
+                s0.ScalingSamples = 15;
+                s0.SumApW = 12.345;
+                s0.SumApWL = 2.469;
+                ep.Slots[SkillSlotIds.Q] = s0;
+
+                SlotEpochStats s1 = new SlotEpochStats();
+                s1.Slot = SkillSlotIds.W;
+                s1.SkillKey = "St_W";
+                s1.SkillLevel = 2;
+                s1.SlotActiveSeconds = 18.25f;
+                s1.DirectDamage = 10000f;
+                s1.PostArmorDirect = 9000f;
+                ep.Slots[SkillSlotIds.W] = s1;
+
+                GemEpochStats g = new GemEpochStats();
+                g.GemKey = "Gem_E_Apathy@global";
+                g.GemTypeName = "Gem_E_Apathy";
+                g.Slot = SkillSlotIds.Unknown;
+                g.AffectedHits = 42;
+                g.LogMultiplierSum = 42 * Math.Log(0.75);
+                ep.Gems[g.GemKey] = g;
+
+                ep.ServerRuntimeValues["Gem_L_DivineFaith@slot:0:stack"] = 28f;
+                ep.SlotCanReceiveCdr[SkillSlotIds.Q] = true;
+                ep.SlotCanReceiveCdr[SkillSlotIds.R] = false;
+
+                PlayerEpochSnapshot dec = CombatSyncProtocol.DecodeEpoch(CombatSyncProtocol.EncodeEpoch(ep));
+                AssertEqual(ep.PlayerKey, dec.PlayerKey, "Epoch PlayerKey mismatch.");
+                AssertEqual(ep.EpochVersion, dec.EpochVersion, "EpochVersion mismatch.");
+                AssertNear(123.5, dec.Slots[SkillSlotIds.Q].SlotActiveSeconds, 1e-4, "Slot Q SlotActiveSeconds mismatch.");
+                AssertNear(18.25, dec.Slots[SkillSlotIds.W].SlotActiveSeconds, 1e-4, "Slot W SlotActiveSeconds mismatch.");
+                AssertNear(12.345, dec.Slots[SkillSlotIds.Q].SumApW, 1e-9, "Bilinear SumApW mismatch.");
+                AssertNear(2.469, dec.Slots[SkillSlotIds.Q].SumApWL, 1e-9, "Bilinear SumApWL mismatch.");
+                AssertTrue(dec.Gems.ContainsKey("Gem_E_Apathy@global"), "Global gem key lost on round-trip.");
+                AssertNear(28.0, dec.ServerRuntimeValues["Gem_L_DivineFaith@slot:0:stack"], 1e-4, "ServerRuntimeValues mismatch.");
+                AssertTrue(dec.SlotCanReceiveCdr[SkillSlotIds.Q], "Slot Q CDR flag mismatch.");
+                AssertFalse(dec.SlotCanReceiveCdr[SkillSlotIds.R], "Slot R CDR flag mismatch.");
+            });
+
+            Test("CompactEncountersAndBossTtkRoundTrip", delegate
+            {
+                ScopeSnapshot bigSnap = new ScopeSnapshot();
+                bigSnap.Summary = new ScopeSummary { Scope = ScopeKeys.Room, EffectiveDamage = 99999f, BossCombatSeconds = 37.5f };
+                bigSnap.LastBossName = "Nyx";
+                for (int i = 0; i < 40; i++)
+                {
+                    bigSnap.Damage.Add(new DamageSourceRow { Key = "d" + i, EffectiveDamage = i * 100f });
+                }
+                for (int i = 0; i < 80; i++)
+                {
+                    bigSnap.Slots.Add(new CausalSlotRow { Key = "s" + i, DirectDamage = i * 50f });
+                }
+                for (int i = 0; i < 50; i++)
+                {
+                    bigSnap.Modifiers.Add(new ModifierAttributionRow { Key = "m" + i, CounterfactualDelta = i * 10f });
+                }
+                for (int i = 0; i < 35; i++)
+                {
+                    bigSnap.Support.Add(new SupportRow { Key = "p" + i, EffectiveHeal = i * 20f });
+                }
+
+                EncounterRecord rec = new EncounterRecord();
+                rec.Id = 3;
+                rec.Label = "Nyx";
+                rec.ZoneIndex = 2;
+                rec.RoomIndex = 5;
+                rec.HasBoss = true;
+                rec.BossName = "Nyx";
+                rec.BossTtkSeconds = 37.5f;
+                rec.ActiveCombatSeconds = 40f;
+                rec.TotalDamage = 99999f;
+                rec.BossDamage = 88888f;
+                rec.ActiveDps = 2500f;
+                rec.Snapshot = bigSnap;
+
+                List<EncounterRecord> decoded = CombatSyncProtocol.DecodeEncounters(
+                    CombatSyncProtocol.EncodeEncounters(new List<EncounterRecord> { rec }));
+
+                AssertEqual(1, decoded.Count, "Decoded encounters count mismatch.");
+                AssertEqual(3, decoded[0].Id, "Encounter Id mismatch.");
+                AssertTrue(decoded[0].HasBoss, "Encounter HasBoss mismatch.");
+                AssertEqual("Nyx", decoded[0].BossName, "Encounter BossName mismatch.");
+                AssertNear(37.5, decoded[0].BossTtkSeconds, 1e-4, "Encounter BossTtkSeconds mismatch.");
+                // Verify compact caps (24 / 64 / 32 / 20) and descending top-k retention
+                AssertEqual(24, decoded[0].Snapshot.Damage.Count, "Compact encounter Damage rows cap should be 24.");
+                AssertEqual(64, decoded[0].Snapshot.Slots.Count, "Compact encounter Slot rows cap should be 64.");
+                AssertEqual(32, decoded[0].Snapshot.Modifiers.Count, "Compact encounter Modifier rows cap should be 32.");
+                AssertEqual(20, decoded[0].Snapshot.Support.Count, "Compact encounter Support rows cap should be 20.");
+                AssertNear(3900.0, decoded[0].Snapshot.Damage[0].EffectiveDamage, 1e-2, "Top damage row should be preserved first.");
+            });
+
+            Test("DeathRecapsV7RoundTrip", delegate
+            {
+                DeathRecapRecord r = new DeathRecapRecord();
+                r.Id = 2;
+                r.GameTime = 412.5f;
+                r.PlayerKey = "steam:42";
+                r.PlayerName = "Aurena";
+                r.ZoneIndex = 3;
+                r.RoomIndex = 7;
+                r.KillerName = "Belphomet";
+                r.TotalWindowDamage = 1350f;
+                r.Events.Add(new DeathRecapEvent
+                {
+                    GameTime = 410.0f,
+                    SourceKey = "Gem_E_Overload",
+                    SourceName = "Overload",
+                    Damage = 350f,
+                    IsSelfDamage = true,
+                    IsFatal = false,
+                    HpAfter = 1000f,
+                });
+                r.Events.Add(new DeathRecapEvent
+                {
+                    GameTime = 412.5f,
+                    SourceKey = "Mon_Boss_Slam",
+                    SourceName = "Belphomet Slam",
+                    Damage = 1000f,
+                    IsSelfDamage = false,
+                    IsFatal = true,
+                    HpAfter = 0f,
+                });
+
+                List<DeathRecapRecord> dec = CombatSyncProtocol.DecodeDeathRecaps(
+                    CombatSyncProtocol.EncodeDeathRecaps(new List<DeathRecapRecord> { r }));
+                AssertEqual(1, dec.Count, "DeathRecaps count mismatch.");
+                AssertEqual("Belphomet", dec[0].KillerName, "KillerName mismatch.");
+                AssertEqual(2, dec[0].Events.Count, "DeathRecap events count mismatch.");
+                AssertTrue(dec[0].Events[0].IsSelfDamage && !dec[0].Events[0].IsFatal, "First death event flags mismatch.");
+                AssertTrue(!dec[0].Events[1].IsSelfDamage && dec[0].Events[1].IsFatal, "Fatal death event flags mismatch.");
+                AssertNear(0.0, dec[0].Events[1].HpAfter, 1e-4, "Fatal event HpAfter should be 0.");
+            });
+
+            Test("Chunk175KB_Split40KB_OutOfOrderDuplicateAndTimeoutReassembler", delegate
+            {
+                // Build deterministic 175,000-character payload -> ceil(175000 / 40000) = 5 chunks
+                StringBuilder sb = new StringBuilder(175000);
+                for (int i = 0; i < 175000; i++)
+                {
+                    sb.Append((char)('A' + (i % 26)));
+                }
+                string payload = sb.ToString();
+                AssertEqual(175000, payload.Length, "Payload length should be 175000.");
+
+                CombatSyncPacket[] packets = CombatSyncProtocol.SplitIntoPackets(
+                    CombatSyncProtocol.PacketSnapshot, 99L, 777, payload);
+                AssertEqual(5, packets.Length, "175 KB payload with 40 KB chunks must split into 5 packets.");
+                for (int i = 0; i < packets.Length; i++)
+                {
+                    AssertEqual(7, packets[i].protocol, "Packet protocol version must be 7.");
+                    AssertEqual((short)i, packets[i].chunkIndex, "chunkIndex mismatch.");
+                    AssertEqual((short)5, packets[i].chunkCount, "chunkCount mismatch.");
+                    AssertTrue(packets[i].data.Length <= 40000, "Chunk exceeded 40,000 chars.");
+                }
+                AssertEqual(15000, packets[4].data.Length, "Last chunk length should be 15,000.");
+
+                // Reassemble out-of-order with a duplicate chunk in the middle
+                SyncChunkReassembler reassembler = new SyncChunkReassembler();
+                string complete;
+                AssertFalse(reassembler.TryAccept(packets[3], 10f, out complete), "Chunk 3 alone must not complete.");
+                AssertFalse(reassembler.TryAccept(packets[1], 10.5f, out complete), "Chunk 1 must not complete.");
+                AssertFalse(reassembler.TryAccept(packets[4], 11f, out complete), "Chunk 4 must not complete.");
+                AssertFalse(reassembler.TryAccept(packets[1], 11.2f, out complete), "Duplicate chunk 1 must be ignored (not over-count).");
+                AssertFalse(reassembler.TryAccept(packets[0], 11.5f, out complete), "4 unique chunks must not complete yet.");
+                AssertTrue(reassembler.TryAccept(packets[2], 12f, out complete), "Final chunk 2 must complete reassembly.");
+                AssertEqual(payload, complete, "Reassembled 175 KB payload does not match original.");
+
+                // Timeout pruning test (> 12s between chunks invalidates stale pending transfer)
+                CombatSyncPacket t0 = new CombatSyncPacket
+                {
+                    protocol = 7,
+                    kind = CombatSyncProtocol.PacketSnapshot,
+                    sequence = 100L,
+                    transferId = 888,
+                    chunkIndex = 0,
+                    chunkCount = 2,
+                    data = "PART_ZERO",
+                };
+                CombatSyncPacket t1 = new CombatSyncPacket
+                {
+                    protocol = 7,
+                    kind = CombatSyncProtocol.PacketSnapshot,
+                    sequence = 100L,
+                    transferId = 888,
+                    chunkIndex = 1,
+                    chunkCount = 2,
+                    data = "PART_ONE",
+                };
+                AssertFalse(reassembler.TryAccept(t0, 100f, out complete), "Timeout transfer chunk 0 should stay pending.");
+                // Arrive 15s later (> 12s timeout): t0 gets pruned before t1 is stored -> still incomplete!
+                AssertFalse(reassembler.TryAccept(t1, 115f, out complete), "Expired transfer chunk 0 must be pruned on timeout.");
+
+                // Conflicting metadata on same transferId throws InvalidDataException
+                CombatSyncPacket conflict = new CombatSyncPacket
+                {
+                    protocol = 7,
+                    kind = CombatSyncProtocol.PacketDelta, // mismatched kind!
+                    sequence = 100L,
+                    transferId = 888,
+                    chunkIndex = 0,
+                    chunkCount = 2,
+                    data = "BAD",
+                };
+                AssertThrows<InvalidDataException>(delegate
+                {
+                    string unused;
+                    reassembler.TryAccept(conflict, 116f, out unused);
+                }, "Conflicting chunk metadata must throw InvalidDataException.");
+            });
+        }
+
+        // =========================================================================
+        // Suite 11: AutoCastController & ModConfig v9
+        // =========================================================================
+
+        private static void RunSuite11_AutoCastAndConfig()
+        {
+            Test("AbilityTrigger_IsCastByOwnerInputBinding", delegate
+            {
+                FieldInfo bindingField = typeof(AutoCastController).GetField(
+                    "IsCastByOwnerInputField",
+                    BindingFlags.Static | BindingFlags.NonPublic);
+                AssertNotNull(bindingField, "AutoCastController.IsCastByOwnerInputField static field missing.");
+                FieldInfo bound = bindingField.GetValue(null) as FieldInfo;
+                AssertNotNull(bound, "AbilityTrigger._isCastByOwnerInput reflection binding resolved to null!");
+                AssertEqual(typeof(bool), bound.FieldType, "_isCastByOwnerInput must be bool.");
+                AssertEqual(typeof(AbilityTrigger), bound.DeclaringType, "_isCastByOwnerInput must be declared on AbilityTrigger.");
+
+                MethodInfo helper = typeof(AutoCastController).GetMethod(
+                    "IsTriggerCastByOwnerInput",
+                    BindingFlags.Static | BindingFlags.NonPublic);
+                AssertNotNull(helper, "AutoCastController.IsTriggerCastByOwnerInput helper missing.");
+
+                AssertFalse((bool)helper.Invoke(null, new object[] { null }), "null trigger must return false.");
+
+                St_E_MassCleanse trig = CreateAliveUnityMock<St_E_MassCleanse>();
+                bound.SetValue(trig, false);
+                AssertFalse((bool)helper.Invoke(null, new object[] { trig }), "_isCastByOwnerInput=false should return false.");
+                bound.SetValue(trig, true);
+                AssertTrue((bool)helper.Invoke(null, new object[] { trig }), "_isCastByOwnerInput=true should return true.");
+            });
+
+            Test("NestedScopeStack_LifoUnwindAndManualInputGuard", delegate
+            {
+                ModConfig cfg = new ModConfig();
+                cfg.Normalize();
+                cfg.EnableSkillControl = true;
+                cfg.AutoCastServerOnly = false;
+
+                AutoCastController ctrl = new AutoCastController(delegate { return cfg; }, delegate { });
+                FieldInfo stackField = typeof(AutoCastController).GetField(
+                    "_scopeStack",
+                    BindingFlags.Static | BindingFlags.NonPublic);
+                AssertNotNull(stackField, "AutoCastController._scopeStack not found.");
+
+                try
+                {
+                    AssertTrue(ctrl.EnterScope("Bismuth", null), "Outer EnterScope(Bismuth) should return true.");
+                    IList stack = stackField.GetValue(null) as IList;
+                    AssertNotNull(stack, "_scopeStack should be initialized.");
+                    AssertEqual(1, stack.Count, "Stack depth should be 1 after outer EnterScope.");
+
+                    AssertTrue(ctrl.EnterScope("Paranoia", null), "Nested EnterScope(Paranoia) should return true.");
+                    AssertEqual(2, stack.Count, "Stack depth should be 2 after nested EnterScope.");
+
+                    // Manual cast guard inside active scope must never increment AutoCastsSeen
+                    St_E_MassCleanse trig = CreateAliveUnityMock<St_E_MassCleanse>();
+                    CastInfo info = new CastInfo();
+                    ctrl.RewriteQueuedCast(trig, 0, ref info, true);
+                    AssertEqual(0, ctrl.AutoCastsSeen, "Manual isOwnerInput=true cast must not count as auto-cast.");
+
+                    // Unwind inner scope -> outer Bismuth must remain active!
+                    ctrl.ExitScope();
+                    AssertEqual(1, stack.Count, "Exiting inner scope must leave outer scope intact (depth=1).");
+                    object topFrame = stack[0];
+                    FieldInfo srcField = topFrame.GetType().GetField("Source", BindingFlags.Instance | BindingFlags.Public);
+                    AssertEqual("Bismuth", srcField.GetValue(topFrame), "Remaining outer frame must be Bismuth.");
+
+                    // Unwind outer scope -> depth 0; extra ExitScope must be safe no-op
+                    ctrl.ExitScope();
+                    AssertEqual(0, stack.Count, "Exiting outer scope must empty stack.");
+                    ctrl.ExitScope();
+                    AssertEqual(0, stack.Count, "Extra ExitScope on empty stack must be safe.");
+
+                    // Disabled skill control refuses EnterScope
+                    cfg.EnableSkillControl = false;
+                    AssertFalse(ctrl.EnterScope("Bismuth", null), "Disabled EnableSkillControl must refuse EnterScope.");
+                    AssertEqual(0, stack.Count, "Refused EnterScope must not push.");
+                }
+                finally
+                {
+                    IList s = stackField.GetValue(null) as IList;
+                    if (s != null) s.Clear();
+                }
+            });
+
+            Test("ModConfig_V9Migration_CleanedKeywordsAndThresholdClamping", delegate
+            {
+                // 1) v8 default keywords migrate cleanly to v9 cleaned list
+                ModConfig v8Default = new ModConfig();
+                v8Default.ConfigVersion = 8;
+                v8Default.FriendlySkillKeywords =
+                    "MassCleanse,Cleanse,Purify,MassProtection,Protection,Purgatory_Heal,Heal,Shield,Sanctuary,HarmlessWhispers,RepulsiveShield,Baptism,OrbOfLight";
+                v8Default.SelfSkillKeywords = "MassCleanse,Cleanse,Purify";
+                v8Default.HybridAllyHealThreshold = 0.25f;
+                v8Default.Normalize();
+
+                AssertEqual(9, v8Default.ConfigVersion, "ConfigVersion must migrate to 9.");
+                AssertEqual(
+                    "MassCleanse,Cleanse,MassProtection,Protection,Heal,Shield,Sanctuary,Baptism",
+                    v8Default.FriendlySkillKeywords,
+                    "v8 default FriendlySkillKeywords must migrate to cleaned v9 defaults.");
+                AssertEqual("MassCleanse,Cleanse", v8Default.SelfSkillKeywords, "v8 default SelfSkillKeywords must drop Purify.");
+                AssertNear(0.70, v8Default.HybridAllyHealThreshold, 1e-5, "v9 migration initializes HybridAllyHealThreshold=0.70f.");
+                AssertTrue(v8Default.HudLockedClickThrough, "v9 default HudLockedClickThrough=true.");
+                AssertTrue(v8Default.PinTopUpgradeOnMiniHud, "v9 default PinTopUpgradeOnMiniHud=true.");
+                AssertTrue(v8Default.ConfirmF6Reset, "v9 default ConfirmF6Reset=true.");
+
+                // 2) v8 user-customized keywords are preserved verbatim
+                ModConfig v8Custom = new ModConfig();
+                v8Custom.ConfigVersion = 8;
+                v8Custom.FriendlySkillKeywords = "MyCustomHeal,MyShield";
+                v8Custom.SelfSkillKeywords = "MySelfCleanse";
+                v8Custom.Normalize();
+                AssertEqual("MyCustomHeal,MyShield", v8Custom.FriendlySkillKeywords, "Custom FriendlySkillKeywords must be preserved.");
+                AssertEqual("MySelfCleanse", v8Custom.SelfSkillKeywords, "Custom SelfSkillKeywords must be preserved.");
+
+                // 3) HybridAllyHealThreshold clamping [0.10f, 0.95f] at v9
+                ModConfig lowCfg = new ModConfig { ConfigVersion = 9, HybridAllyHealThreshold = -0.25f };
+                lowCfg.Normalize();
+                AssertNear(0.10, lowCfg.HybridAllyHealThreshold, 1e-5, "HybridAllyHealThreshold must clamp low to 0.10f.");
+
+                ModConfig highCfg = new ModConfig { ConfigVersion = 9, HybridAllyHealThreshold = 1.75f };
+                highCfg.Normalize();
+                AssertNear(0.95, highCfg.HybridAllyHealThreshold, 1e-5, "HybridAllyHealThreshold must clamp high to 0.95f.");
+
+                ModConfig midCfg = new ModConfig { ConfigVersion = 9, HybridAllyHealThreshold = 0.55f };
+                midCfg.Normalize();
+                AssertNear(0.55, midCfg.HybridAllyHealThreshold, 1e-5, "Valid HybridAllyHealThreshold must be preserved.");
+            });
+        }
+
+        // =========================================================================
+        // Suite 12: Loc, TooltipRenderer & ScopeSnapshot Immutability
+        // =========================================================================
+
+        private static void RunSuite12_LocTooltipSnapshot()
+        {
+            Test("Loc_All13Languages_ZhTwDistinctAndFallback_NormalizeLanguage", delegate
+            {
+                AssertEqual(13, Loc.SupportedLanguages.Length, "Must support all 13 official languages.");
+                AssertTrue(Loc.EmbeddedKeyCount >= 250, "Embedded catalog must load (>250 keys, got " + Loc.EmbeddedKeyCount + ").");
+
+                try
+                {
+                    HashSet<string> distinctBossTtk = new HashSet<string>(StringComparer.Ordinal);
+                    for (int i = 0; i < Loc.SupportedLanguages.Length; i++)
+                    {
+                        string lang = Loc.SupportedLanguages[i];
+                        Loc.SetThreadLanguage(lang);
+                        AssertEqual(lang, Loc.CurrentLanguage(), "SetThreadLanguage failed for " + lang);
+                        string val = Loc.T("Boss击杀耗时", "Boss TTK");
+                        AssertTrue(!string.IsNullOrWhiteSpace(val), "Empty translation for " + lang);
+                        distinctBossTtk.Add(val);
+                    }
+                    AssertTrue(distinctBossTtk.Count >= 8, "Expected localized variants across 13 languages, got " + distinctBossTtk.Count);
+
+                    // zh-TW != zh-CN on embedded key with traditional characters
+                    Loc.SetThreadLanguage("zh-CN");
+                    string zhCn = Loc.T("Boss击杀耗时", "Boss TTK");
+                    Loc.SetThreadLanguage("zh-TW");
+                    string zhTw = Loc.T("Boss击杀耗时", "Boss TTK");
+                    AssertFalse(string.Equals(zhCn, zhTw, StringComparison.Ordinal), "zh-TW must differ from zh-CN (" + zhCn + " vs " + zhTw + ").");
+
+                    // zh-TW fallback to zh (NOT en!) when key is absent from embedded catalog
+                    Loc.SetThreadLanguage("zh-TW");
+                    string fbTw = Loc.T("未收录繁体回退测试", "Uncataloged fallback test");
+                    AssertEqual("未收录繁体回退测试", fbTw, "zh-TW missing catalog key must fall back to zh argument.");
+
+                    Loc.SetThreadLanguage("ja-JP");
+                    string fbJa = Loc.T("未收录繁体回退测试", "Uncataloged fallback test");
+                    AssertEqual("Uncataloged fallback test", fbJa, "Non-Chinese missing catalog key must fall back to en argument.");
+
+                    // NormalizeLanguage checks
+                    AssertEqual("zh-CN", Loc.NormalizeLanguage("zh_cn"), "Normalize zh_cn");
+                    AssertEqual("zh-CN", Loc.NormalizeLanguage("schinese"), "Normalize schinese");
+                    AssertEqual("zh-CN", Loc.NormalizeLanguage("zh-SG"), "Normalize zh-SG");
+                    AssertEqual("zh-TW", Loc.NormalizeLanguage("zh_tw"), "Normalize zh_tw");
+                    AssertEqual("zh-TW", Loc.NormalizeLanguage("zh-HK"), "Normalize zh-HK");
+                    AssertEqual("zh-TW", Loc.NormalizeLanguage("zh-Hant"), "Normalize zh-Hant");
+                    AssertEqual("zh-TW", Loc.NormalizeLanguage("tchinese"), "Normalize tchinese");
+                    AssertEqual("ja-JP", Loc.NormalizeLanguage("ja"), "Normalize ja");
+                    AssertEqual("ko-KR", Loc.NormalizeLanguage("ko_KR"), "Normalize ko_KR");
+                    AssertEqual("pt-BR", Loc.NormalizeLanguage("pt"), "Normalize pt");
+                    AssertEqual("es-MX", Loc.NormalizeLanguage("es-ES"), "Normalize es-ES");
+                    AssertEqual("en-US", Loc.NormalizeLanguage(""), "Normalize empty -> en-US");
+                    AssertEqual("en-US", Loc.NormalizeLanguage("unknown-XX"), "Normalize unknown -> en-US");
+                }
+                finally
+                {
+                    Loc.SetThreadLanguage(null);
+                }
+            });
+
+            Test("Loc_ExternalOverrides_MalformedJsonError_AndAmbiguousEnGuard", delegate
+            {
+                string tmp = CreateTempDir("loc");
+                string locDir = Path.Combine(tmp, "Localization");
+                Directory.CreateDirectory(locDir);
+                try
+                {
+                    // "Boss TTK" is unambiguous in catalog.json; "DPS" is ambiguous ("DPS\u001fDPS" vs "均秒伤\u001fDPS").
+                    string validJson = "{\n"
+                        + "  \"Boss TTK\": \"OVERRIDE_BOSS_TTK\",\n"
+                        + "  \"DPS\": \"AMBIGUOUS_BLOCKED\",\n"
+                        + "  \"均秒伤\\u001fDPS\": \"COMPOSITE_AVG_DPS\"\n"
+                        + "}";
+                    File.WriteAllText(Path.Combine(locDir, "en-US.json"), validJson, new UTF8Encoding(false));
+
+                    Loc.ReloadExternalOverrides(tmp);
+                    AssertTrue(string.IsNullOrEmpty(Loc.LastOverrideError), "Valid override JSON must not set LastOverrideError.");
+                    AssertEqual(3, Loc.ExternalOverrideCount, "Expected 3 loaded external override entries.");
+
+                    Loc.SetThreadLanguage("en-US");
+                    AssertEqual("OVERRIDE_BOSS_TTK", Loc.T("Boss击杀耗时", "Boss TTK"), "Unambiguous plain English override should apply.");
+                    AssertEqual("DPS", Loc.T("DPS", "DPS"), "Ambiguous plain English key 'DPS' MUST NOT override via plain English.");
+                    AssertEqual("COMPOSITE_AVG_DPS", Loc.T("均秒伤", "DPS"), "Composite zh\\u001fen key must still override ambiguous entry.");
+
+                    // Now add malformed JSON alongside valid en-US.json
+                    File.WriteAllText(Path.Combine(locDir, "fr-FR.json"), "{ invalid json !!!", new UTF8Encoding(false));
+                    Loc.ReloadExternalOverrides(tmp);
+                    AssertTrue(!string.IsNullOrEmpty(Loc.LastOverrideError), "Malformed override JSON must populate LastOverrideError.");
+                    AssertTrue(Loc.LastOverrideError.IndexOf("fr-FR.json", StringComparison.Ordinal) >= 0, "LastOverrideError should mention fr-FR.json.");
+                    AssertEqual("OVERRIDE_BOSS_TTK", Loc.T("Boss击杀耗时", "Boss TTK"), "Valid override files must still load despite sibling error.");
+                }
+                finally
+                {
+                    Loc.SetThreadLanguage(null);
+                    Loc.ReloadExternalOverrides(null);
+                    SafeDeleteDir(tmp);
+                }
+            });
+
+            Test("TooltipRenderer_NeutralZero_Free_GoldRoi_BurstCap_AndGroundGemAdvice", delegate
+            {
+                try
+                {
+                    Loc.SetThreadLanguage("en-US");
+
+                    // 1) Neutral 0% uses Muted color (#9aa8ad), NOT Positive/Negative
+                    ImpactReport neutralRep = new ImpactReport
+                    {
+                        HeaderTitle = "Upgrade Impact",
+                        Mode = PredictionMode.TelemetryCalibrated,
+                        SampleCount = 25,
+                        WholeBuildDpsPercent = 0f,
+                        CostCurrency = "Free",
+                    };
+                    string neutralOut = TooltipRenderer.Render(neutralRep);
+                    AssertNotNull(neutralOut, "Neutral Free report rendered null.");
+                    AssertTrue(neutralOut.IndexOf("<color=#9aa8ad><b>0%</b></color>", StringComparison.Ordinal) >= 0,
+                        "Neutral 0% must use Muted #9aa8ad color, got: " + neutralOut);
+                    AssertTrue(neutralOut.IndexOf("Free", StringComparison.Ordinal) >= 0, "Free cost badge missing.");
+                    AssertTrue(neutralOut.IndexOf("%/100 dust", StringComparison.Ordinal) < 0, "Free report must not display dust ROI.");
+
+                    // 2) Gold ROI (%/100g)
+                    ImpactReport goldRep = new ImpactReport
+                    {
+                        HeaderTitle = "Upgrade Impact",
+                        Mode = PredictionMode.TelemetryCalibrated,
+                        SampleCount = 40,
+                        WholeBuildDpsPercent = 13f,
+                        CostCurrency = "Gold",
+                        GoldCost = 200,
+                        GoldRoiPercentPer100 = 6.5f,
+                    };
+                    string goldOut = TooltipRenderer.Render(goldRep);
+                    AssertTrue(goldOut.IndexOf("+6.5%/100g", StringComparison.Ordinal) >= 0,
+                        "Gold ROI should render '+6.5%/100g', got: " + goldOut);
+
+                    // 3) Burst cap badge
+                    ImpactReport burstRep = new ImpactReport
+                    {
+                        HeaderTitle = "Essence Impact",
+                        Mode = PredictionMode.ColdStartModel,
+                        IsUtilityChargeOnly = true,
+                    };
+                    burstRep.PrimaryMetrics.Add(MetricChange.Create("Bonus max charges", MetricKind.Number, 1f, 2f));
+                    string burstOut = TooltipRenderer.Render(burstRep);
+                    AssertTrue(burstOut.IndexOf("[Burst cap]", StringComparison.Ordinal) >= 0,
+                        "Burst-charge-only report must render [Burst cap], got: " + burstOut);
+
+                    // 4) GroundGemAdvice with Duplicate Merge + Shop Gold + Dismantle comparison
+                    GroundGemAdvice advice = new GroundGemAdvice
+                    {
+                        GemDisplayName = "Sulfur",
+                        IsCalibrated = true,
+                        HasDuplicateEquipped = true,
+                        DuplicateSlot = SkillSlotIds.Q,
+                        DuplicateSkillName = "Fireball",
+                        DuplicateCurrentQuality = 100,
+                        MergedQuality = 200,
+                        MergeBuildDpsPercent = 14.2f,
+                        ShopGoldCost = 250,
+                        ShopGoldRoiPer100 = 5.7f,
+                        DismantleDustAmount = 120,
+                        BestUpgradeWithDismantleName = "Meteor",
+                        DismantleEquivalentBuildDpsPercent = 9.1f,
+                    };
+                    string advOut = TooltipRenderer.RenderGroundGemAdvice(advice);
+                    AssertNotNull(advOut, "RenderGroundGemAdvice returned null.");
+                    AssertTrue(advOut.IndexOf("Merge Upgrade", StringComparison.Ordinal) >= 0, "Missing Merge Upgrade header.");
+                    AssertTrue(advOut.IndexOf("Q · Fireball", StringComparison.Ordinal) >= 0, "Missing duplicate slot/skill.");
+                    AssertTrue(advOut.IndexOf("Q100", StringComparison.Ordinal) >= 0 && advOut.IndexOf("Q200", StringComparison.Ordinal) >= 0, "Missing Q100->Q200 merge quality.");
+                    AssertTrue(advOut.IndexOf("+14.2%", StringComparison.Ordinal) >= 0, "Missing +14.2% merge DPS.");
+                    AssertTrue(advOut.IndexOf("Shop 250g · +5.7%/100g", StringComparison.Ordinal) >= 0, "Missing Shop Gold ROI line.");
+                    AssertTrue(advOut.IndexOf("Dismantle +120 dust", StringComparison.Ordinal) >= 0, "Missing Dismantle dust line.");
+                    AssertTrue(advOut.IndexOf("+9.1%", StringComparison.Ordinal) >= 0 && advOut.IndexOf("Meteor", StringComparison.Ordinal) >= 0, "Missing Dismantle equivalent comparison.");
+                }
+                finally
+                {
+                    Loc.SetThreadLanguage(null);
+                }
+            });
+
+            Test("ScopeSnapshot_DeepCloneImmutability", delegate
+            {
+                ModConfig cfg = new ModConfig();
+                cfg.Normalize();
+                CombatLedger ledger = new CombatLedger(delegate { return cfg; });
+
+                TelemetryDamageEvent dmg = MakeDamageEvent("steam:1", SkillSlotIds.Q, "St_Q", 500f, 10f);
+                dmg.Steps.Add(MakeStep("gem:Gem_C_Sulfur@slot:0", 1f, 0f, 1.5f, 1f));
+                dmg.EntryOriginalAmount = 333.333f;
+                dmg.PreDefenseDamage = 500f;
+                ledger.RecordDamage(dmg);
+
+                TelemetryHealEvent heal = new TelemetryHealEvent
+                {
+                    GameTime = 10.5f,
+                    Source = dmg.Source,
+                    TargetPlayerKey = "steam:1",
+                    TargetPlayerName = "Hero1",
+                    HealerIsPlayer = true,
+                    TargetIsPlayer = true,
+                    IsSelfHeal = true,
+                    EffectiveAmount = 200f,
+                };
+                ledger.RecordHeal(heal);
+
+                ScopeSnapshot snap1 = ledger.CreateSnapshot(ScopeKeys.Run);
+                AssertEqual(1, snap1.Damage.Count, "Snapshot should contain 1 damage row.");
+                AssertEqual(1, snap1.Slots.Count, "Snapshot should contain 1 slot row.");
+                AssertEqual(1, snap1.Modifiers.Count, "Snapshot should contain 1 modifier row.");
+                AssertEqual(1, snap1.Support.Count, "Snapshot should contain 1 support row.");
+
+                // Aggressively mutate snap1 in place
+                snap1.Summary.EffectiveDamage = 999999f;
+                snap1.Damage[0].EffectiveDamage = 999999f;
+                snap1.Slots[0].DirectDamage = 999999f;
+                snap1.Modifiers[0].CounterfactualDelta = 999999f;
+                snap1.Support[0].EffectiveHeal = 999999f;
+                snap1.TimelineBuckets[29] = 999999f;
+
+                // Fresh snapshot from ledger must be completely unaffected
+                ScopeSnapshot snap2 = ledger.CreateSnapshot(ScopeKeys.Run);
+                AssertNear(500.0, snap2.Summary.EffectiveDamage, 1e-2, "Mutating snap1.Summary leaked into CombatLedger!");
+                AssertNear(500.0, snap2.Damage[0].EffectiveDamage, 1e-2, "Mutating snap1.Damage leaked into CombatLedger!");
+                AssertNear(500.0, snap2.Slots[0].DirectDamage, 1e-2, "Mutating snap1.Slots leaked into CombatLedger!");
+                AssertTrue(snap2.Modifiers[0].CounterfactualDelta < 1000f, "Mutating snap1.Modifiers leaked into CombatLedger!");
+                AssertNear(200.0, snap2.Support[0].EffectiveHeal, 1e-2, "Mutating snap1.Support leaked into CombatLedger!");
+
+                // Reverse direction: recording more damage must NOT mutate snap2
+                ledger.RecordDamage(MakeDamageEvent("steam:1", SkillSlotIds.Q, "St_Q", 300f, 11f));
+                AssertNear(500.0, snap2.Summary.EffectiveDamage, 1e-2, "Later ledger writes leaked into snap2.Summary!");
+                AssertNear(500.0, snap2.Damage[0].EffectiveDamage, 1e-2, "Later ledger writes leaked into snap2.Damage!");
+
+                // Restore isolation: restoring snap2 then mutating snap2 must NOT affect ledger
+                ledger.RestoreRunSnapshot(snap2);
+                snap2.Damage[0].EffectiveDamage = 777777f;
+                ScopeSnapshot snap3 = ledger.CreateSnapshot(ScopeKeys.Run);
+                AssertNear(500.0, snap3.Damage[0].EffectiveDamage, 1e-2, "Mutating restored snapshot leaked into CombatLedger!");
+            });
+        }
+    }
+}
