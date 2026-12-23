@@ -62,6 +62,10 @@ namespace ShapeOfDreamsSkillControl
     {
     }
 
+    internal sealed class UiNonCjkFontMarker : MonoBehaviour
+    {
+    }
+
     internal sealed class UiFontSizeTag : MonoBehaviour
     {
         public float BaseSize;
@@ -253,6 +257,16 @@ namespace ShapeOfDreamsSkillControl
             TextMeshProUGUI[] texts = root.GetComponentsInChildren<TextMeshProUGUI>(true);
             for (int i = 0; i < texts.Length; i++)
             {
+                if (texts[i].GetComponent<UiNonCjkFontMarker>() != null)
+                {
+                    TMP_FontAsset nonCjk = ResolveNonCjkFont(texts[i].text);
+                    if (nonCjk != null)
+                    {
+                        texts[i].font = nonCjk;
+                        texts[i].SetAllDirty();
+                    }
+                    continue;
+                }
                 bool isHeading = texts[i].GetComponent<UiHeadingMarker>() != null;
                 TMP_FontAsset target = (isHeading && !headingUsesBody) ? _cachedHeadingFont : _cachedBodyFont;
                 if (target != null)
@@ -260,6 +274,159 @@ namespace ShapeOfDreamsSkillControl
                     texts[i].font = target;
                     texts[i].SetAllDirty();
                 }
+            }
+        }
+
+        public static bool ContainsCjkOrHangul(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return false;
+            for (int i = 0; i < text.Length; i++)
+            {
+                char c = text[i];
+                if ((c >= '\u3040' && c <= '\u30FF')
+                    || (c >= '\u3400' && c <= '\u4DBF')
+                    || (c >= '\u4E00' && c <= '\u9FFF')
+                    || (c >= '\uF900' && c <= '\uFAFF')
+                    || (c >= '\u1100' && c <= '\u11FF')
+                    || (c >= '\u3130' && c <= '\u318F')
+                    || (c >= '\uAC00' && c <= '\uD7AF'))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public static void ApplyNonCjkFont(TextMeshProUGUI tmp)
+        {
+            if (tmp == null) return;
+            if (tmp.GetComponent<UiNonCjkFontMarker>() == null)
+            {
+                tmp.gameObject.AddComponent<UiNonCjkFontMarker>();
+            }
+            ResolveFonts();
+            TMP_FontAsset chosen = ResolveNonCjkFont(tmp.text);
+            if (chosen != null)
+            {
+                tmp.font = chosen;
+                tmp.SetAllDirty();
+            }
+        }
+
+        private static TMP_FontAsset ResolveNonCjkFont(string text)
+        {
+            if (_cachedBodyFont == null) ResolveFonts();
+            if (string.IsNullOrEmpty(text)) return _cachedBodyFont;
+
+            if (_cachedBodyFont != null && FontHasAllCharsDirect(_cachedBodyFont, text, false))
+            {
+                return _cachedBodyFont;
+            }
+
+            try
+            {
+                GlobalUIManager mgr = GlobalUIManager.softInstance;
+                if (mgr != null)
+                {
+                    TMP_FontAsset found = FindNonCjkFontInTable(
+                        mgr.fontBody != null ? mgr.fontBody.fallbackFontAssetTable : null,
+                        text);
+                    if (found != null) return found;
+                    found = FindNonCjkFontInTable(
+                        mgr.fontHeading != null ? mgr.fontHeading.fallbackFontAssetTable : null,
+                        text);
+                    if (found != null) return found;
+                }
+                TMP_FontAsset settingsFound = FindNonCjkFontInTable(TMP_Settings.fallbackFontAssets, text);
+                if (settingsFound != null) return settingsFound;
+            }
+            catch
+            {
+            }
+
+            return _cachedBodyFont;
+        }
+
+        private static TMP_FontAsset FindNonCjkFontInTable(List<TMP_FontAsset> table, string text)
+        {
+            if (table == null || table.Count == 0) return null;
+            // Pass 1: Prefer EBGaramond (matches game serif style with full Latin Extended + Cyrillic coverage).
+            for (int i = 0; i < table.Count; i++)
+            {
+                TMP_FontAsset cand = table[i];
+                if (cand == null || IsCjkFontAsset(cand)) continue;
+                if (cand.name != null && cand.name.IndexOf("EBGaramond", StringComparison.OrdinalIgnoreCase) >= 0
+                    && FontHasAllCharsDirect(cand, text, true))
+                {
+                    return cand;
+                }
+            }
+            // Pass 2: Any other non-CJK fallback font that natively supports every character in text.
+            for (int i = 0; i < table.Count; i++)
+            {
+                TMP_FontAsset cand = table[i];
+                if (cand == null || IsCjkFontAsset(cand)) continue;
+                if (FontHasAllCharsDirect(cand, text, true))
+                {
+                    return cand;
+                }
+            }
+            return null;
+        }
+
+        private static bool IsCjkFontAsset(TMP_FontAsset font)
+        {
+            if (font == null || string.IsNullOrEmpty(font.name)) return false;
+            string n = font.name;
+            if (n.IndexOf("simfang", StringComparison.OrdinalIgnoreCase) >= 0
+                || n.IndexOf("cjk", StringComparison.OrdinalIgnoreCase) >= 0
+                || n.IndexOf("nanum", StringComparison.OrdinalIgnoreCase) >= 0
+                || n.IndexOf("malgun", StringComparison.OrdinalIgnoreCase) >= 0
+                || n.IndexOf("batang", StringComparison.OrdinalIgnoreCase) >= 0
+                || n.IndexOf("meiryo", StringComparison.OrdinalIgnoreCase) >= 0
+                || n.IndexOf("yugothic", StringComparison.OrdinalIgnoreCase) >= 0
+                || n.IndexOf("pingfang", StringComparison.OrdinalIgnoreCase) >= 0
+                || n.IndexOf("fangsong", StringComparison.OrdinalIgnoreCase) >= 0
+                || n.IndexOf("chinese", StringComparison.OrdinalIgnoreCase) >= 0
+                || n.IndexOf("japanese", StringComparison.OrdinalIgnoreCase) >= 0
+                || n.IndexOf("korean", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return true;
+            }
+            return n.IndexOf("SC", StringComparison.Ordinal) >= 0
+                || n.IndexOf("TC", StringComparison.Ordinal) >= 0
+                || n.IndexOf("JP", StringComparison.Ordinal) >= 0
+                || n.IndexOf("KR", StringComparison.Ordinal) >= 0;
+        }
+
+        private static bool FontHasAllCharsDirect(TMP_FontAsset font, string text, bool tryAdd)
+        {
+            if (font == null || string.IsNullOrEmpty(text)) return false;
+            try
+            {
+                Dictionary<uint, TMP_Character> lookup = font.characterLookupTable;
+                for (int i = 0; i < text.Length; i++)
+                {
+                    char c = text[i];
+                    if (char.IsWhiteSpace(c)) continue;
+                    TMP_Character ch;
+                    if (lookup != null && lookup.TryGetValue((uint)c, out ch))
+                    {
+                        if (ch == null || !ReferenceEquals(ch.textAsset, font)) return false;
+                        continue;
+                    }
+                    if (!font.HasCharacter(c, false, tryAdd)) return false;
+                    lookup = font.characterLookupTable;
+                    if (lookup != null && lookup.TryGetValue((uint)c, out ch))
+                    {
+                        if (ch == null || !ReferenceEquals(ch.textAsset, font)) return false;
+                    }
+                }
+                return true;
+            }
+            catch
+            {
+                return false;
             }
         }
 
@@ -611,7 +778,7 @@ namespace ShapeOfDreamsSkillControl
             labelText.enableAutoSizing = true;
             labelText.fontSizeMin = 8.5f;
             labelText.fontSizeMax = 11f;
-            SetLayout(labelText.gameObject, -1f, 15f, 1f, 0f);
+            SetLayout(labelText.gameObject, -1f, 17f, 1f, 0f);
 
             valueText = Text("Value", tile.transform, "0", 19f, TextAlignmentOptions.MidlineLeft, UiTheme.Text, true, false);
             valueText.enableAutoSizing = true;
@@ -623,7 +790,7 @@ namespace ShapeOfDreamsSkillControl
             subText.enableAutoSizing = true;
             subText.fontSizeMin = 8.5f;
             subText.fontSizeMax = 11f;
-            SetLayout(subText.gameObject, -1f, 15f, 1f, 0f);
+            SetLayout(subText.gameObject, -1f, 17f, 1f, 0f);
             return tile;
         }
 

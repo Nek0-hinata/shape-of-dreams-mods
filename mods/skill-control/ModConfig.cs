@@ -59,7 +59,7 @@ namespace ShapeOfDreamsSkillControl
         public float PanelTitleFontSize = 15f;
         public float PanelFontSize = 13f;
         public float PanelSubFontSize = 11f;
-        public float PanelRowHeight = 48f;
+        public float PanelRowHeight = 54f;
         public int PanelRows = 6;
         public int SourceMaxCharacters = 34;
 

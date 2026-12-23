@@ -294,10 +294,16 @@ namespace ShapeOfDreamsSkillControl
             {
                 string code = Loc.SupportedLanguages[i];
                 string capCode = code;
-                Button b = UiFactory.Button("Lang_" + code, gridGo.transform, Loc.LanguageDisplayName(code), 12f, -1f, -1f, delegate
+                string displayName = Loc.LanguageDisplayName(code);
+                Button b = UiFactory.Button("Lang_" + code, gridGo.transform, displayName, 12f, -1f, -1f, delegate
                 {
                     PickLanguage(capCode);
                 });
+                if (!UiFactory.ContainsCjkOrHangul(displayName))
+                {
+                    TextMeshProUGUI lbl = b.GetComponentInChildren<TextMeshProUGUI>(true);
+                    if (lbl != null) UiFactory.ApplyNonCjkFont(lbl);
+                }
                 _langPopupButtons.Add(new LangPopupEntry { Code = code, Button = b });
             }
 
@@ -345,7 +351,13 @@ namespace ShapeOfDreamsSkillControl
                 }
                 else
                 {
-                    UiFactory.SetButtonText(entry.Button, Loc.LanguageDisplayName(entry.Code));
+                    string displayName = Loc.LanguageDisplayName(entry.Code);
+                    UiFactory.SetButtonText(entry.Button, displayName);
+                    if (!UiFactory.ContainsCjkOrHangul(displayName))
+                    {
+                        TextMeshProUGUI lbl = entry.Button.GetComponentInChildren<TextMeshProUGUI>(true);
+                        if (lbl != null) UiFactory.ApplyNonCjkFont(lbl);
+                    }
                 }
                 bool sel = string.Equals(entry.Code, cur, StringComparison.OrdinalIgnoreCase);
                 UiFactory.SetButtonSelected(entry.Button, sel);
@@ -490,6 +502,7 @@ namespace ShapeOfDreamsSkillControl
             _settingsView.RebuildControls(_capturingHotkeyKind);
             RefreshLanguagePopupState();
             RefreshButtons();
+            UpdateStatusText();
 
             // Re-apply detail font scale to newly rebuilt Settings / SkillControl controls.
             UiFactory.ApplyFontScale(_root, _mod.Config.DetailWindowFontSize);

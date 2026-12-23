@@ -768,7 +768,20 @@ namespace ShapeOfDreamsSkillControl
             for (int i = 0; i < mn; i++) s.Modifiers.Add(ReadModifierRow(r));
 
             int pn = ReadBoundedCount(r.ReadInt32(), MaxRowsPerSection, "support rows");
-            for (int i = 0; i < pn; i++) s.Support.Add(ReadSupportRow(r));
+            float takenArm = 0f;
+            float takenImm = 0f;
+            for (int i = 0; i < pn; i++)
+            {
+                SupportRow sr = ReadSupportRow(r);
+                s.Support.Add(sr);
+                if (sr.IsTakenRow)
+                {
+                    takenArm += sr.ArmorPrevented;
+                    takenImm += sr.ImmunityPrevented;
+                }
+            }
+            sum.TakenArmorPrevented = takenArm;
+            sum.TakenImmunityPrevented = takenImm;
             return s;
         }
 

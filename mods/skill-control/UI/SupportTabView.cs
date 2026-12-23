@@ -144,7 +144,7 @@ namespace ShapeOfDreamsSkillControl
                 Loc.T("友疗", "Ally"), UiFactory.FormatAmount(sum.AllyHealing),
                 Loc.T("赋予护盾", "Shield"), UiFactory.FormatAmount(sum.ShieldGranted), shieldEff, Loc.T("吸收率", "used"),
                 Loc.T("实际承伤", "Taken"), UiFactory.FormatAmount(sum.DamageTaken),
-                Loc.T("护甲/免疫", "Mit"), UiFactory.FormatAmount(sum.ArmorPrevented + sum.ImmunityPrevented));
+                Loc.T("护甲/免疫", "Mit"), UiFactory.FormatAmount(sum.TakenMitigated));
 
             RefreshDeathRecapCard();
 
@@ -162,6 +162,20 @@ namespace ShapeOfDreamsSkillControl
                 if (o > 0.01f) { outRows.Add(rows[i]); if (o > maxOut) maxOut = o; }
                 if (d > 0.01f) { defRows.Add(rows[i]); if (d > maxDef) maxDef = d; }
             }
+            outRows.Sort(delegate(SupportRow a, SupportRow b)
+            {
+                float av = a.EffectiveHeal + a.ShieldGranted;
+                float bv = b.EffectiveHeal + b.ShieldGranted;
+                int cmp = bv.CompareTo(av);
+                if (cmp != 0) return cmp;
+                return (b.EffectiveHeal + b.Overheal + b.ShieldGranted).CompareTo(a.EffectiveHeal + a.Overheal + a.ShieldGranted);
+            });
+            defRows.Sort(delegate(SupportRow a, SupportRow b)
+            {
+                float av = a.DamageTaken + a.ShieldAbsorbed + a.ArmorPrevented + a.ImmunityPrevented;
+                float bv = b.DamageTaken + b.ShieldAbsorbed + b.ArmorPrevented + b.ImmunityPrevented;
+                return bv.CompareTo(av);
+            });
 
             BindSupportPool(_supLeftContent, _supLeftPool, _supLeftEmpty, outRows, true, maxOut, multiSup && cfg.IncludePlayerName, liveHero);
             BindSupportPool(_supRightContent, _supRightPool, _supRightEmpty, defRows, false, maxDef, multiSup && cfg.IncludePlayerName, liveHero);
@@ -201,11 +215,14 @@ namespace ShapeOfDreamsSkillControl
                     string selfTag = ev.IsSelfDamage ? ("<color=#ffd65c>" + Loc.T("[自伤] ", "[Self] ") + "</color>") : string.Empty;
                     string dmgCol = ev.IsFatal ? "#ff6b6b" : "#f2f7fc";
                     string fatalMark = ev.IsFatal ? " [KO]" : string.Empty;
+                    string evSourceName = !string.IsNullOrEmpty(ev.SourceKey)
+                        ? IdentityResolver.LocalizeSkillKey(ev.SourceKey, 0, ev.SourceName)
+                        : ev.SourceName;
                     sb.AppendFormat(
                         "<color=#9eb5c7>-{0:0.0}s</color> {1}{2} <color={3}><b>-{4}</b>{5}</color>",
                         dt,
                         selfTag,
-                        UiFactory.Trim(ev.SourceName, 18),
+                        UiFactory.Trim(evSourceName, 18),
                         dmgCol,
                         UiFactory.FormatAmount(ev.Damage),
                         fatalMark);
@@ -231,7 +248,7 @@ namespace ShapeOfDreamsSkillControl
             while (pool.Count < rows.Count)
             {
                 GameObject card = UiFactory.Card("SupCard" + pool.Count, parent, UiTheme.SurfaceCard, false);
-                UiFactory.SetLayout(card, -1f, 52f, 1f, 0f);
+                UiFactory.SetLayout(card, -1f, 58f, 1f, 0f);
                 HorizontalLayoutGroup hl = card.AddComponent<HorizontalLayoutGroup>();
                 hl.spacing = 8f;
                 hl.padding = new RectOffset(8, 10, 5, 5);
@@ -245,12 +262,16 @@ namespace ShapeOfDreamsSkillControl
                 GameObject col = UiFactory.Vertical("Col", card.transform, 2f, null, TextAnchor.MiddleLeft);
                 UiFactory.SetLayout(col, -1f, -1f, 1f, 0f);
                 GameObject top = UiFactory.Horizontal("Top", col.transform, 6f, null, TextAnchor.MiddleLeft);
-                UiFactory.SetLayout(top, -1f, 18f, 1f, 0f);
+                UiFactory.SetLayout(top, -1f, 20f, 1f, 0f);
                 v.Left = UiFactory.Text("Left", top.transform, string.Empty, 12f, TextAlignmentOptions.MidlineLeft, UiTheme.Text, false, false);
                 UiFactory.SetLayout(v.Left.gameObject, -1f, -1f, 1f, 0f);
                 v.Right = UiFactory.Text("Right", top.transform, string.Empty, 12f, TextAlignmentOptions.MidlineRight, UiTheme.Gold, false, false);
                 UiFactory.SetLayout(v.Right.gameObject, 72f, -1f, 0f, 0f);
                 v.Sub = UiFactory.Text("Sub", col.transform, string.Empty, 10.5f, TextAlignmentOptions.MidlineLeft, UiTheme.TextMuted, false, false);
+                v.Sub.enableAutoSizing = true;
+                v.Sub.fontSizeMin = 8f;
+                v.Sub.fontSizeMax = 10.5f;
+                UiFactory.SetLayout(v.Sub.gameObject, -1f, 18f, 1f, 0f);
                 Color[] cols = isOutput
                     ? new[] { UiTheme.Heal, UiTheme.Shield, new Color(0.50f, 0.56f, 0.62f, 0.7f) }
                     : new[] { UiTheme.Negative, UiTheme.Shield, UiTheme.Accent };

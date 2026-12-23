@@ -107,6 +107,7 @@ namespace ShapeOfDreamsSkillControl.Tests
                 new SuiteEntry("Suite 10: CombatSyncProtocol v7 & Chunk Reassembler", RunSuite10_CombatSyncProtocol),
                 new SuiteEntry("Suite 11: AutoCastController & ModConfig v9", RunSuite11_AutoCastAndConfig),
                 new SuiteEntry("Suite 12: Loc, TooltipRenderer & ScopeSnapshot Immutability", RunSuite12_LocTooltipSnapshot),
+                new SuiteEntry("Suite 13: Live-QA Regressions (Monster Taken, Incoming Mit, Non-CJK)", RunSuite13_LiveQaRegressions),
             };
 
             int totalSuitesRun = 0;
@@ -2526,6 +2527,251 @@ namespace ShapeOfDreamsSkillControl.Tests
                 snap2.Damage[0].EffectiveDamage = 777777f;
                 ScopeSnapshot snap3 = ledger.CreateSnapshot(ScopeKeys.Run);
                 AssertNear(500.0, snap3.Damage[0].EffectiveDamage, 1e-2, "Mutating restored snapshot leaked into CombatLedger!");
+            });
+        }
+
+        // =========================================================================
+        // Suite 13: Live-QA Regressions (Monster Taken, Incoming Mitigation, Non-CJK)
+        // =========================================================================
+
+        private static void RunSuite13_LiveQaRegressions()
+        {
+            Test("MonsterAttackResolution_RejectsBasicAttackAndFormatsCleanly", delegate
+            {
+                try
+                {
+                    Loc.SetThreadLanguage("en-US");
+                    IdentityResolver.ClearCaches();
+
+                    // 1) Hero basic attacks (projectile & melee) MUST stay classified as Basic Attack slot 100
+                    Hero_Nachia nachia = CreateAliveUnityMock<Hero_Nachia>();
+                    At_Atk_NachiaStaff atNachia = CreateAliveUnityMock<At_Atk_NachiaStaff>();
+                    Ai_Atk_NachiaStaff aiNachia = CreateAliveUnityMock<Ai_Atk_NachiaStaff>();
+                    SetField(atNachia, "_parentActor", nachia);
+                    SetField(aiNachia, "_parentActor", atNachia);
+
+                    AssertTrue(IdentityResolver.IsBasicAttackActor(aiNachia), "Hero Nachia basic attack projectile must match IsBasicAttackActor.");
+                    SourceIdentity heroId = IdentityResolver.Resolve(aiNachia, default(ReactionChain), false, null);
+                    AssertEqual("builtin:basic_attack", heroId.SkillKey, "Hero basic attack SkillKey mismatch.");
+                    AssertEqual(SkillSlotIds.BasicAttack, heroId.SkillSlot, "Hero basic attack SkillSlot must be 100.");
+                    AssertEqual(SkillSlotIds.BasicAttack, heroId.RootSkillSlot, "Hero basic attack RootSkillSlot must be 100.");
+
+                    Hero_Aurena aurena = CreateAliveUnityMock<Hero_Aurena>();
+                    Ai_Atk_AurenaSwipe aiAurena = CreateAliveUnityMock<Ai_Atk_AurenaSwipe>();
+                    SetField(aiAurena, "_parentActor", aurena);
+                    AssertTrue(IdentityResolver.IsBasicAttackActor(aiAurena), "Hero Aurena MeleeAttackInstance must match IsBasicAttackActor.");
+
+                    // 2) Enemy Monster melee AttackTrigger / InstantDamageInstance must NOT be misclassified as Hero Basic Attack
+                    Mon_Forest_Treant treant = CreateAliveUnityMock<Mon_Forest_Treant>();
+                    At_Mon_Forest_Treant_MeleeAtk atTreant = CreateAliveUnityMock<At_Mon_Forest_Treant_MeleeAtk>();
+                    Ai_Mon_Forest_Treant_MeleeAtk aiTreant = CreateAliveUnityMock<Ai_Mon_Forest_Treant_MeleeAtk>();
+                    SetField(atTreant, "_parentActor", treant);
+                    SetField(aiTreant, "_parentActor", atTreant);
+
+                    AssertFalse(IdentityResolver.IsBasicAttackActor(atTreant), "Monster AttackTrigger must NOT match IsBasicAttackActor.");
+                    AssertFalse(IdentityResolver.IsBasicAttackActor(aiTreant), "Monster melee attack instance must NOT match IsBasicAttackActor.");
+
+                    SourceIdentity monMeleeId = IdentityResolver.Resolve(aiTreant, default(ReactionChain), false, nachia);
+                    AssertEqual("mon_atk:Mon_Forest_Treant", monMeleeId.SkillKey, "Monster basic attack SkillKey mismatch.");
+                    AssertEqual(SkillSlotIds.Unknown, monMeleeId.SkillSlot, "Monster basic attack must not use hero BasicAttack slot 100.");
+                    AssertEqual("Treant · Basic attack", monMeleeId.SkillName, "Monster basic attack English display mismatch.");
+                    AssertEqual(
+                        "Treant · Basic attack",
+                        IdentityResolver.LocalizeSupportSource(monMeleeId.SkillKey, 0, string.Empty, true, false, monMeleeId.SkillName),
+                        "Support taken row must display '<Monster> · Basic attack'.");
+
+                    // 3) Named monster ability (Ai_Mon_Forest_Treant_PowerBomb) must NEVER leak 'Mon Forest Treant Power Bomb'
+                    Ai_Mon_Forest_Treant_PowerBomb powerBomb = CreateAliveUnityMock<Ai_Mon_Forest_Treant_PowerBomb>();
+                    SetField(powerBomb, "_parentActor", treant);
+                    AssertFalse(IdentityResolver.IsBasicAttackActor(powerBomb), "Monster PowerBomb must not match IsBasicAttackActor.");
+
+                    SourceIdentity bombId = IdentityResolver.Resolve(powerBomb, default(ReactionChain), false, nachia);
+                    AssertEqual("mon_ab:Mon_Forest_Treant|Ai_Mon_Forest_Treant_PowerBomb", bombId.SkillKey, "Monster ability SkillKey mismatch.");
+                    string bombLabel = IdentityResolver.LocalizeSupportSource(bombId.SkillKey, 0, string.Empty, true, false, bombId.SkillName);
+                    AssertEqual("Treant · Power Bomb", bombLabel, "Monster ability should strip 'Mon_Forest_Treant_' cleanly.");
+                    AssertTrue(bombLabel.IndexOf("Mon Forest", StringComparison.OrdinalIgnoreCase) < 0, "Raw 'Mon Forest' leaked into label: " + bombLabel);
+
+                    // 4) Direct monster entity contact + raw persisted keys + boss/noise-tail stripping
+                    SourceIdentity contactId = IdentityResolver.Resolve(treant, default(ReactionChain), false, nachia);
+                    AssertEqual("Mon_Forest_Treant", contactId.SkillKey, "Direct monster SkillKey mismatch.");
+                    AssertEqual("Treant", contactId.SkillName, "Direct monster offline display mismatch.");
+
+                    AssertEqual(
+                        "Treant · Power Bomb",
+                        IdentityResolver.LocalizeSupportSource("Ai_Mon_Forest_Treant_PowerBomb", 0, string.Empty, true, false, "Mon Forest Treant Power Bomb"),
+                        "Raw legacy Ai_Mon_Forest_Treant_PowerBomb key must localize cleanly.");
+                    AssertEqual(
+                        "Treant · Basic attack",
+                        IdentityResolver.LocalizeSupportSource("Ai_Mon_Forest_Treant_MeleeAtk", 0, string.Empty, true, false, string.Empty),
+                        "Raw legacy Ai_Mon_Forest_Treant_MeleeAtk key must localize cleanly.");
+                    AssertEqual(
+                        "Boss Seeker · Yellow Diagram",
+                        IdentityResolver.LocalizeSupportSource("Ai_Mon_DarkCave_BossSeeker_YellowDiagram_MainInstance", 0, string.Empty, true, false, string.Empty),
+                        "Boss ability should strip _MainInstance boilerplate.");
+                    AssertEqual(
+                        "Boss White Night · Buddhas Palm",
+                        IdentityResolver.LocalizeSupportSource("mon_ab:Mon_Ink_BossWhiteNight|Ai_Mon_Ink_BossWhiteNIght_BuddhasPalm_Spawner", 0, string.Empty, true, false, string.Empty),
+                        "Case-mismatched game class name + _Spawner tail must strip cleanly.");
+
+                    // 5) Self-damage formatting must remain intact in both en-US and zh-CN
+                    AssertEqual(
+                        "[Self] Golden Burst",
+                        IdentityResolver.LocalizeSupportSource("St_Q_GoldenBurst", 0, string.Empty, true, true, "Golden Burst"),
+                        "Self-damage English prefix mismatch.");
+
+                    // 6) Verify localized zh-CN monster name ('树灵') resolves dynamically on both basic attack and named ability
+                    Loc.SetThreadLanguage("zh-CN");
+                    IdentityResolver.ClearCaches();
+                    FieldInfo locCacheField = typeof(IdentityResolver).GetField("LocCache", BindingFlags.Static | BindingFlags.NonPublic);
+                    FieldInfo locLangField = typeof(IdentityResolver).GetField("_locCacheLang", BindingFlags.Static | BindingFlags.NonPublic);
+                    AssertNotNull(locCacheField, "IdentityResolver.LocCache field missing.");
+                    AssertNotNull(locLangField, "IdentityResolver._locCacheLang field missing.");
+                    Dictionary<string, string> locCache = (Dictionary<string, string>)locCacheField.GetValue(null);
+                    locLangField.SetValue(null, "zh-CN");
+                    locCache["ui:Mon_Forest_Treant"] = "树灵";
+
+                    AssertEqual(
+                        "树灵 · 普通攻击",
+                        IdentityResolver.LocalizeSupportSource("mon_atk:Mon_Forest_Treant", 0, string.Empty, true, false, string.Empty),
+                        "zh-CN monster melee attack must display '树灵 · 普通攻击'.");
+                    AssertEqual(
+                        "树灵 · Power Bomb",
+                        IdentityResolver.LocalizeSupportSource("mon_ab:Mon_Forest_Treant|Ai_Mon_Forest_Treant_PowerBomb", 0, string.Empty, true, false, string.Empty),
+                        "zh-CN monster ability must display '树灵 · Power Bomb' with localized monster name.");
+                    AssertEqual(
+                        "[自伤] 金光爆炸",
+                        IdentityResolver.LocalizeSupportSource("St_Q_GoldenBurst", 0, string.Empty, true, true, "金光爆炸"),
+                        "zh-CN self-damage must stay '[自伤] 金光爆炸'.");
+                }
+                finally
+                {
+                    Loc.SetThreadLanguage(null);
+                    IdentityResolver.ClearCaches();
+                }
+            });
+
+            Test("IncomingVsOutgoingMitigation_SupportSummaryAndRemoteDeltaSync", delegate
+            {
+                ModConfig cfg = new ModConfig();
+                cfg.Normalize();
+                CombatLedger host = new CombatLedger(delegate { return cfg; });
+                host.TrackPendingDeltas = true;
+
+                // 1) Outgoing damage with enemy armor/immunity mitigation (1200 + 300 = 1500)
+                TelemetryDamageEvent outEv = MakeDamageEvent("steam:1", SkillSlotIds.Q, "St_Q_GoldenBurst", 5000f, 10f);
+                outEv.ArmorPrevented = 1200f;
+                outEv.ImmunityPrevented = 300f;
+                host.RecordDamage(outEv);
+
+                // 2) Incoming damage taken on player hero (mirrors v200_04_support_zhCN.png: 90 + 85 + 10 + 0 = 185 taken; 455 + 207 + 142 = 804 mitigated)
+                TelemetryDamageEvent inContact = MakeDamageEvent("environment", SkillSlotIds.Unknown, "Mon_Forest_Treant", 90f, 11f);
+                inContact.IsEnvironment = true;
+                inContact.VictimIsPlayer = true;
+                inContact.VictimPlayerKey = "steam:1";
+                inContact.VictimPlayerName = "Hero1";
+                host.RecordDamage(inContact);
+
+                TelemetryDamageEvent inMelee = MakeDamageEvent("environment", SkillSlotIds.Unknown, "mon_atk:Mon_Forest_Treant", 85f, 12f);
+                inMelee.IsEnvironment = true;
+                inMelee.VictimIsPlayer = true;
+                inMelee.VictimPlayerKey = "steam:1";
+                inMelee.VictimPlayerName = "Hero1";
+                inMelee.ArmorPrevented = 455f;
+                host.RecordDamage(inMelee);
+
+                TelemetryDamageEvent inSelf = MakeDamageEvent("steam:1", SkillSlotIds.Q, "St_Q_GoldenBurst", 10f, 13f);
+                inSelf.IsFriendly = true;
+                inSelf.IsSelfDamage = true;
+                inSelf.VictimIsPlayer = true;
+                inSelf.VictimPlayerKey = "steam:1";
+                inSelf.VictimPlayerName = "Hero1";
+                inSelf.ArmorPrevented = 207f;
+                host.RecordDamage(inSelf);
+
+                TelemetryDamageEvent inImmune = MakeDamageEvent("environment", SkillSlotIds.Unknown, "mon_ab:Mon_Forest_Treant|Ai_Mon_Forest_Treant_PowerBomb", 0f, 14f);
+                inImmune.IsEnvironment = true;
+                inImmune.VictimIsPlayer = true;
+                inImmune.VictimPlayerKey = "steam:1";
+                inImmune.VictimPlayerName = "Hero1";
+                inImmune.ImmunityPrevented = 142f;
+                inImmune.WasImmune = true;
+                host.RecordDamage(inImmune);
+
+                ScopeSummary hostSum = host.GetSummary(ScopeKeys.Run);
+                AssertNear(1200.0, hostSum.ArmorPrevented, 1e-2, "Outgoing ArmorPrevented must remain 1200.");
+                AssertNear(300.0, hostSum.ImmunityPrevented, 1e-2, "Outgoing ImmunityPrevented must remain 300.");
+                AssertNear(185.0, hostSum.DamageTaken, 1e-2, "Incoming DamageTaken should be 185.");
+                AssertNear(662.0, hostSum.TakenArmorPrevented, 1e-2, "Incoming TakenArmorPrevented should be 455 + 207 = 662.");
+                AssertNear(142.0, hostSum.TakenImmunityPrevented, 1e-2, "Incoming TakenImmunityPrevented should be 142.");
+                AssertNear(804.0, hostSum.TakenMitigated, 1e-2, "Incoming TakenMitigated should be 804 (not outgoing 1500).");
+
+                // 3) Remote client receives Protocol v7 snapshot -> TakenMitigated derived cleanly
+                CombatLedger client = new CombatLedger(delegate { return cfg; });
+                string snapEncoded = CombatSyncProtocol.EncodeScopes(host.CreateAllSnapshots());
+                ScopeSnapshot[] snapDecoded = CombatSyncProtocol.DecodeScopes(snapEncoded);
+                host.ConsumePendingDeltas(); // flush initial deltas after full snapshot
+                for (int i = 0; i < snapDecoded.Length; i++)
+                {
+                    client.ReplaceRemoteScope(snapDecoded[i].Summary.Scope, snapDecoded[i]);
+                }
+
+                ScopeSummary clientSum1 = client.GetSummary(ScopeKeys.Run);
+                AssertNear(1200.0, clientSum1.ArmorPrevented, 1e-2, "Remote outgoing ArmorPrevented mismatch.");
+                AssertNear(804.0, clientSum1.TakenMitigated, 1e-2, "Remote snapshot TakenMitigated must equal 804.");
+
+                // 4) Remote client receives incremental delta with additional taken hit (+100 armor, +50 immunity -> 954 total)
+                TelemetryDamageEvent inDelta = MakeDamageEvent("environment", SkillSlotIds.Unknown, "mon_atk:Mon_Forest_Treant", 20f, 15f);
+                inDelta.IsEnvironment = true;
+                inDelta.VictimIsPlayer = true;
+                inDelta.VictimPlayerKey = "steam:1";
+                inDelta.VictimPlayerName = "Hero1";
+                inDelta.ArmorPrevented = 100f;
+                inDelta.ImmunityPrevented = 50f;
+                host.RecordDamage(inDelta);
+
+                string delta1Encoded = CombatSyncProtocol.EncodeScopes(host.ConsumePendingDeltas());
+                client.ApplyRemoteDeltas(CombatSyncProtocol.DecodeScopes(delta1Encoded));
+                ScopeSummary clientSum2 = client.GetSummary(ScopeKeys.Run);
+                AssertNear(762.0, clientSum2.TakenArmorPrevented, 1e-2, "Remote delta TakenArmorPrevented must accumulate to 762.");
+                AssertNear(192.0, clientSum2.TakenImmunityPrevented, 1e-2, "Remote delta TakenImmunityPrevented must accumulate to 192.");
+                AssertNear(954.0, clientSum2.TakenMitigated, 1e-2, "Remote delta TakenMitigated must accumulate to 954.");
+
+                // 5) Remote client receives outgoing-only delta (empty Support list) -> TakenMitigated must NOT reset to 0!
+                TelemetryDamageEvent outOnly = MakeDamageEvent("steam:1", SkillSlotIds.Q, "St_Q_GoldenBurst", 1000f, 16f);
+                outOnly.ArmorPrevented = 250f;
+                host.RecordDamage(outOnly);
+
+                string delta2Encoded = CombatSyncProtocol.EncodeScopes(host.ConsumePendingDeltas());
+                client.ApplyRemoteDeltas(CombatSyncProtocol.DecodeScopes(delta2Encoded));
+                ScopeSummary clientSum3 = client.GetSummary(ScopeKeys.Run);
+                AssertNear(1450.0, clientSum3.ArmorPrevented, 1e-2, "Remote outgoing ArmorPrevented should increment to 1450.");
+                AssertNear(954.0, clientSum3.TakenMitigated, 1e-2, "Outgoing-only delta must preserve cumulative TakenMitigated=954.");
+
+                // 6) Legacy v3/v4 RunPersistence snapshot (TakenArmorPrevented=0 in summary) backfills cleanly from Support rows
+                ScopeSnapshot legacy = host.CreateSnapshot(ScopeKeys.Run);
+                legacy.Summary.TakenArmorPrevented = 0f;
+                legacy.Summary.TakenImmunityPrevented = 0f;
+                CombatLedger restored = new CombatLedger(delegate { return cfg; });
+                restored.RestoreRunSnapshot(legacy);
+                AssertNear(954.0, restored.GetSummary(ScopeKeys.Run).TakenMitigated, 1e-2, "Legacy snapshot restore must backfill TakenMitigated=954.");
+            });
+
+            Test("UiFactory_ContainsCjkOrHangul_ClassifiesAll13OfficialLanguages", delegate
+            {
+                int cjkCount = 0;
+                int nonCjkCount = 0;
+                for (int i = 0; i < Loc.SupportedLanguages.Length; i++)
+                {
+                    string code = Loc.SupportedLanguages[i];
+                    string label = Loc.LanguageDisplayName(code);
+                    bool expectedCjk = code == "zh-CN" || code == "zh-TW" || code == "ja-JP" || code == "ko-KR";
+                    bool actual = UiFactory.ContainsCjkOrHangul(label);
+                    AssertEqual(expectedCjk, actual, "ContainsCjkOrHangul mismatch for " + code + " (" + label + ").");
+                    if (actual) cjkCount++;
+                    else nonCjkCount++;
+                }
+                AssertEqual(4, cjkCount, "Expected exactly 4 CJK/Hangul language labels.");
+                AssertEqual(9, nonCjkCount, "Expected exactly 9 Latin/Cyrillic language labels.");
             });
         }
     }

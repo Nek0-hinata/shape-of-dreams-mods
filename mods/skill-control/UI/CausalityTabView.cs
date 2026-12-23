@@ -135,7 +135,7 @@ namespace ShapeOfDreamsSkillControl
             _mod = host.Mod;
 
             GameObject kpiStrip = UiFactory.Horizontal("KpiStrip", pageRoot, 8f, null, TextAnchor.MiddleLeft);
-            UiFactory.SetLayout(kpiStrip, -1f, 74f, 1f, 0f);
+            UiFactory.SetLayout(kpiStrip, -1f, 78f, 1f, 0f);
             UiFactory.KpiTile(kpiStrip.transform, "Dmg", out _kpiLblDmg, out _kpiDmgVal, out _kpiDmgSub);
             _kpiDmgVal.color = UiTheme.Gold;
             UiFactory.KpiTile(kpiStrip.transform, "Dps", out _kpiLblDps, out _kpiDpsVal, out _kpiDpsSub);
@@ -153,8 +153,8 @@ namespace ShapeOfDreamsSkillControl
             stRt.anchorMin = new Vector2(0f, 1f);
             stRt.anchorMax = new Vector2(0.54f, 1f);
             stRt.pivot = new Vector2(0f, 1f);
-            stRt.offsetMin = new Vector2(10f, -19f);
-            stRt.offsetMax = new Vector2(-4f, -5f);
+            stRt.offsetMin = new Vector2(10f, -21f);
+            stRt.offsetMax = new Vector2(-4f, -4f);
 
             _kpiSparkPeak = UiFactory.Text("SparkPeak", sparkCard.transform, string.Empty, 10.5f, TextAlignmentOptions.TopRight, UiTheme.Accent, false, false);
             _kpiSparkPeak.enableAutoSizing = true;
@@ -164,8 +164,8 @@ namespace ShapeOfDreamsSkillControl
             pkRt.anchorMin = new Vector2(0.54f, 1f);
             pkRt.anchorMax = new Vector2(1f, 1f);
             pkRt.pivot = new Vector2(1f, 1f);
-            pkRt.offsetMin = new Vector2(4f, -19f);
-            pkRt.offsetMax = new Vector2(-10f, -5f);
+            pkRt.offsetMin = new Vector2(4f, -21f);
+            pkRt.offsetMax = new Vector2(-10f, -4f);
 
             GameObject spGo = UiFactory.Rect("Spark", sparkCard.transform);
             _kpiSpark = spGo.AddComponent<DpsSparklineGraphic>();
@@ -174,7 +174,7 @@ namespace ShapeOfDreamsSkillControl
             spRt.anchorMin = Vector2.zero;
             spRt.anchorMax = Vector2.one;
             spRt.offsetMin = new Vector2(8f, 6f);
-            spRt.offsetMax = new Vector2(-8f, -22f);
+            spRt.offsetMax = new Vector2(-8f, -23f);
 
             // Scrollable 20-Encounter History Chip Strip
             UiFactory.HorizontalScrollStrip(pageRoot, "EncounterStrip", 6f, out _encounterStripRoot, out _encounterStripContent);
@@ -263,9 +263,9 @@ namespace ShapeOfDreamsSkillControl
             _rightScroll = UiFactory.ScrollView(rightPane.transform, "RightScroll", out rightScrollGo, out _rightContent);
             UiFactory.SetLayout(rightScrollGo, -1f, -1f, 1f, 1f);
 
-            // Pooled Right Detail Widgets — height 98f so _heroLegend never clips (10+40+6+8+6+16+10 = 96px)
+            // Pooled Right Detail Widgets — generous line heights so non-CJK fonts never clip
             _slotHeroCard = UiFactory.Card("SlotHeroCard", _rightContent, UiTheme.SurfaceCardAlt, false);
-            UiFactory.SetLayout(_slotHeroCard, -1f, 98f, 1f, 0f);
+            UiFactory.SetLayout(_slotHeroCard, -1f, 104f, 1f, 0f);
             VerticalLayoutGroup hvl = _slotHeroCard.AddComponent<VerticalLayoutGroup>();
             hvl.spacing = 6f;
             hvl.padding = new RectOffset(12, 12, 10, 10);
@@ -274,19 +274,27 @@ namespace ShapeOfDreamsSkillControl
             hvl.childForceExpandWidth = true;
             hvl.childForceExpandHeight = false;
             GameObject head = UiFactory.Horizontal("Head", _slotHeroCard.transform, 10f, null, TextAnchor.MiddleLeft);
-            UiFactory.SetLayout(head, -1f, 40f, 1f, 0f);
+            UiFactory.SetLayout(head, -1f, 44f, 1f, 0f);
             UiFactory.IconBadge(head.transform, 38f, out _heroIconBorder, out _heroIcon, out _heroIconGlyph);
-            GameObject meta = UiFactory.Vertical("Meta", head.transform, 1f, null, TextAnchor.MiddleLeft);
-            UiFactory.SetLayout(meta, -1f, 38f, 1f, 0f);
+            GameObject meta = UiFactory.Vertical("Meta", head.transform, 2f, null, TextAnchor.MiddleLeft);
+            UiFactory.SetLayout(meta, -1f, 44f, 1f, 0f);
             _heroName = UiFactory.Text("Name", meta.transform, string.Empty, 15.5f, TextAlignmentOptions.MidlineLeft, UiTheme.Text, true, false);
+            UiFactory.SetLayout(_heroName.gameObject, -1f, 22f, 1f, 0f);
             _heroSub = UiFactory.Text("Sub", meta.transform, string.Empty, 11.5f, TextAlignmentOptions.MidlineLeft, UiTheme.TextMuted, false, false);
+            _heroSub.enableAutoSizing = true;
+            _heroSub.fontSizeMin = 8.5f;
+            _heroSub.fontSizeMax = 11.5f;
+            UiFactory.SetLayout(_heroSub.gameObject, -1f, 18f, 1f, 0f);
             UiFactory.SegmentBar(_slotHeroCard.transform, 8f, out _heroCausalSegs, new[] { UiTheme.CausalDirect, UiTheme.CausalChain, UiTheme.CausalProc });
             _heroLegend = UiFactory.Text("CausalLegend", _slotHeroCard.transform, string.Empty, 11f, TextAlignmentOptions.MidlineLeft, UiTheme.Text, false, false);
-            UiFactory.SetLayout(_heroLegend.gameObject, -1f, 16f, 1f, 0f);
+            _heroLegend.enableAutoSizing = true;
+            _heroLegend.fontSizeMin = 8.5f;
+            _heroLegend.fontSizeMax = 11f;
+            UiFactory.SetLayout(_heroLegend.gameObject, -1f, 18f, 1f, 0f);
             _slotHeroCard.SetActive(false);
 
             _scalingCard = UiFactory.Card("ScalingCard", _rightContent, UiTheme.SurfaceCard, false);
-            UiFactory.SetLayout(_scalingCard, -1f, 68f, 1f, 0f);
+            UiFactory.SetLayout(_scalingCard, -1f, 74f, 1f, 0f);
             VerticalLayoutGroup svl = _scalingCard.AddComponent<VerticalLayoutGroup>();
             svl.spacing = 4f;
             svl.padding = new RectOffset(12, 12, 8, 8);
@@ -295,12 +303,14 @@ namespace ShapeOfDreamsSkillControl
             svl.childForceExpandWidth = true;
             svl.childForceExpandHeight = false;
             _scalingTitle = UiFactory.Text("Title", _scalingCard.transform, string.Empty, 12f, TextAlignmentOptions.MidlineLeft, UiTheme.Accent, true, false);
+            UiFactory.SetLayout(_scalingTitle.gameObject, -1f, 20f, 1f, 0f);
             Color[] scColors = { UiTheme.ScaleBase, UiTheme.ScaleLevel, UiTheme.ScaleAd, UiTheme.ScaleAp, UiTheme.ScaleArmor, UiTheme.ScaleHp, UiTheme.ScaleCrit };
             UiFactory.SegmentBar(_scalingCard.transform, 7f, out _scalingSegs, scColors);
             _scalingLegend = UiFactory.Text("Legend", _scalingCard.transform, string.Empty, 10.5f, TextAlignmentOptions.MidlineLeft, UiTheme.Text, false, false);
             _scalingLegend.enableAutoSizing = true;
             _scalingLegend.fontSizeMin = 8.5f;
             _scalingLegend.fontSizeMax = 10.5f;
+            UiFactory.SetLayout(_scalingLegend.gameObject, -1f, 18f, 1f, 0f);
             _scalingCard.SetActive(false);
 
             _sourcesHeader = UiFactory.Text("SourcesHeader", _rightContent, string.Empty, 12f, TextAlignmentOptions.MidlineLeft, UiTheme.Accent, true, false);
@@ -731,7 +741,7 @@ namespace ShapeOfDreamsSkillControl
             {
                 int idx = _slotPool.Count;
                 GameObject card = UiFactory.Card("SlotCard" + idx, _leftContent, UiTheme.SurfaceCard, true);
-                UiFactory.SetLayout(card, -1f, 54f, 1f, 0f);
+                UiFactory.SetLayout(card, -1f, 60f, 1f, 0f);
                 Button btn = card.AddComponent<Button>();
                 btn.targetGraphic = card.GetComponent<Image>();
                 ColorBlock cb = btn.colors;
@@ -765,17 +775,23 @@ namespace ShapeOfDreamsSkillControl
                 GameObject col = UiFactory.Vertical("Col", card.transform, 2f, null, TextAnchor.MiddleLeft);
                 UiFactory.SetLayout(col, -1f, -1f, 1f, 0f);
                 GameObject top = UiFactory.Horizontal("Top", col.transform, 6f, null, TextAnchor.MiddleLeft);
-                UiFactory.SetLayout(top, -1f, 18f, 1f, 0f);
+                UiFactory.SetLayout(top, -1f, 20f, 1f, 0f);
                 v.Name = UiFactory.Text("Name", top.transform, string.Empty, 12.5f, TextAlignmentOptions.MidlineLeft, UiTheme.Text, false, false);
                 UiFactory.SetLayout(v.Name.gameObject, -1f, -1f, 1f, 0f);
                 v.Val = UiFactory.Text("Val", top.transform, string.Empty, 12.5f, TextAlignmentOptions.MidlineRight, UiTheme.Gold, false, false);
                 UiFactory.SetLayout(v.Val.gameObject, 64f, -1f, 0f, 0f);
                 GameObject sub = UiFactory.Horizontal("Sub", col.transform, 6f, null, TextAnchor.MiddleLeft);
-                UiFactory.SetLayout(sub, -1f, 14f, 1f, 0f);
+                UiFactory.SetLayout(sub, -1f, 18f, 1f, 0f);
                 v.Sub = UiFactory.Text("SubText", sub.transform, string.Empty, 10.5f, TextAlignmentOptions.MidlineLeft, UiTheme.TextMuted, false, false);
+                v.Sub.enableAutoSizing = true;
+                v.Sub.fontSizeMin = 8f;
+                v.Sub.fontSizeMax = 10.5f;
                 UiFactory.SetLayout(v.Sub.gameObject, -1f, -1f, 1f, 0f);
                 v.Share = UiFactory.Text("Share", sub.transform, string.Empty, 10.5f, TextAlignmentOptions.MidlineRight, UiTheme.TextMuted, false, false);
-                UiFactory.SetLayout(v.Share.gameObject, 46f, -1f, 0f, 0f);
+                v.Share.enableAutoSizing = true;
+                v.Share.fontSizeMin = 8f;
+                v.Share.fontSizeMax = 10.5f;
+                UiFactory.SetLayout(v.Share.gameObject, 48f, -1f, 0f, 0f);
                 UiFactory.SegmentBar(col.transform, 3.5f, out v.Segs, new[] { UiTheme.CausalDirect, UiTheme.CausalChain, UiTheme.CausalProc });
                 _slotPool.Add(v);
             }
@@ -867,7 +883,7 @@ namespace ShapeOfDreamsSkillControl
             while (_sourcePool.Count < list.Count)
             {
                 GameObject card = UiFactory.Card("SrcCard" + _sourcePool.Count, _rightContent, UiTheme.SurfaceCard, false);
-                UiFactory.SetLayout(card, -1f, 52f, 1f, 0f);
+                UiFactory.SetLayout(card, -1f, 58f, 1f, 0f);
                 HorizontalLayoutGroup hl = card.AddComponent<HorizontalLayoutGroup>();
                 hl.spacing = 8f;
                 hl.padding = new RectOffset(8, 10, 5, 5);
@@ -881,12 +897,16 @@ namespace ShapeOfDreamsSkillControl
                 GameObject col = UiFactory.Vertical("Col", card.transform, 2f, null, TextAnchor.MiddleLeft);
                 UiFactory.SetLayout(col, -1f, -1f, 1f, 0f);
                 GameObject top = UiFactory.Horizontal("Top", col.transform, 6f, null, TextAnchor.MiddleLeft);
-                UiFactory.SetLayout(top, -1f, 18f, 1f, 0f);
+                UiFactory.SetLayout(top, -1f, 20f, 1f, 0f);
                 v.Left = UiFactory.Text("Left", top.transform, string.Empty, 12.5f, TextAlignmentOptions.MidlineLeft, UiTheme.Text, false, false);
                 UiFactory.SetLayout(v.Left.gameObject, -1f, -1f, 1f, 0f);
                 v.Right = UiFactory.Text("Right", top.transform, string.Empty, 12f, TextAlignmentOptions.MidlineRight, UiTheme.Gold, false, false);
                 UiFactory.SetLayout(v.Right.gameObject, 128f, -1f, 0f, 0f);
                 v.Sub = UiFactory.Text("Sub", col.transform, string.Empty, 10.5f, TextAlignmentOptions.MidlineLeft, UiTheme.TextMuted, false, false);
+                v.Sub.enableAutoSizing = true;
+                v.Sub.fontSizeMin = 8f;
+                v.Sub.fontSizeMax = 10.5f;
+                UiFactory.SetLayout(v.Sub.gameObject, -1f, 18f, 1f, 0f);
                 UiFactory.SegmentBar(col.transform, 3.5f, out v.Segs, new[] { UiTheme.Physical, UiTheme.Magic, UiTheme.Pure, UiTheme.Other });
                 _sourcePool.Add(v);
             }
@@ -921,7 +941,7 @@ namespace ShapeOfDreamsSkillControl
             while (_modPool.Count < mods.Count)
             {
                 GameObject card = UiFactory.Card("ModCard" + _modPool.Count, _rightContent, UiTheme.SurfaceCard, false);
-                UiFactory.SetLayout(card, -1f, 48f, 1f, 0f);
+                UiFactory.SetLayout(card, -1f, 56f, 1f, 0f);
                 HorizontalLayoutGroup hl = card.AddComponent<HorizontalLayoutGroup>();
                 hl.spacing = 8f;
                 hl.padding = new RectOffset(8, 10, 4, 4);
@@ -935,12 +955,16 @@ namespace ShapeOfDreamsSkillControl
                 GameObject col = UiFactory.Vertical("Col", card.transform, 2f, null, TextAnchor.MiddleLeft);
                 UiFactory.SetLayout(col, -1f, -1f, 1f, 0f);
                 GameObject top = UiFactory.Horizontal("Top", col.transform, 6f, null, TextAnchor.MiddleLeft);
-                UiFactory.SetLayout(top, -1f, 18f, 1f, 0f);
+                UiFactory.SetLayout(top, -1f, 20f, 1f, 0f);
                 v.Left = UiFactory.Text("Left", top.transform, string.Empty, 12f, TextAlignmentOptions.MidlineLeft, UiTheme.Text, false, false);
                 UiFactory.SetLayout(v.Left.gameObject, -1f, -1f, 1f, 0f);
                 v.Right = UiFactory.Text("Right", top.transform, string.Empty, 12.5f, TextAlignmentOptions.MidlineRight, UiTheme.Positive, true, false);
                 UiFactory.SetLayout(v.Right.gameObject, 78f, -1f, 0f, 0f);
                 v.Sub = UiFactory.Text("Sub", col.transform, string.Empty, 10.5f, TextAlignmentOptions.MidlineLeft, UiTheme.TextMuted, false, false);
+                v.Sub.enableAutoSizing = true;
+                v.Sub.fontSizeMin = 8f;
+                v.Sub.fontSizeMax = 10.5f;
+                UiFactory.SetLayout(v.Sub.gameObject, -1f, 18f, 1f, 0f);
                 GameObject track = UiFactory.Panel("BiTrack", col.transform, UiTheme.BarTrack, false, false);
                 UiFactory.SetLayout(track, -1f, 4f, 1f, 0f);
                 GameObject fill = UiFactory.Panel("Fill", track.transform, UiTheme.Positive, false, false);

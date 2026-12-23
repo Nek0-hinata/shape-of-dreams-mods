@@ -234,7 +234,7 @@ namespace ShapeOfDreamsSkillControl
                 while (_swapPool.Count < sc)
                 {
                     GameObject card = UiFactory.Card("SwapCard" + _swapPool.Count, _content, new Color(0.11f, 0.145f, 0.135f, 0.96f), false);
-                    UiFactory.SetLayout(card, -1f, 48f, 1f, 0f);
+                    UiFactory.SetLayout(card, -1f, 56f, 1f, 0f);
                     Outline o = card.AddComponent<Outline>();
                     o.effectColor = new Color(UiTheme.Gold.r, UiTheme.Gold.g, UiTheme.Gold.b, 0.45f);
                     o.effectDistance = new Vector2(1f, -1f);
@@ -248,10 +248,15 @@ namespace ShapeOfDreamsSkillControl
 
                     SwapCardView sv = new SwapCardView { Root = card };
                     UiFactory.IconBadge(card.transform, 32f, out sv.IconBorder, out sv.Icon, out sv.Glyph);
-                    GameObject col = UiFactory.Vertical("Col", card.transform, 1f, null, TextAnchor.MiddleLeft);
+                    GameObject col = UiFactory.Vertical("Col", card.transform, 2f, null, TextAnchor.MiddleLeft);
                     UiFactory.SetLayout(col, -1f, -1f, 1f, 0f);
                     sv.Title = UiFactory.Text("Title", col.transform, string.Empty, 12.5f, TextAlignmentOptions.MidlineLeft, UiTheme.Gold, true, false);
+                    UiFactory.SetLayout(sv.Title.gameObject, -1f, 20f, 1f, 0f);
                     sv.Sub = UiFactory.Text("Sub", col.transform, string.Empty, 11f, TextAlignmentOptions.MidlineLeft, UiTheme.TextMuted, false, false);
+                    sv.Sub.enableAutoSizing = true;
+                    sv.Sub.fontSizeMin = 8.5f;
+                    sv.Sub.fontSizeMax = 11f;
+                    UiFactory.SetLayout(sv.Sub.gameObject, -1f, 18f, 1f, 0f);
                     sv.Gain = UiFactory.Text("Gain", card.transform, string.Empty, 15f, TextAlignmentOptions.MidlineRight, UiTheme.Positive, true, false);
                     UiFactory.SetLayout(sv.Gain.gameObject, 92f, -1f, 0f, 0f);
                     _swapPool.Add(sv);
@@ -336,7 +341,7 @@ namespace ShapeOfDreamsSkillControl
             while (_advisorPool.Count < ranked.Count)
             {
                 GameObject card = UiFactory.Card("AdvCard" + _advisorPool.Count, _content, UiTheme.SurfaceCard, false);
-                UiFactory.SetLayout(card, -1f, 64f, 1f, 0f);
+                UiFactory.SetLayout(card, -1f, 68f, 1f, 0f);
                 Outline o = card.AddComponent<Outline>();
                 o.effectColor = new Color(UiTheme.Gold.r, UiTheme.Gold.g, UiTheme.Gold.b, 0.55f);
                 o.effectDistance = new Vector2(1f, -1f);
@@ -356,13 +361,26 @@ namespace ShapeOfDreamsSkillControl
                 GameObject col = UiFactory.Vertical("Col", card.transform, 2f, null, TextAnchor.MiddleLeft);
                 UiFactory.SetLayout(col, -1f, -1f, 1f, 0f);
                 av.Title = UiFactory.Text("Title", col.transform, string.Empty, 13f, TextAlignmentOptions.MidlineLeft, UiTheme.Text, false, false);
+                UiFactory.SetLayout(av.Title.gameObject, -1f, 22f, 1f, 0f);
                 av.Details = UiFactory.Text("Details", col.transform, string.Empty, 11f, TextAlignmentOptions.MidlineLeft, UiTheme.TextMuted, false, false);
+                av.Details.enableAutoSizing = true;
+                av.Details.fontSizeMin = 8.5f;
+                av.Details.fontSizeMax = 11f;
+                UiFactory.SetLayout(av.Details.gameObject, -1f, 18f, 1f, 0f);
                 UiFactory.SegmentBar(col.transform, 4f, out av.BarSegs, new[] { UiTheme.Positive });
                 av.BarImg = av.BarSegs[0].GetComponent<Image>();
-                GameObject rightCol = UiFactory.Vertical("ScoreCol", card.transform, 1f, null, TextAnchor.MiddleRight);
+                GameObject rightCol = UiFactory.Vertical("ScoreCol", card.transform, 2f, null, TextAnchor.MiddleRight);
                 UiFactory.SetLayout(rightCol, 108f, -1f, 0f, 0f);
                 av.Score = UiFactory.Text("Score", rightCol.transform, string.Empty, 16.5f, TextAlignmentOptions.MidlineRight, UiTheme.Positive, true, false);
+                av.Score.enableAutoSizing = true;
+                av.Score.fontSizeMin = 11f;
+                av.Score.fontSizeMax = 16.5f;
+                UiFactory.SetLayout(av.Score.gameObject, -1f, 24f, 1f, 0f);
                 av.ScoreSub = UiFactory.Text("ScoreSub", rightCol.transform, string.Empty, 10.5f, TextAlignmentOptions.MidlineRight, UiTheme.TextMuted, false, false);
+                av.ScoreSub.enableAutoSizing = true;
+                av.ScoreSub.fontSizeMin = 8f;
+                av.ScoreSub.fontSizeMax = 10.5f;
+                UiFactory.SetLayout(av.ScoreSub.gameObject, -1f, 18f, 1f, 0f);
                 _advisorPool.Add(av);
             }
 

@@ -23,6 +23,8 @@ namespace ShapeOfDreamsSkillControl
         public float ShieldGranted;
         public float ShieldAbsorbed;
         public float DamageTaken;
+        public float TakenArmorPrevented;
+        public float TakenImmunityPrevented;
 
         public int Attempts;
         public int Hits;
@@ -48,6 +50,11 @@ namespace ShapeOfDreamsSkillControl
         public float ShieldEfficiency
         {
             get { return ShieldGranted > 0.001f ? ShieldAbsorbed / ShieldGranted : 0f; }
+        }
+
+        public float TakenMitigated
+        {
+            get { return TakenArmorPrevented + TakenImmunityPrevented; }
         }
 
         public ScopeSummary Clone()
@@ -77,6 +84,8 @@ namespace ShapeOfDreamsSkillControl
             ShieldGranted = s.ShieldGranted;
             ShieldAbsorbed = s.ShieldAbsorbed;
             DamageTaken = s.DamageTaken;
+            TakenArmorPrevented = s.TakenArmorPrevented;
+            TakenImmunityPrevented = s.TakenImmunityPrevented;
             Attempts = s.Attempts;
             Hits = s.Hits;
             Crits = s.Crits;

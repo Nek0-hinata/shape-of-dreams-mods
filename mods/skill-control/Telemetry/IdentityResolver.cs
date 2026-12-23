@@ -9,6 +9,9 @@ namespace ShapeOfDreamsSkillControl
 {
     internal static class IdentityResolver
     {
+        internal const string MonsterAttackKeyPrefix = "mon_atk:";
+        internal const string MonsterAbilityKeyPrefix = "mon_ab:";
+
         private static readonly HashSet<string> HeroLevelProcessorGems = new HashSet<string>(StringComparer.Ordinal)
         {
             "Gem_E_Apathy",
@@ -136,6 +139,11 @@ namespace ShapeOfDreamsSkillControl
             }
 
             bool isBasicAttack = IsBasicAttackActor(actor);
+            Entity sourceEntity = ResolveSourceEntity(actor);
+            Monster sourceMonster = sourceEntity as Monster;
+            bool isMonsterSource = player == null && skill == null
+                && (sourceMonster != null || LooksLikeMonsterTypeName(actor.GetType().Name));
+
             if (skill != null)
             {
                 result.SkillKey = TypeKey(skill.GetType());
@@ -150,6 +158,26 @@ namespace ShapeOfDreamsSkillControl
                 result.SkillName = Loc.T("普通攻击", "Basic attack");
                 result.SkillSlot = SkillSlotIds.BasicAttack;
             }
+            else if (isMonsterSource)
+            {
+                string monType = ResolveMonsterTypeName(sourceMonster, actor);
+                if (actor is Monster)
+                {
+                    result.SkillKey = TypeKey(sourceMonster.GetType());
+                    result.SkillName = LocalizeMonsterTypeName(monType);
+                }
+                else if (IsAttackActorShape(actor))
+                {
+                    result.SkillKey = MonsterAttackKeyPrefix + monType;
+                    result.SkillName = LocalizeMonsterBasicAttack(monType);
+                }
+                else
+                {
+                    string abType = ResolveMonsterAbilityTypeName(actor);
+                    result.SkillKey = MonsterAbilityKeyPrefix + monType + "|" + abType;
+                    result.SkillName = LocalizeMonsterAbility(monType, abType);
+                }
+            }
             else
             {
                 result.SkillKey = TypeKey(actor.GetType());
@@ -163,12 +191,12 @@ namespace ShapeOfDreamsSkillControl
                 result.GemQuality = SafeGemQuality(gem);
                 result.GemInstanceId = SafeInstanceId(gem);
             }
-            else if (status != null && status != skill)
+            else if (status != null && status != skill && !isMonsterSource)
             {
                 result.SecondaryKey = TypeKey(status.GetType());
                 result.SecondaryName = LocalizeStatus(status);
             }
-            else if (ability != null && ability != skill && !isBasicAttack)
+            else if (ability != null && ability != skill && !isBasicAttack && !isMonsterSource)
             {
                 string readable = TryLocalizedActorName(ability);
                 if (!string.IsNullOrEmpty(readable)
@@ -179,7 +207,7 @@ namespace ShapeOfDreamsSkillControl
                 }
                 result.SkillLevel = Math.Max(result.SkillLevel, SafeAbilityLevel(ability));
             }
-            else if (actor != skill && !isBasicAttack)
+            else if (actor != skill && !isBasicAttack && !isMonsterSource)
             {
                 string readable = TryLocalizedActorName(actor);
                 if (!string.IsNullOrEmpty(readable)
@@ -218,7 +246,7 @@ namespace ShapeOfDreamsSkillControl
                 result.RootSkillName = Loc.T("普通攻击", "Basic attack");
                 result.RootSkillSlot = SkillSlotIds.BasicAttack;
             }
-            else if (status is ElementalStatusEffect && victim != null)
+            else if (status is ElementalStatusEffect && victim != null && !isMonsterSource)
             {
                 // P1-19: Actor.ApplyElemental parents ElementalStatusEffect to Hero; look up real applicator slot!
                 string appPlayerKey;
@@ -466,6 +494,11 @@ namespace ShapeOfDreamsSkillControl
             {
                 return Loc.T("普通攻击", "Basic attack");
             }
+            string monResolved;
+            if (TryLocalizeMonsterKey(skillKey, out monResolved))
+            {
+                return monResolved;
+            }
             string id = ExtractIdentifier(skillKey);
             string elm = LocalizeElementStatusName(id);
             if (!string.IsNullOrEmpty(elm)) return elm;
@@ -573,6 +606,11 @@ namespace ShapeOfDreamsSkillControl
             if (string.IsNullOrEmpty(skillKey))
             {
                 return CleanDisplayName(fallback);
+            }
+            string monResolved;
+            if (TryLocalizeMonsterKey(skillKey, out monResolved))
+            {
+                return monResolved;
             }
             string identifier = ExtractIdentifier(skillKey);
             string elm = LocalizeElementStatusName(identifier);
@@ -828,13 +866,383 @@ namespace ShapeOfDreamsSkillControl
         internal static bool IsBasicAttackActor(Actor actor)
         {
             if (actor == null) return false;
+            Entity srcEntity = ResolveSourceEntity(actor);
+            if (srcEntity != null)
+            {
+                // Enemy monsters and non-Hero entities must never be classified as hero Basic Attack slot 100.
+                if (!(srcEntity is Hero)) return false;
+            }
+            else if (LooksLikeMonsterTypeName(actor.GetType().Name))
+            {
+                return false;
+            }
+            return IsAttackActorShape(actor);
+        }
+
+        internal static bool IsAttackActorShape(Actor actor)
+        {
+            if (actor == null) return false;
             if (actor is AttackTrigger || actor is AttackProjectile || actor is MeleeAttackInstance) return true;
             if (FindActor<AttackTrigger>(actor) != null) return true;
-            string name = actor.GetType().Name;
+            return IsAttackTypeName(actor.GetType().Name);
+        }
+
+        private static bool IsAttackTypeName(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return false;
             return name.StartsWith("Ai_Atk_", StringComparison.Ordinal)
+                || name.StartsWith("At_Atk_", StringComparison.Ordinal)
                 || name.StartsWith("Atk_", StringComparison.Ordinal)
                 || name.EndsWith("_Atk", StringComparison.Ordinal)
-                || name.EndsWith("Attack", StringComparison.Ordinal);
+                || name.EndsWith("MeleeAtk", StringComparison.Ordinal)
+                || name.EndsWith("BasicAtk", StringComparison.Ordinal)
+                || name.EndsWith("Attack", StringComparison.Ordinal)
+                || name.IndexOf("_Atk_", StringComparison.Ordinal) >= 0
+                || name.IndexOf("_MeleeAtk_", StringComparison.Ordinal) >= 0;
+        }
+
+        private static Entity ResolveSourceEntity(Actor actor)
+        {
+            if (actor == null) return null;
+            Entity ent = actor as Entity;
+            if (ent != null) return ent;
+            try { return actor.firstEntity; }
+            catch { return null; }
+        }
+
+        private static bool LooksLikeMonsterTypeName(string typeName)
+        {
+            if (string.IsNullOrEmpty(typeName)) return false;
+            return typeName.StartsWith("Mon_", StringComparison.Ordinal)
+                || LooksLikeMonsterAbilityTypeName(typeName);
+        }
+
+        private static bool LooksLikeMonsterAbilityTypeName(string typeName)
+        {
+            if (string.IsNullOrEmpty(typeName)) return false;
+            return typeName.StartsWith("Ai_Mon_", StringComparison.Ordinal)
+                || typeName.StartsWith("At_Mon_", StringComparison.Ordinal)
+                || typeName.StartsWith("Se_Mon_", StringComparison.Ordinal)
+                || typeName.StartsWith("AiSe_Mon_", StringComparison.Ordinal)
+                || typeName.StartsWith("Proj_Mon_", StringComparison.Ordinal);
+        }
+
+        private static string ResolveMonsterTypeName(Monster sourceMonster, Actor actor)
+        {
+            if (sourceMonster != null)
+            {
+                return sourceMonster.GetType().Name;
+            }
+            if (actor != null)
+            {
+                string inferred = InferMonsterTypeName(actor.GetType().Name);
+                if (!string.IsNullOrEmpty(inferred)) return inferred;
+            }
+            return string.Empty;
+        }
+
+        private static string ResolveMonsterAbilityTypeName(Actor actor)
+        {
+            if (actor == null) return string.Empty;
+            string actorName = actor.GetType().Name;
+            if (!IsGenericActorBaseTypeName(actorName))
+            {
+                return actorName;
+            }
+            AbilityTrigger trig = FindActor<AbilityTrigger>(actor);
+            if (trig != null && !IsGenericActorBaseTypeName(trig.GetType().Name))
+            {
+                return trig.GetType().Name;
+            }
+            return actorName;
+        }
+
+        private static bool IsGenericActorBaseTypeName(string name)
+        {
+            return string.IsNullOrEmpty(name)
+                || name == "InstantDamageInstance"
+                || name == "DamageInstance"
+                || name == "TickDamageInstance"
+                || name == "StandardProjectile"
+                || name == "AbilityInstance"
+                || name == "AbilityTrigger"
+                || name == "Actor";
+        }
+
+        internal static bool TryLocalizeMonsterKey(string skillKey, out string localized)
+        {
+            localized = null;
+            if (string.IsNullOrEmpty(skillKey)) return false;
+
+            if (skillKey.StartsWith(MonsterAttackKeyPrefix, StringComparison.Ordinal))
+            {
+                string monType = ExtractIdentifier(skillKey.Substring(MonsterAttackKeyPrefix.Length));
+                localized = LocalizeMonsterBasicAttack(monType);
+                return true;
+            }
+            if (skillKey.StartsWith(MonsterAbilityKeyPrefix, StringComparison.Ordinal))
+            {
+                string body = skillKey.Substring(MonsterAbilityKeyPrefix.Length);
+                int bar = body.IndexOf('|');
+                string monType = bar >= 0 ? ExtractIdentifier(body.Substring(0, bar)) : ExtractIdentifier(body);
+                string abType = (bar >= 0 && bar + 1 < body.Length) ? ExtractIdentifier(body.Substring(bar + 1)) : string.Empty;
+                localized = LocalizeMonsterAbility(monType, abType);
+                return true;
+            }
+
+            string id = ExtractIdentifier(skillKey);
+            if (id.StartsWith("Mon_", StringComparison.Ordinal))
+            {
+                localized = LocalizeMonsterTypeName(id);
+                return true;
+            }
+            if (LooksLikeMonsterAbilityTypeName(id))
+            {
+                string monType = InferMonsterTypeName(id);
+                if (!string.IsNullOrEmpty(monType))
+                {
+                    localized = IsAttackTypeName(id)
+                        ? LocalizeMonsterBasicAttack(monType)
+                        : LocalizeMonsterAbility(monType, id);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        internal static string LocalizeMonsterTypeName(string monsterTypeName)
+        {
+            if (string.IsNullOrEmpty(monsterTypeName)) return Loc.T("怪物攻击", "Monster attack");
+            string id = ExtractIdentifier(monsterTypeName);
+            string uiVal = TryGetUiName(id);
+            if (!string.IsNullOrEmpty(uiVal)) return uiVal;
+
+            // Variant monsters like Mon_Sky_BigBaam_Regular may share Mon_Sky_BigBaam_Name.
+            string[] parts = id.Split('_');
+            if (parts.Length > 3)
+            {
+                string baseMon = parts[0] + "_" + parts[1] + "_" + parts[2];
+                uiVal = TryGetUiName(baseMon);
+                if (!string.IsNullOrEmpty(uiVal)) return uiVal;
+            }
+            return CleanMonsterTypeName(id);
+        }
+
+        internal static string LocalizeMonsterBasicAttack(string monsterTypeName)
+        {
+            string mon = LocalizeMonsterTypeName(monsterTypeName);
+            string atk = Loc.T("普通攻击", "Basic attack");
+            if (string.IsNullOrEmpty(mon)) return atk;
+            return mon + " · " + atk;
+        }
+
+        internal static string LocalizeMonsterAbility(string monsterTypeName, string abilityTypeName)
+        {
+            string mon = LocalizeMonsterTypeName(monsterTypeName);
+            string abId = ExtractIdentifier(abilityTypeName);
+            if (string.IsNullOrEmpty(abId) || IsGenericActorBaseTypeName(abId))
+            {
+                return mon;
+            }
+
+            string elm = LocalizeElementStatusName(abId);
+            if (!string.IsNullOrEmpty(elm))
+            {
+                return mon + " · " + elm;
+            }
+
+            string uiAb = TryGetUiName(abId);
+            if (string.IsNullOrEmpty(uiAb))
+            {
+                string strippedPrefix = StripActorTypePrefix(abId);
+                if (!string.Equals(strippedPrefix, abId, StringComparison.Ordinal))
+                {
+                    uiAb = TryGetUiName("At_" + strippedPrefix);
+                }
+            }
+            if (!string.IsNullOrEmpty(uiAb))
+            {
+                if (SameDisplayName(mon, uiAb)) return mon;
+                return mon + " · " + uiAb;
+            }
+
+            string suffix = ExtractMonsterAbilitySuffix(monsterTypeName, abId);
+            if (string.IsNullOrEmpty(suffix))
+            {
+                return mon;
+            }
+            if (IsBasicAttackSuffix(suffix))
+            {
+                return LocalizeMonsterBasicAttack(monsterTypeName);
+            }
+            string readableSuffix = Humanize(suffix);
+            if (string.IsNullOrEmpty(readableSuffix) || SameDisplayName(mon, readableSuffix))
+            {
+                return mon;
+            }
+            return mon + " · " + readableSuffix;
+        }
+
+        internal static string InferMonsterTypeName(string actorTypeName)
+        {
+            if (string.IsNullOrEmpty(actorTypeName)) return string.Empty;
+            string id = ExtractIdentifier(actorTypeName);
+            bool hadActorPrefix = LooksLikeMonsterAbilityTypeName(id);
+            string rest = StripActorTypePrefix(id);
+            if (!rest.StartsWith("Mon_", StringComparison.Ordinal)) return string.Empty;
+
+            string[] parts = rest.Split('_');
+            if (!hadActorPrefix)
+            {
+                return rest;
+            }
+            if (parts.Length >= 4)
+            {
+                string threePart = parts[0] + "_" + parts[1] + "_" + parts[2];
+                if (!string.IsNullOrEmpty(TryGetUiName(threePart))) return threePart;
+                string twoPart = parts[0] + "_" + parts[1];
+                if (!string.IsNullOrEmpty(TryGetUiName(twoPart))) return twoPart;
+                return threePart;
+            }
+            if (parts.Length == 3)
+            {
+                string twoPart = parts[0] + "_" + parts[1];
+                if (!string.IsNullOrEmpty(TryGetUiName(twoPart))) return twoPart;
+                return twoPart;
+            }
+            return rest;
+        }
+
+        private static string StripActorTypePrefix(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return string.Empty;
+            string[] prefixes = { "AiSe_", "Ai_", "At_", "Se_", "Proj_" };
+            for (int i = 0; i < prefixes.Length; i++)
+            {
+                if (id.StartsWith(prefixes[i], StringComparison.Ordinal))
+                {
+                    return id.Substring(prefixes[i].Length);
+                }
+            }
+            return id;
+        }
+
+        private static string ExtractMonsterAbilitySuffix(string monsterTypeName, string abilityTypeName)
+        {
+            if (string.IsNullOrEmpty(abilityTypeName)) return string.Empty;
+            string rest = StripActorTypePrefix(abilityTypeName);
+            string monId = ExtractIdentifier(monsterTypeName);
+
+            if (!string.IsNullOrEmpty(monId))
+            {
+                if (rest.StartsWith(monId + "_", StringComparison.OrdinalIgnoreCase))
+                {
+                    rest = rest.Substring(monId.Length + 1);
+                }
+                else
+                {
+                    string[] mParts = monId.Split('_');
+                    if (mParts.Length > 3)
+                    {
+                        string baseMon = mParts[0] + "_" + mParts[1] + "_" + mParts[2] + "_";
+                        if (rest.StartsWith(baseMon, StringComparison.OrdinalIgnoreCase))
+                        {
+                            rest = rest.Substring(baseMon.Length);
+                        }
+                    }
+                }
+            }
+
+            // Inherited abilities (e.g. Mon_DarkCave_CaveSpider reusing Ai_Mon_Forest_SpiderWarrior_WebShot)
+            // or typos in game class casing (Ai_Mon_LavaLAnd_Magmadon_Charge) still start with Mon_.
+            if (rest.StartsWith("Mon_", StringComparison.OrdinalIgnoreCase))
+            {
+                string[] parts = rest.Split('_');
+                if (parts.Length >= 4)
+                {
+                    rest = string.Join("_", parts, 3, parts.Length - 3);
+                }
+                else if (parts.Length == 3)
+                {
+                    rest = parts[2];
+                }
+                else
+                {
+                    rest = string.Empty;
+                }
+            }
+
+            if (string.IsNullOrEmpty(rest)) return string.Empty;
+
+            // Strip generic implementation tail tokens (e.g., _MainInstance, _Spawner, _Projectile).
+            string[] noiseTails =
+            {
+                "_MainInstance", "_SubInstance", "_Instance",
+                "_Spawner", "_Projectile", "_Trigger", "_Damage", "_Hit"
+            };
+            bool trimmed = true;
+            while (trimmed && rest.Length > 0)
+            {
+                trimmed = false;
+                for (int i = 0; i < noiseTails.Length; i++)
+                {
+                    if (rest.EndsWith(noiseTails[i], StringComparison.OrdinalIgnoreCase) && rest.Length > noiseTails[i].Length)
+                    {
+                        rest = rest.Substring(0, rest.Length - noiseTails[i].Length);
+                        trimmed = true;
+                        break;
+                    }
+                }
+            }
+
+            if (rest.StartsWith("Main_", StringComparison.OrdinalIgnoreCase) && rest.Length > 5)
+            {
+                rest = rest.Substring(5);
+            }
+            if (IsGenericActorBaseTypeName(rest)
+                || string.Equals(rest, "Instance", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(rest, "Damage", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(rest, "Hit", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(rest, "Spawner", StringComparison.OrdinalIgnoreCase))
+            {
+                return string.Empty;
+            }
+            return rest;
+        }
+
+        private static bool IsBasicAttackSuffix(string suffix)
+        {
+            if (string.IsNullOrEmpty(suffix)) return false;
+            return string.Equals(suffix, "Atk", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(suffix, "MeleeAtk", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(suffix, "BasicAtk", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(suffix, "Attack", StringComparison.OrdinalIgnoreCase)
+                || suffix.StartsWith("Atk_", StringComparison.OrdinalIgnoreCase)
+                || suffix.StartsWith("MeleeAtk_", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string CleanMonsterTypeName(string monsterTypeName)
+        {
+            if (string.IsNullOrEmpty(monsterTypeName)) return Loc.T("怪物攻击", "Monster attack");
+            string s = monsterTypeName;
+            if (s.StartsWith("Mon_", StringComparison.OrdinalIgnoreCase))
+            {
+                s = s.Substring(4);
+            }
+            string[] parts = s.Split('_');
+            if (parts.Length >= 2)
+            {
+                // Strip zone prefix (e.g., Forest_Treant -> Treant, DarkCave_BossSeeker -> BossSeeker).
+                int count = parts.Length - 1;
+                if (count >= 2 && (string.Equals(parts[parts.Length - 1], "Regular", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(parts[parts.Length - 1], "Base", StringComparison.OrdinalIgnoreCase)))
+                {
+                    count--;
+                }
+                s = string.Join("_", parts, 1, count);
+            }
+            string readable = Humanize(s);
+            return string.IsNullOrWhiteSpace(readable) ? Loc.T("怪物攻击", "Monster attack") : readable;
         }
 
         internal static T FindActor<T>(Actor actor) where T : Actor
@@ -1178,6 +1586,11 @@ namespace ShapeOfDreamsSkillControl
             if (string.IsNullOrWhiteSpace(value)) return Loc.T("未知来源", "Unknown source");
             string trimmed = StripDebugBracketPrefix(value.Trim());
             string id = ExtractIdentifier(trimmed).Replace(' ', '_');
+            string monResolved;
+            if (TryLocalizeMonsterKey(id, out monResolved))
+            {
+                return monResolved;
+            }
             bool monsterAtk = id.StartsWith("Mon_", StringComparison.Ordinal) && EndsWithAttack(id);
             bool basicAtk = !monsterAtk && (id.StartsWith("Ai_Atk_", StringComparison.Ordinal)
                 || id.StartsWith("At_Atk_", StringComparison.Ordinal)

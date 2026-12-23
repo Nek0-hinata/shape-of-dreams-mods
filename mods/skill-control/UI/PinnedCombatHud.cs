@@ -234,13 +234,19 @@ namespace ShapeOfDreamsSkillControl
 
             // KPI line + sub line
             _summary = UiFactory.Text("Summary", _root.transform, string.Empty, 12.5f, TextAlignmentOptions.MidlineLeft, UiTheme.Text, false, false);
-            UiFactory.SetLayout(_summary.gameObject, -1f, 18f, 1f, 0f);
+            _summary.enableAutoSizing = true;
+            _summary.fontSizeMin = 9f;
+            _summary.fontSizeMax = 12.5f;
+            UiFactory.SetLayout(_summary.gameObject, -1f, 20f, 1f, 0f);
             _subSummary = UiFactory.Text("SubSummary", _root.transform, string.Empty, 10.5f, TextAlignmentOptions.MidlineLeft, UiTheme.TextMuted, false, false);
-            UiFactory.SetLayout(_subSummary.gameObject, -1f, 15f, 1f, 0f);
+            _subSummary.enableAutoSizing = true;
+            _subSummary.fontSizeMin = 8f;
+            _subSummary.fontSizeMax = 10.5f;
+            UiFactory.SetLayout(_subSummary.gameObject, -1f, 18f, 1f, 0f);
 
             // Vector DPS Sparkline
             _sparkWrap = UiFactory.Card("SparkWrap", _root.transform, new Color(0.03f, 0.045f, 0.068f, 0.72f), false);
-            UiFactory.SetLayout(_sparkWrap, -1f, 34f, 1f, 0f);
+            UiFactory.SetLayout(_sparkWrap, -1f, 38f, 1f, 0f);
             GameObject sparkGo = UiFactory.Rect("Spark", _sparkWrap.transform);
             _spark = sparkGo.AddComponent<DpsSparklineGraphic>();
             _spark.raycastTarget = false;
@@ -248,19 +254,25 @@ namespace ShapeOfDreamsSkillControl
             sparkRt.anchorMin = Vector2.zero;
             sparkRt.anchorMax = Vector2.one;
             sparkRt.offsetMin = new Vector2(3f, 2f);
-            sparkRt.offsetMax = new Vector2(-3f, -13f);
+            sparkRt.offsetMax = new Vector2(-3f, -16f);
             _sparkPeak = UiFactory.Text("SparkPeak", _sparkWrap.transform, string.Empty, 9.5f, TextAlignmentOptions.TopRight, new Color(0.68f, 0.80f, 0.88f, 0.90f), false, false);
+            _sparkPeak.enableAutoSizing = true;
+            _sparkPeak.fontSizeMin = 7.5f;
+            _sparkPeak.fontSizeMax = 9.5f;
             RectTransform spkRt = _sparkPeak.rectTransform;
             spkRt.anchorMin = new Vector2(0f, 1f);
             spkRt.anchorMax = Vector2.one;
             spkRt.pivot = new Vector2(1f, 1f);
-            spkRt.offsetMin = new Vector2(4f, -13f);
+            spkRt.offsetMin = new Vector2(4f, -16f);
             spkRt.offsetMax = new Vector2(-5f, -1f);
 
             // Pinned #1 Upgrade Goal strip (Minimal mode)
             _miniGoalWrap = UiFactory.Card("MiniGoal", _root.transform, new Color(0.08f, 0.11f, 0.145f, 0.85f), false);
-            UiFactory.SetLayout(_miniGoalWrap, -1f, 21f, 1f, 0f);
+            UiFactory.SetLayout(_miniGoalWrap, -1f, 22f, 1f, 0f);
             _miniGoalText = UiFactory.Text("GoalTxt", _miniGoalWrap.transform, string.Empty, 10.5f, TextAlignmentOptions.MidlineLeft, UiTheme.Gold, false, false);
+            _miniGoalText.enableAutoSizing = true;
+            _miniGoalText.fontSizeMin = 8f;
+            _miniGoalText.fontSizeMax = 10.5f;
             UiFactory.Stretch(_miniGoalText.rectTransform, 6f, 1f);
             _miniGoalWrap.SetActive(false);
 
@@ -293,14 +305,17 @@ namespace ShapeOfDreamsSkillControl
 
             UiFactory.TopAccentBar(_hoverCard.transform, 2f);
             GameObject hHead = UiFactory.Horizontal("Head", _hoverCard.transform, 8f, null, TextAnchor.MiddleLeft);
-            UiFactory.SetLayout(hHead, -1f, 34f, 1f, 0f);
-            UiFactory.IconBadge(hHead.transform, 32f, out _hoverIconBorder, out _hoverIcon, out _hoverIconGlyph);
-            GameObject hMeta = UiFactory.Vertical("Meta", hHead.transform, 1f, null, TextAnchor.MiddleLeft);
-            UiFactory.SetLayout(hMeta, -1f, 32f, 1f, 0f);
+            UiFactory.SetLayout(hHead, -1f, 40f, 1f, 0f);
+            UiFactory.IconBadge(hHead.transform, 34f, out _hoverIconBorder, out _hoverIcon, out _hoverIconGlyph);
+            GameObject hMeta = UiFactory.Vertical("Meta", hHead.transform, 2f, null, TextAnchor.MiddleLeft);
+            UiFactory.SetLayout(hMeta, -1f, 40f, 1f, 0f);
             _hoverTitle = UiFactory.Text("Title", hMeta.transform, string.Empty, 13f, TextAlignmentOptions.MidlineLeft, UiTheme.Text, true, false);
-            UiFactory.SetLayout(_hoverTitle.gameObject, -1f, 17f, 1f, 0f);
+            UiFactory.SetLayout(_hoverTitle.gameObject, -1f, 19f, 1f, 0f);
             _hoverSub = UiFactory.Text("Sub", hMeta.transform, string.Empty, 10.5f, TextAlignmentOptions.MidlineLeft, UiTheme.TextMuted, false, false);
-            UiFactory.SetLayout(_hoverSub.gameObject, -1f, 14f, 1f, 0f);
+            _hoverSub.enableAutoSizing = true;
+            _hoverSub.fontSizeMin = 8f;
+            _hoverSub.fontSizeMax = 10.5f;
+            UiFactory.SetLayout(_hoverSub.gameObject, -1f, 18f, 1f, 0f);
             UiFactory.Divider(_hoverCard.transform, 1f);
             _hoverBody = UiFactory.Text("Body", _hoverCard.transform, string.Empty, 11f, TextAlignmentOptions.TopLeft, UiTheme.Text, false, true);
             _hoverCard.SetActive(false);
@@ -419,15 +434,26 @@ namespace ShapeOfDreamsSkillControl
 
             _bg.color = new Color(UiTheme.Surface.r, UiTheme.Surface.g, UiTheme.Surface.b, cfg.PanelOpacity);
             _title.fontSizeMax = Math.Max(12f, cfg.PanelTitleFontSize - 1f);
-            _summary.fontSize = Math.Max(11f, cfg.PanelFontSize - 0.5f);
-            _subSummary.fontSize = Math.Max(9.5f, cfg.PanelSubFontSize - 0.5f);
+            float sumFont = Math.Max(11f, cfg.PanelFontSize - 0.5f);
+            float subSumFont = Math.Max(9.5f, cfg.PanelSubFontSize - 0.5f);
+            _summary.fontSize = sumFont;
+            _summary.fontSizeMax = sumFont;
+            _subSummary.fontSize = subSumFont;
+            _subSummary.fontSizeMax = subSumFont;
+            float rowH = Math.Max(54f, cfg.PanelRowHeight);
+            float rowMainFont = Math.Max(11f, cfg.PanelFontSize - 1f);
+            float rowSubFont = Math.Max(9.5f, cfg.PanelSubFontSize - 0.5f);
             for (int i = 0; i < _pool.Count; i++)
             {
-                _pool[i].Layout.preferredHeight = cfg.PanelRowHeight;
-                _pool[i].Name.fontSize = Math.Max(11f, cfg.PanelFontSize - 1f);
-                _pool[i].Value.fontSize = Math.Max(11f, cfg.PanelFontSize - 1f);
-                _pool[i].Sub.fontSize = Math.Max(9.5f, cfg.PanelSubFontSize - 0.5f);
-                _pool[i].Share.fontSize = Math.Max(9.5f, cfg.PanelSubFontSize - 0.5f);
+                _pool[i].Layout.preferredHeight = rowH;
+                _pool[i].Name.fontSize = rowMainFont;
+                _pool[i].Name.fontSizeMax = rowMainFont;
+                _pool[i].Value.fontSize = rowMainFont;
+                _pool[i].Value.fontSizeMax = rowMainFont;
+                _pool[i].Sub.fontSize = rowSubFont;
+                _pool[i].Sub.fontSizeMax = rowSubFont;
+                _pool[i].Share.fontSize = rowSubFont;
+                _pool[i].Share.fontSizeMax = rowSubFont;
             }
             UiFactory.SetButtonText(_openBtn, UiFactory.ShortKeyName(cfg.ToggleWindowKey));
             if (_hoverCard.activeSelf) PositionHoverCard();
@@ -470,7 +496,7 @@ namespace ShapeOfDreamsSkillControl
                     Loc.T("5s", "5s"), UiFactory.FormatAmount(sum.WindowDps));
                 _subSummary.gameObject.SetActive(false);
                 _sparkWrap.SetActive(true);
-                UiFactory.SetLayout(_sparkWrap, -1f, 38f, 1f, 0f);
+                UiFactory.SetLayout(_sparkWrap, -1f, 42f, 1f, 0f);
                 UpdateMiniUpgradeGoal(cfg);
             }
             else
@@ -488,7 +514,7 @@ namespace ShapeOfDreamsSkillControl
                     sum.ActiveCombatSeconds);
                 _subSummary.gameObject.SetActive(true);
                 _sparkWrap.SetActive(true);
-                UiFactory.SetLayout(_sparkWrap, -1f, 34f, 1f, 0f);
+                UiFactory.SetLayout(_sparkWrap, -1f, 38f, 1f, 0f);
                 _miniGoalWrap.SetActive(false);
             }
 
@@ -507,7 +533,8 @@ namespace ShapeOfDreamsSkillControl
 
             // Cap visible rows safely on ultrawide/short viewports so HUD cannot grow taller than the canvas.
             float canvasH = Math.Max(420f, _canvasRect.rect.height);
-            int maxFitRows = Math.Max(2, (int)((canvasH - 160f) / Math.Max(36f, cfg.PanelRowHeight + 3f)));
+            float effectiveRowH = Math.Max(54f, cfg.PanelRowHeight);
+            int maxFitRows = Math.Max(2, (int)((canvasH - 168f) / Math.Max(40f, effectiveRowH + 3f)));
             int count = Math.Min(Math.Min(cfg.PanelRows, maxFitRows), entries.Count);
             EnsurePool(count);
 
@@ -855,26 +882,41 @@ namespace ShapeOfDreamsSkillControl
                 HudRow r = new HudRow();
                 r.Root = go;
                 r.Bg = go.GetComponent<Image>();
-                r.Layout = UiFactory.SetLayout(go, -1f, cfg.PanelRowHeight, 1f, 0f);
+                r.Layout = UiFactory.SetLayout(go, -1f, Math.Max(54f, cfg.PanelRowHeight), 1f, 0f);
 
                 UiFactory.IconBadge(go.transform, 30f, out r.IconBorder, out r.Icon, out r.IconGlyph);
 
                 GameObject body = UiFactory.Vertical("Body", go.transform, 2f, null, TextAnchor.MiddleLeft);
                 UiFactory.SetLayout(body, -1f, -1f, 1f, 0f);
 
+                float mainFont = Math.Max(11f, cfg.PanelFontSize - 1f);
+                float subFont = Math.Max(9.5f, cfg.PanelSubFontSize - 0.5f);
+
                 GameObject top = UiFactory.Horizontal("Top", body.transform, 6f, null, TextAnchor.MiddleLeft);
-                UiFactory.SetLayout(top, -1f, 18f, 1f, 0f);
-                r.Name = UiFactory.Text("Name", top.transform, string.Empty, cfg.PanelFontSize - 1f, TextAlignmentOptions.MidlineLeft, UiTheme.Text, false, false);
+                UiFactory.SetLayout(top, -1f, 19f, 1f, 0f);
+                r.Name = UiFactory.Text("Name", top.transform, string.Empty, mainFont, TextAlignmentOptions.MidlineLeft, UiTheme.Text, false, false);
+                r.Name.enableAutoSizing = true;
+                r.Name.fontSizeMin = 9f;
+                r.Name.fontSizeMax = mainFont;
                 UiFactory.SetLayout(r.Name.gameObject, -1f, -1f, 1f, 0f);
-                r.Value = UiFactory.Text("Val", top.transform, string.Empty, cfg.PanelFontSize - 1f, TextAlignmentOptions.MidlineRight, UiTheme.Gold, false, false);
+                r.Value = UiFactory.Text("Val", top.transform, string.Empty, mainFont, TextAlignmentOptions.MidlineRight, UiTheme.Gold, false, false);
+                r.Value.enableAutoSizing = true;
+                r.Value.fontSizeMin = 9f;
+                r.Value.fontSizeMax = mainFont;
                 UiFactory.SetLayout(r.Value.gameObject, 66f, -1f, 0f, 0f);
 
                 GameObject sub = UiFactory.Horizontal("Sub", body.transform, 6f, null, TextAnchor.MiddleLeft);
-                UiFactory.SetLayout(sub, -1f, 14f, 1f, 0f);
-                r.Sub = UiFactory.Text("SubText", sub.transform, string.Empty, cfg.PanelSubFontSize - 0.5f, TextAlignmentOptions.MidlineLeft, UiTheme.TextMuted, false, false);
+                UiFactory.SetLayout(sub, -1f, 18f, 1f, 0f);
+                r.Sub = UiFactory.Text("SubText", sub.transform, string.Empty, subFont, TextAlignmentOptions.MidlineLeft, UiTheme.TextMuted, false, false);
+                r.Sub.enableAutoSizing = true;
+                r.Sub.fontSizeMin = 8f;
+                r.Sub.fontSizeMax = subFont;
                 UiFactory.SetLayout(r.Sub.gameObject, -1f, -1f, 1f, 0f);
-                r.Share = UiFactory.Text("Share", sub.transform, string.Empty, cfg.PanelSubFontSize - 0.5f, TextAlignmentOptions.MidlineRight, UiTheme.TextMuted, false, false);
-                UiFactory.SetLayout(r.Share.gameObject, 40f, -1f, 0f, 0f);
+                r.Share = UiFactory.Text("Share", sub.transform, string.Empty, subFont, TextAlignmentOptions.MidlineRight, UiTheme.TextMuted, false, false);
+                r.Share.enableAutoSizing = true;
+                r.Share.fontSizeMin = 8f;
+                r.Share.fontSizeMax = subFont;
+                UiFactory.SetLayout(r.Share.gameObject, 44f, -1f, 0f, 0f);
 
                 UiFactory.SegmentBar(body.transform, 3.5f, out r.Segs, new[] { UiTheme.CausalDirect, UiTheme.CausalChain, UiTheme.CausalProc, UiTheme.Other });
 

@@ -103,6 +103,8 @@ namespace ShapeOfDreamsSkillControl
             if (_disposed || _hudCanvas == null || _windowCanvas == null || _hud == null || _window == null) return;
             _lastLanguage = Loc.CurrentLanguage();
             UiIconCache.Clear();
+            // Clear stale pre-switch status banner (e.g. previous-language reset notice).
+            _mod.SetStatus(string.Empty);
             UiFactory.RefreshFonts(_hudCanvas.gameObject);
             UiFactory.RefreshFonts(_windowCanvas.gameObject);
             _hud.RefreshLocalization();

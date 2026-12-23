@@ -236,6 +236,8 @@ namespace ShapeOfDreamsSkillControl
         {
             _summary.DamageTaken += e.EffectiveDamage;
             _summary.ShieldAbsorbed += e.ShieldDamage;
+            _summary.TakenArmorPrevented += e.ArmorPrevented;
+            _summary.TakenImmunityPrevented += e.ImmunityPrevented;
 
             string skillKey = (e.Source != null && !string.IsNullOrEmpty(e.Source.SkillKey)) ? e.Source.SkillKey : string.Empty;
             int cfgIdx = e.Source != null ? e.Source.SkillConfigIndex : 0;
@@ -543,10 +545,12 @@ namespace ShapeOfDreamsSkillControl
                 string scope = _summary.Scope;
                 _summary.CopyFrom(snap.Summary);
                 _summary.Scope = scope;
+                BackfillTakenMitigationFromSupport();
                 _clock.Restore(gameTime, snap.Summary.ActiveCombatSeconds, snap.Summary.ActiveCombatSeconds);
             }
             else
             {
+                BackfillTakenMitigationFromSupport();
                 _clock.Reset(gameTime);
             }
         }
@@ -624,7 +628,30 @@ namespace ShapeOfDreamsSkillControl
                 string scope = _summary.Scope;
                 _summary.CopyFrom(delta.Summary);
                 _summary.Scope = scope;
+                RecomputeTakenMitigationFromSupport();
             }
+        }
+
+        private void BackfillTakenMitigationFromSupport()
+        {
+            if (_summary.TakenArmorPrevented > 0f || _summary.TakenImmunityPrevented > 0f) return;
+            RecomputeTakenMitigationFromSupport();
+        }
+
+        private void RecomputeTakenMitigationFromSupport()
+        {
+            float arm = 0f;
+            float imm = 0f;
+            foreach (SupportRow r in _support.Values)
+            {
+                if (r != null && r.IsTakenRow)
+                {
+                    arm += r.ArmorPrevented;
+                    imm += r.ImmunityPrevented;
+                }
+            }
+            _summary.TakenArmorPrevented = arm;
+            _summary.TakenImmunityPrevented = imm;
         }
 
         private void CopyRemoteTimeline(float[] buckets, float gameTime)
