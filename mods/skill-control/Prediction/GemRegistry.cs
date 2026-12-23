@@ -642,10 +642,11 @@ namespace ShapeOfDreamsSkillControl
             d = Reg("Gem_L_Perfect", GemEffectScope.Global);
             d.HasQualityScalingStats = true;
 
-            // 59. Gem_L_PureWhite: OnCastCompleteBeforePrepare -> Ai_Gem_L_PureWhite_Projectile[damageMultiplier]
+            // 59. Gem_L_PureWhite: OnCastCompleteBeforePrepare -> Ai_Gem_L_PureWhite_Projectile[damageMultiplier] (SetAmountOrigin)
             d = Reg("Gem_L_PureWhite", GemEffectScope.SlotLocal);
             d.ProcPrefabType = "Ai_Gem_L_PureWhite_Projectile";
             d.ProcDamageField = "damageMultiplier";
+            d.IsAmountChain = true;
 
             // 60. Gem_L_SolarEye: OnCastComplete -> Ai_Gem_L_SolarEye[dmgFactor] (totalStack)
             d = Reg("Gem_L_SolarEye", GemEffectScope.SlotLocal);

@@ -72,6 +72,9 @@ namespace ShapeOfDreamsSkillControl
                 typeof(SummonCreateDamagePatch),
                 typeof(DamageInstanceOnHitPatch),
                 typeof(BasicAttackHitScalingPatch),
+                typeof(CharcoalProjectileScalingPatch),
+                typeof(GemGetValueScalingPatch),
+                typeof(AbilityCastCompletePatch),
                 typeof(HealEventPatch),
                 typeof(ShieldEventPatch),
                 typeof(RunStartedPatch),
@@ -82,6 +85,7 @@ namespace ShapeOfDreamsSkillControl
                 typeof(EditSkillShrineTooltipPatch),
                 typeof(SkillDescriptionTooltipPatch),
                 typeof(GemDescriptionTooltipPatch),
+                typeof(ChaosItemTooltipPatch),
             };
         }
 

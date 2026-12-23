@@ -18,11 +18,15 @@ namespace ShapeOfDreamsSkillControl
         public float DirectDamage;
         public float RatioChainDamage;
         public float IndependentProcDamage;
+        public float IcdProcDamage;
+        public float BurnDamage;
 
         // Post-armor damage (overkill-free calibration track)
         public float PostArmorDirect;
         public float PostArmorRatioChain;
         public float PostArmorIndependent;
+        public float PostArmorIcdProc;
+        public float PostArmorBurn;
 
         public float EffectiveHealing;
         public float Overhealing;
@@ -30,6 +34,7 @@ namespace ShapeOfDreamsSkillControl
         public int DirectHits;
         public int TotalHits;
         public int Crits;
+        public int ObservedCasts;
 
         // Bilinear weighted scaling sums eliminating Jensen covariance bias:
         //   val_k(L, x) = (sum_j c_{k,j} * x_j) * (e_k + e_k * a_k * max(0, L - 1))
@@ -51,14 +56,14 @@ namespace ShapeOfDreamsSkillControl
 
         public float TotalDamage
         {
-            get { return DirectDamage + RatioChainDamage + IndependentProcDamage; }
+            get { return DirectDamage + RatioChainDamage + IndependentProcDamage + IcdProcDamage + BurnDamage; }
         }
 
         public float TotalPostArmorDamage
         {
             get
             {
-                float pa = PostArmorDirect + PostArmorRatioChain + PostArmorIndependent;
+                float pa = PostArmorDirect + PostArmorRatioChain + PostArmorIndependent + PostArmorIcdProc + PostArmorBurn;
                 return pa > 0.001f ? pa : TotalDamage;
             }
         }
@@ -76,6 +81,16 @@ namespace ShapeOfDreamsSkillControl
         public float CalibrationIndependent
         {
             get { return PostArmorIndependent > 0.001f ? PostArmorIndependent : IndependentProcDamage; }
+        }
+
+        public float CalibrationIcdProc
+        {
+            get { return PostArmorIcdProc > 0.001f ? PostArmorIcdProc : IcdProcDamage; }
+        }
+
+        public float CalibrationBurn
+        {
+            get { return PostArmorBurn > 0.001f ? PostArmorBurn : BurnDamage; }
         }
 
         public float EffectiveSlotSeconds(float epochSeconds)
@@ -96,6 +111,16 @@ namespace ShapeOfDreamsSkillControl
         public float CalibrationIndependentDps(float epochSeconds)
         {
             return CalibrationIndependent / EffectiveSlotSeconds(epochSeconds);
+        }
+
+        public float CalibrationIcdProcDps(float epochSeconds)
+        {
+            return CalibrationIcdProc / EffectiveSlotSeconds(epochSeconds);
+        }
+
+        public float CalibrationBurnDps(float epochSeconds)
+        {
+            return CalibrationBurn / EffectiveSlotSeconds(epochSeconds);
         }
 
         public float CalibrationTotalDps(float epochSeconds)
@@ -136,12 +161,18 @@ namespace ShapeOfDreamsSkillControl
 
         public bool TryEvaluateMeanBase(int level, FinalStats stats, out float value)
         {
+            float fallbackBonusHp = Math.Max(0f, stats.maxHealth - stats.maxHealthWithoutBonus);
+            return TryEvaluateMeanBase(level, stats, fallbackBonusHp, out value);
+        }
+
+        public bool TryEvaluateMeanBase(int level, FinalStats stats, float effectiveBonusHp, out float value)
+        {
             value = 0f;
             if (ScalingSamples <= 0) return false;
             double invN = 1.0 / ScalingSamples;
             double lvl = Math.Max(1, level);
             double s = Math.Max(0.0, lvl - 1.0);
-            double bonusHp = Math.Max(0.0, stats.maxHealth - stats.maxHealthWithoutBonus);
+            double bonusHp = Math.Max(0.0, effectiveBonusHp);
             double critPct = stats.critChance * 100.0;
 
             double v = ((SumBaseW + SumBaseWL * s)
@@ -174,12 +205,34 @@ namespace ShapeOfDreamsSkillControl
         public float PostArmorDirectProcChainDamage;
         public float AffectedHitDamage;
         public float PostArmorAffectedHitDamage;
+        public float PostArmorAffectedUnampedBase;
+        public float PostArmorAffectedDirectDamage;
+        public float PostArmorAffectedDirectUnampedBase;
+        public float PostArmorFlatCounterfactualSum;
         public int AffectedHits;
         public double LogMultiplierSum;
         public float EffectiveHealing;
         public float Overhealing;
         public float ShieldGranted;
         public int ProcHits;
+
+        // S3: Live bilinear ScalingVector accumulators for proc essences (eliminates registry/multi-formula drift & unlocks global stat coupling).
+        public int ObservedEffectiveLevel;
+        public int ScalingSamples;
+        public double SumBaseW;
+        public double SumLvlW;
+        public double SumAdW;
+        public double SumApW;
+        public double SumArmorW;
+        public double SumAddedHpW;
+        public double SumCritPctW;
+        public double SumBaseWL;
+        public double SumLvlWL;
+        public double SumAdWL;
+        public double SumApWL;
+        public double SumArmorWL;
+        public double SumAddedHpWL;
+        public double SumCritPctWL;
 
         public float CalibrationAffectedHitDamage
         {
@@ -195,6 +248,14 @@ namespace ShapeOfDreamsSkillControl
             }
         }
 
+        public float CalibrationIndependentProcOnly
+        {
+            get
+            {
+                return PostArmorDirectProcDamage > 0.001f ? PostArmorDirectProcDamage : DirectProcDamage;
+            }
+        }
+
         public float GeometricMeanMultiplier
         {
             get
@@ -204,6 +265,61 @@ namespace ShapeOfDreamsSkillControl
                 if (double.IsNaN(avg) || double.IsInfinity(avg)) return 1f;
                 return (float)Math.Exp(Math.Max(-20.0, Math.Min(20.0, avg)));
             }
+        }
+
+        public void AddScaling(ScalingVector sv)
+        {
+            if (!sv.HasData) return;
+            double e = sv.ExtraMultiplier;
+            double a = sv.LevelingMode == 0 ? 0.0 : sv.AddedMultPerLevel;
+            double ea = e * a;
+            if (double.IsNaN(e) || double.IsInfinity(e) || e < 0.0) return;
+
+            ScalingSamples++;
+            SumBaseW += sv.BaseCoeff * e;
+            SumLvlW += sv.LvlCoeff * e;
+            SumAdW += sv.AdCoeff * e;
+            SumApW += sv.ApCoeff * e;
+            SumArmorW += sv.ArmorCoeff * e;
+            SumAddedHpW += sv.AddedHpCoeff * e;
+            SumCritPctW += sv.CritPctCoeff * e;
+
+            SumBaseWL += sv.BaseCoeff * ea;
+            SumLvlWL += sv.LvlCoeff * ea;
+            SumAdWL += sv.AdCoeff * ea;
+            SumApWL += sv.ApCoeff * ea;
+            SumArmorWL += sv.ArmorCoeff * ea;
+            SumAddedHpWL += sv.AddedHpCoeff * ea;
+            SumCritPctWL += sv.CritPctCoeff * ea;
+        }
+
+        public bool TryEvaluateMeanBase(int effectiveLevel, FinalStats stats, out float value)
+        {
+            float fallbackBonusHp = Math.Max(0f, stats.maxHealth - stats.maxHealthWithoutBonus);
+            return TryEvaluateMeanBase(effectiveLevel, stats, fallbackBonusHp, out value);
+        }
+
+        public bool TryEvaluateMeanBase(int effectiveLevel, FinalStats stats, float effectiveBonusHp, out float value)
+        {
+            value = 0f;
+            if (ScalingSamples <= 0) return false;
+            double invN = 1.0 / ScalingSamples;
+            double lvl = Math.Max(1, effectiveLevel);
+            double s = Math.Max(0.0, lvl - 1.0);
+            double bonusHp = Math.Max(0.0, effectiveBonusHp);
+            double critPct = stats.critChance * 100.0;
+
+            double v = ((SumBaseW + SumBaseWL * s)
+                + (SumLvlW + SumLvlWL * s) * lvl
+                + (SumAdW + SumAdWL * s) * stats.attackDamage
+                + (SumApW + SumApWL * s) * stats.abilityPower
+                + (SumArmorW + SumArmorWL * s) * stats.armor
+                + (SumAddedHpW + SumAddedHpWL * s) * bonusHp
+                + (SumCritPctW + SumCritPctWL * s) * critPct) * invN;
+
+            if (double.IsNaN(v) || double.IsInfinity(v) || v < 0.0) return false;
+            value = (float)v;
+            return true;
         }
 
         public GemEpochStats Clone()
@@ -222,6 +338,13 @@ namespace ShapeOfDreamsSkillControl
         public float TotalBuildPostArmorDamage;
         public float TotalBuildHealing;
         public float TotalBuildShield;
+        public float GlobalPeriodicDamage;
+        public float PostArmorGlobalPeriodicDamage;
+        public float PostArmorBurnTotal;
+        public float DarkAmpAffectedDamage;
+        public float DarkAmpUnampedBase;
+        public float LightAmpAffectedDamage;
+        public float LightAmpUnampedBase;
         public Dictionary<int, SlotEpochStats> Slots = new Dictionary<int, SlotEpochStats>();
         public Dictionary<string, GemEpochStats> Gems = new Dictionary<string, GemEpochStats>();
         public Dictionary<string, float> ServerRuntimeValues = new Dictionary<string, float>();
@@ -230,6 +353,15 @@ namespace ShapeOfDreamsSkillControl
         public float CalibrationTotalBuildDamage
         {
             get { return TotalBuildPostArmorDamage > 0.001f ? TotalBuildPostArmorDamage : TotalBuildDamage; }
+        }
+
+        public float CalibrationGlobalPeriodicDps
+        {
+            get
+            {
+                float g = PostArmorGlobalPeriodicDamage > 0.001f ? PostArmorGlobalPeriodicDamage : GlobalPeriodicDamage;
+                return g / Math.Max(1f, ActiveCombatSeconds);
+            }
         }
 
         public float CalibrationTotalBuildDps
@@ -247,6 +379,7 @@ namespace ShapeOfDreamsSkillControl
                         }
                     }
                 }
+                sum += CalibrationGlobalPeriodicDps;
                 if (sum > 0.001f) return sum;
                 return CalibrationTotalBuildDamage / Math.Max(1f, ActiveCombatSeconds);
             }
@@ -261,12 +394,17 @@ namespace ShapeOfDreamsSkillControl
         public GemEpochStats FindGem(string gemTypeName, int slot)
         {
             if (string.IsNullOrEmpty(gemTypeName)) return null;
-            string key = gemTypeName + "@slot:" + slot;
+            string key = LoadoutEpochTracker.GemEpochKey(gemTypeName, slot);
             GemEpochStats found;
             if (Gems.TryGetValue(key, out found)) return found;
+            if (slot != SkillSlotIds.Unknown)
+            {
+                string globalKey = LoadoutEpochTracker.GemEpochKey(gemTypeName, SkillSlotIds.Unknown);
+                if (Gems.TryGetValue(globalKey, out found)) return found;
+            }
             foreach (KeyValuePair<string, GemEpochStats> kv in Gems)
             {
-                if (string.Equals(kv.Value.GemTypeName, gemTypeName, StringComparison.Ordinal)) return kv.Value;
+                if (kv.Value != null && string.Equals(kv.Value.GemTypeName, gemTypeName, StringComparison.Ordinal)) return kv.Value;
             }
             return null;
         }
@@ -287,6 +425,13 @@ namespace ShapeOfDreamsSkillControl
         public float TotalBuildPostArmorDamage;
         public float TotalBuildHealing;
         public float TotalBuildShield;
+        public float GlobalPeriodicDamage;
+        public float PostArmorGlobalPeriodicDamage;
+        public float PostArmorBurnTotal;
+        public float DarkAmpAffectedDamage;
+        public float DarkAmpUnampedBase;
+        public float LightAmpAffectedDamage;
+        public float LightAmpUnampedBase;
         public int RuntimeSignature;
         public bool HasRuntimeSignature;
         public bool Dirty;
@@ -310,6 +455,13 @@ namespace ShapeOfDreamsSkillControl
             TotalBuildPostArmorDamage = 0f;
             TotalBuildHealing = 0f;
             TotalBuildShield = 0f;
+            GlobalPeriodicDamage = 0f;
+            PostArmorGlobalPeriodicDamage = 0f;
+            PostArmorBurnTotal = 0f;
+            DarkAmpAffectedDamage = 0f;
+            DarkAmpUnampedBase = 0f;
+            LightAmpAffectedDamage = 0f;
+            LightAmpUnampedBase = 0f;
             SlotFingerprints.Clear();
             Slots.Clear();
             Gems.Clear();
@@ -322,7 +474,8 @@ namespace ShapeOfDreamsSkillControl
             if (Slots.TryGetValue(slot, out old))
             {
                 TotalBuildDamage = Math.Max(0f, TotalBuildDamage - old.TotalDamage);
-                TotalBuildPostArmorDamage = Math.Max(0f, TotalBuildPostArmorDamage - (old.PostArmorDirect + old.PostArmorRatioChain + old.PostArmorIndependent));
+                TotalBuildPostArmorDamage = Math.Max(0f, TotalBuildPostArmorDamage - (old.PostArmorDirect + old.PostArmorRatioChain + old.PostArmorIndependent + old.PostArmorIcdProc + old.PostArmorBurn));
+                PostArmorBurnTotal = Math.Max(0f, PostArmorBurnTotal - old.PostArmorBurn);
                 TotalBuildHealing = Math.Max(0f, TotalBuildHealing - old.EffectiveHealing);
                 TotalBuildShield = Math.Max(0f, TotalBuildShield - old.ShieldGranted);
                 Slots.Remove(slot);
@@ -348,6 +501,13 @@ namespace ShapeOfDreamsSkillControl
             s.TotalBuildPostArmorDamage = TotalBuildPostArmorDamage;
             s.TotalBuildHealing = TotalBuildHealing;
             s.TotalBuildShield = TotalBuildShield;
+            s.GlobalPeriodicDamage = GlobalPeriodicDamage;
+            s.PostArmorGlobalPeriodicDamage = PostArmorGlobalPeriodicDamage;
+            s.PostArmorBurnTotal = PostArmorBurnTotal;
+            s.DarkAmpAffectedDamage = DarkAmpAffectedDamage;
+            s.DarkAmpUnampedBase = DarkAmpUnampedBase;
+            s.LightAmpAffectedDamage = LightAmpAffectedDamage;
+            s.LightAmpUnampedBase = LightAmpUnampedBase;
             foreach (KeyValuePair<int, SlotEpochStats> kv in Slots) s.Slots[kv.Key] = kv.Value.Clone();
             foreach (KeyValuePair<string, GemEpochStats> kv in Gems) s.Gems[kv.Key] = kv.Value.Clone();
             foreach (KeyValuePair<string, float> kv in ServerRuntimeValues) s.ServerRuntimeValues[kv.Key] = kv.Value;
@@ -371,6 +531,13 @@ namespace ShapeOfDreamsSkillControl
             TotalBuildPostArmorDamage = Math.Max(0f, snap.TotalBuildPostArmorDamage);
             TotalBuildHealing = Math.Max(0f, snap.TotalBuildHealing);
             TotalBuildShield = Math.Max(0f, snap.TotalBuildShield);
+            GlobalPeriodicDamage = Math.Max(0f, snap.GlobalPeriodicDamage);
+            PostArmorGlobalPeriodicDamage = Math.Max(0f, snap.PostArmorGlobalPeriodicDamage);
+            PostArmorBurnTotal = Math.Max(0f, snap.PostArmorBurnTotal);
+            DarkAmpAffectedDamage = Math.Max(0f, snap.DarkAmpAffectedDamage);
+            DarkAmpUnampedBase = Math.Max(0f, snap.DarkAmpUnampedBase);
+            LightAmpAffectedDamage = Math.Max(0f, snap.LightAmpAffectedDamage);
+            LightAmpUnampedBase = Math.Max(0f, snap.LightAmpUnampedBase);
             SlotFingerprints.Clear();
             Slots.Clear();
             Gems.Clear();
@@ -397,7 +564,14 @@ namespace ShapeOfDreamsSkillControl
             {
                 foreach (KeyValuePair<string, GemEpochStats> kv in snap.Gems)
                 {
-                    if (kv.Value != null) Gems[kv.Key] = kv.Value.Clone();
+                    if (kv.Value == null) continue;
+                    GemEpochStats clone = kv.Value.Clone();
+                    // S2: Normalize any legacy "@slot:-1" keys from pre-v5 snapshots to "@global".
+                    string normKey = !string.IsNullOrEmpty(clone.GemTypeName)
+                        ? LoadoutEpochTracker.GemEpochKey(clone.GemTypeName, clone.Slot)
+                        : kv.Key;
+                    clone.GemKey = normKey;
+                    Gems[normKey] = clone;
                 }
             }
             if (snap.ServerRuntimeValues != null)
@@ -488,6 +662,35 @@ namespace ShapeOfDreamsSkillControl
             SyncHeroLoadout(hero, gameTime);
         }
 
+        public static string GemEpochKey(string gemTypeName, int slot)
+        {
+            return slot == SkillSlotIds.Unknown ? (gemTypeName + "@global") : (gemTypeName + "@slot:" + slot);
+        }
+
+        public void RecordCastComplete(Hero hero, int slot, float gameTime)
+        {
+            if (hero == null || hero.owner == null || slot == SkillSlotIds.Unknown) return;
+            string pk = IdentityResolver.PlayerKey(hero.owner);
+            if (string.IsNullOrEmpty(pk) || pk == "environment") return;
+
+            PlayerEpochState state = GetOrCreate(pk);
+            string skillKey = string.Empty;
+            try
+            {
+                if (hero.Skill != null && slot >= 0 && slot <= 5)
+                {
+                    SkillTrigger st = hero.Skill.GetSkill((HeroSkillLocation)slot);
+                    if (st != null) skillKey = st.GetType().FullName ?? st.GetType().Name;
+                }
+            }
+            catch { }
+
+            SlotEpochStats ss = GetOrCreateSlot(state, slot, skillKey);
+            ss.ObservedCasts++;
+            state.LastEventTime = gameTime;
+            state.Dirty = true;
+        }
+
         private void SyncHeroLoadout(Hero hero, float gameTime)
         {
             if (hero == null || hero.owner == null || hero.Skill == null) return;
@@ -514,6 +717,7 @@ namespace ShapeOfDreamsSkillControl
                         AdoptCompatibleSlots(state, hero);
                         state.Fingerprint = stableFp;
                     }
+                    PreRegisterEquippedSlots(state, hero);
                     UpdateSlotCdrAndLevels(state, hero);
                     RefreshServerRuntime(state, hero);
                     UpdateRuntimeSignature(state, hero, false);
@@ -525,6 +729,7 @@ namespace ShapeOfDreamsSkillControl
                 state.HeroInstanceId = heroId;
                 state.GlobalGemSignature = globalSig;
                 CaptureSlotFingerprints(state, hero);
+                PreRegisterEquippedSlots(state, hero);
                 UpdateSlotCdrAndLevels(state, hero);
                 RefreshServerRuntime(state, hero);
                 UpdateRuntimeSignature(state, hero, false);
@@ -558,10 +763,33 @@ namespace ShapeOfDreamsSkillControl
                 }
             }
 
+            // S1: Pre-register all currently equipped slots (+ BasicAttack) so SlotActiveSeconds starts from equip time, not first-hit time!
+            PreRegisterEquippedSlots(state, hero);
             UpdateSlotCdrAndLevels(state, hero);
             state.Fingerprint = stableFp;
             RefreshServerRuntime(state, hero);
             UpdateRuntimeSignature(state, hero, true);
+        }
+
+        /// <summary>
+        /// S1: Pre-registers BasicAttack and every currently equipped skill slot so combat time accumulates
+        /// uniformly from equip time rather than delaying until a slot's first hit (prevents 5x+ late-cast R inflation).
+        /// </summary>
+        private static void PreRegisterEquippedSlots(PlayerEpochState state, Hero hero)
+        {
+            if (state == null || hero == null || hero.Skill == null) return;
+            GetOrCreateSlot(state, SkillSlotIds.BasicAttack, "builtin:basic_attack");
+            for (int i = 0; i < AllLocations.Length; i++)
+            {
+                int slot = (int)AllLocations[i];
+                SkillTrigger st = hero.Skill.GetSkill(AllLocations[i]);
+                if (st != null)
+                {
+                    string skillKey = st.GetType().FullName ?? st.GetType().Name;
+                    SlotEpochStats ss = GetOrCreateSlot(state, slot, skillKey);
+                    if (st.level > 0) ss.SkillLevel = st.level;
+                }
+            }
         }
 
         private static bool CanAdoptRestoredHero(PlayerEpochState state, Hero hero, string stableFp)
@@ -653,6 +881,12 @@ namespace ShapeOfDreamsSkillControl
             state.TotalBuildPostArmorDamage += postArmor;
             state.Dirty = true;
 
+            bool isBurnEvent = IsFireBurnSource(e.Source);
+            if (isBurnEvent)
+            {
+                state.PostArmorBurnTotal += postArmor;
+            }
+
             int rootSlot = e.Source.RootSkillSlot;
             if (rootSlot != SkillSlotIds.Unknown)
             {
@@ -671,10 +905,20 @@ namespace ShapeOfDreamsSkillControl
                     if (eff > 0f) slot.DirectHits++;
                     if (e.Scaling.HasData) slot.AddScaling(e.Scaling);
                 }
-                else if (e.Source.IsAmountDerived)
+                else if (e.Source.IsAmountDerived || e.Source.ProcBucket == ProcCadenceBucket.RatioChain)
                 {
                     slot.RatioChainDamage += eff;
                     slot.PostArmorRatioChain += postArmor;
+                }
+                else if (isBurnEvent || e.Source.ProcBucket == ProcCadenceBucket.GlobalPeriodicOrBurn)
+                {
+                    slot.BurnDamage += eff;
+                    slot.PostArmorBurn += postArmor;
+                }
+                else if (e.Source.ProcBucket == ProcCadenceBucket.IcdCappedProc)
+                {
+                    slot.IcdProcDamage += eff;
+                    slot.PostArmorIcdProc += postArmor;
                 }
                 else
                 {
@@ -682,12 +926,21 @@ namespace ShapeOfDreamsSkillControl
                     slot.PostArmorIndependent += postArmor;
                 }
             }
+            else if (e.Source.ProcBucket == ProcCadenceBucket.GlobalPeriodicOrBurn || e.Source.IsReactionProc)
+            {
+                state.GlobalPeriodicDamage += eff;
+                state.PostArmorGlobalPeriodicDamage += postArmor;
+            }
 
             string secondary = e.Source.SecondaryKey;
             if (!string.IsNullOrEmpty(secondary) && secondary != "direct" && secondary.IndexOf("Gem_", StringComparison.Ordinal) >= 0)
             {
                 string shortName = ExtractShortTypeName(secondary);
                 int slotId = e.Source.SkillSlot != SkillSlotIds.Unknown ? e.Source.SkillSlot : rootSlot;
+                if (e.Source.ProcBucket == ProcCadenceBucket.GlobalPeriodicOrBurn || GemRegistry.IsGlobalOnly(shortName))
+                {
+                    slotId = SkillSlotIds.Unknown;
+                }
                 GemEpochStats gemStats = GetOrCreateGem(state, shortName, slotId);
                 if (e.Source.IsAmountDerived)
                 {
@@ -698,6 +951,16 @@ namespace ShapeOfDreamsSkillControl
                 {
                     gemStats.DirectProcDamage += eff;
                     gemStats.PostArmorDirectProcDamage += postArmor;
+                    // S3: Capture live ScalingVector for independent proc gems (filter out SetAmountOrigin chains & level mismatches).
+                    if (e.Scaling.HasData)
+                    {
+                        int expectedEffLvl = e.Source.GemQuality > 0 ? (Math.Max(1, e.Source.GemQuality) + 1) : 0;
+                        if (expectedEffLvl == 0 || e.Scaling.EffectiveLevel == expectedEffLvl)
+                        {
+                            gemStats.AddScaling(e.Scaling);
+                            if (expectedEffLvl > 0) gemStats.ObservedEffectiveLevel = expectedEffLvl;
+                        }
+                    }
                 }
                 if (eff > 0f) gemStats.ProcHits++;
             }
@@ -707,19 +970,73 @@ namespace ShapeOfDreamsSkillControl
                 for (int i = 0; i < e.Steps.Count; i++)
                 {
                     ProcessorStep step = e.Steps[i];
+                    float m = attributions[i].EffectiveMultiplier;
+
+                    // A1: Track Se_Elm_Dark & Se_Elm_Light amplification bases for exact darkEffectAmp/lightEffectAmp projection.
+                    if (!string.IsNullOrEmpty(step.SourceKey) && m > 0.001f && !float.IsNaN(m) && !float.IsInfinity(m))
+                    {
+                        if (step.SourceKey.EndsWith("Se_Elm_Dark", StringComparison.Ordinal))
+                        {
+                            state.DarkAmpAffectedDamage += postArmor;
+                            state.DarkAmpUnampedBase += postArmor / m;
+                        }
+                        else if (step.SourceKey.EndsWith("Se_Elm_Light", StringComparison.Ordinal))
+                        {
+                            state.LightAmpAffectedDamage += postArmor;
+                            state.LightAmpUnampedBase += postArmor / m;
+                        }
+                    }
+
                     if (string.IsNullOrEmpty(step.GemTypeName)) continue;
                     int slotId = step.IsGlobal ? SkillSlotIds.Unknown : ExtractSlotFromSourceKey(step.SourceKey);
                     GemEpochStats gs = GetOrCreateGem(state, step.GemTypeName, slotId);
-                    float m = attributions[i].EffectiveMultiplier;
                     if (m > 0.00001f && !float.IsNaN(m) && !float.IsInfinity(m))
                     {
                         gs.AffectedHitDamage += eff;
                         gs.PostArmorAffectedHitDamage += postArmor;
                         gs.AffectedHits++;
                         gs.LogMultiplierSum += Math.Log(m);
+
+                        // S4: Unbiased affected base B_aff = sum(D_h / m_h) for zero-Jensen modifier upgrade estimation.
+                        if (m > 0.001f)
+                        {
+                            float unamped = postArmor / m;
+                            gs.PostArmorAffectedUnampedBase += unamped;
+                            if (!e.Source.IsReactionProc)
+                            {
+                                gs.PostArmorAffectedDirectDamage += postArmor;
+                                gs.PostArmorAffectedDirectUnampedBase += unamped;
+                            }
+                        }
+                    }
+
+                    // S4: Exact post-armor flat bonus counterfactual sum (fixes Gem_C_Talc 2x-5x underestimation).
+                    if (Math.Abs(step.FlatDelta) > 0.0001f)
+                    {
+                        float cfPa = AttributionMath.ComputePostArmorStepCounterfactual(
+                            e.EntryOriginalAmount,
+                            e.EntryFlat,
+                            e.EntryAmp,
+                            e.EntryRed,
+                            e.PreDefenseDamage,
+                            postArmor,
+                            e.Steps,
+                            i);
+                        if (cfPa > 0f && !float.IsNaN(cfPa) && !float.IsInfinity(cfPa))
+                        {
+                            gs.PostArmorFlatCounterfactualSum += cfPa;
+                        }
                     }
                 }
             }
+        }
+
+        private static bool IsFireBurnSource(SourceIdentity src)
+        {
+            if (src == null) return false;
+            if (!string.IsNullOrEmpty(src.SecondaryKey) && src.SecondaryKey.EndsWith("Se_Elm_Fire", StringComparison.Ordinal)) return true;
+            if (!string.IsNullOrEmpty(src.SkillKey) && src.SkillKey.EndsWith("Se_Elm_Fire", StringComparison.Ordinal)) return true;
+            return false;
         }
 
         public void RecordHeal(TelemetryHealEvent e)
@@ -930,6 +1247,11 @@ namespace ShapeOfDreamsSkillControl
                     object baseHp = ReadFieldCached(gem, "_baseMaxHealth");
                     if (baseHp is float && (float)baseHp > 0f) state.ServerRuntimeValues[slotKey + ":baseMaxHp"] = (float)baseHp;
                 }
+                else if (gName == "Gem_E_Domination")
+                {
+                    object gained = ReadFieldCached(gem, "gainedCritAmp");
+                    if (gained is float) state.ServerRuntimeValues[slotKey + ":critAmp"] = (float)gained;
+                }
             }
         }
 
@@ -1024,6 +1346,19 @@ namespace ShapeOfDreamsSkillControl
             try { return f.GetValue(target); } catch { return null; }
         }
 
+        internal void PreRegisterSlot(string playerKey, int slot, string skillKey)
+        {
+            if (string.IsNullOrEmpty(playerKey) || slot == SkillSlotIds.Unknown) return;
+            PlayerEpochState state = GetOrCreate(playerKey);
+            GetOrCreateSlot(state, slot, skillKey);
+        }
+
+        internal void TickPlayerForTest(string playerKey, float now, bool inCombat)
+        {
+            PlayerEpochState state = GetOrCreate(playerKey);
+            TickState(state, now, inCombat, false);
+        }
+
         private static void TickState(PlayerEpochState state, float now, bool inCombat, bool paused)
         {
             if (state.LastTickTime < 0f || now < state.LastTickTime)
@@ -1078,7 +1413,7 @@ namespace ShapeOfDreamsSkillControl
 
         private static GemEpochStats GetOrCreateGem(PlayerEpochState state, string gemTypeName, int slot)
         {
-            string key = slot == SkillSlotIds.Unknown ? (gemTypeName + "@global") : (gemTypeName + "@slot:" + slot);
+            string key = GemEpochKey(gemTypeName, slot);
             GemEpochStats g;
             if (!state.Gems.TryGetValue(key, out g))
             {

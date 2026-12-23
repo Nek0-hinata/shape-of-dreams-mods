@@ -163,14 +163,22 @@ namespace ShapeOfDreamsSkillControl
             }
             else if (isHybrid)
             {
-                // Enhancement #7: For true hybrid skills (damage enemies + heal/shield allies),
+                // Enhancement #7 + A3: For true hybrid skills (damage enemies + heal/shield allies),
                 // redirect to an injured ally/self ONLY when below HybridAllyHealThreshold; otherwise hit enemies normally!
                 bool selfCleanse = config.PreferSelfForCleanse && MatchesAny(techLabel, config.SelfSkillKeywords);
                 if (selfCleanse && !isDirectional && IsUsefulCandidate(trigger, configIndex, owner, owner))
                 {
-                    replacement = owner;
+                    if (HasCleansableNegativeEffect(owner))
+                    {
+                        replacement = owner;
+                    }
+                    else
+                    {
+                        Entity afflictedAlly = ChooseAfflictedAlly(trigger, configIndex, owner);
+                        if (afflictedAlly != null) replacement = afflictedAlly;
+                    }
                 }
-                else
+                if (replacement == null)
                 {
                     Entity injured = ChooseFriendlyTarget(trigger, configIndex, owner, config, !isDirectional, true);
                     if (injured == null || injured.normalizedHealth >= config.HybridAllyHealThreshold)
@@ -187,7 +195,17 @@ namespace ShapeOfDreamsSkillControl
                 {
                     if (!isDirectional && IsUsefulCandidate(trigger, configIndex, owner, owner))
                     {
-                        replacement = owner;
+                        // A3: If owner has a cleansable negative effect, cleanse self first;
+                        // if owner is clean and a teammate is CC'd/debuffed, yield to rescue the teammate!
+                        if (HasCleansableNegativeEffect(owner))
+                        {
+                            replacement = owner;
+                        }
+                        else
+                        {
+                            Entity afflictedAlly = ChooseAfflictedAlly(trigger, configIndex, owner);
+                            replacement = afflictedAlly != null ? afflictedAlly : owner;
+                        }
                     }
                 }
                 if (replacement == null)
@@ -201,18 +219,51 @@ namespace ShapeOfDreamsSkillControl
             if (!forceSelf && isDirectional && replacement == owner) return;
 
             Entity oldTarget = info.target;
-            bool pointChanged = Vector3.Distance(info.point, replacement.position) > 0.05f;
+            Vector3 desiredPoint = replacement.position;
+            float desiredAngle = info.angle;
+            bool hasDesiredAngle = false;
+
+            // A3: Predictive leading for moving allies on Arrow/Cone/Point casts using native GetPredictedCastInfoToTarget!
+            if (replacement != owner && tc != null
+                && (tc.castMethod.type == CastMethodType.Arrow
+                    || tc.castMethod.type == CastMethodType.Cone
+                    || tc.castMethod.type == CastMethodType.Point))
+            {
+                try
+                {
+                    CastInfo pred = trigger.GetPredictedCastInfoToTarget(replacement);
+                    if (!float.IsNaN(pred.point.x) && !float.IsNaN(pred.point.z) && !float.IsNaN(pred.angle)
+                        && Vector3.Distance(pred.point, replacement.position) <= 18f)
+                    {
+                        desiredPoint = pred.point;
+                        desiredAngle = pred.angle;
+                        hasDesiredAngle = true;
+                    }
+                }
+                catch
+                {
+                }
+            }
+
+            bool pointChanged = Vector3.Distance(info.point, desiredPoint) > 0.05f;
             if (oldTarget == replacement && !pointChanged) return;
 
             info.caster = owner;
             info.target = replacement;
-            info.point = replacement.position;
+            info.point = desiredPoint;
             if (replacement != owner)
             {
-                Vector3 delta = replacement.position - owner.position;
-                if (delta.sqrMagnitude > 0.0004f)
+                if (hasDesiredAngle)
                 {
-                    info.angle = CastInfo.GetAngle(delta);
+                    info.angle = desiredAngle;
+                }
+                else
+                {
+                    Vector3 delta = desiredPoint - owner.position;
+                    if (delta.sqrMagnitude > 0.0004f)
+                    {
+                        info.angle = CastInfo.GetAngle(delta);
+                    }
                 }
             }
 
@@ -448,6 +499,109 @@ namespace ShapeOfDreamsSkillControl
             return PickBestCandidate(trigger, configIndex, owner, summons, preferLowHp);
         }
 
+        private static Entity ChooseAfflictedAlly(AbilityTrigger trigger, int configIndex, Entity owner)
+        {
+            List<Entity> allies = new List<Entity>();
+            try
+            {
+                if (DewPlayer.gamePlayers != null)
+                {
+                    for (int i = 0; i < DewPlayer.gamePlayers.Count; i++)
+                    {
+                        DewPlayer player = DewPlayer.gamePlayers[i];
+                        if (player == null) continue;
+                        Entity ent = player.hero ?? player.controllingEntity;
+                        if (ent == null || ent == owner) continue;
+                        if (!IsUsefulCandidate(trigger, configIndex, owner, ent)) continue;
+                        AddCandidate(allies, ent);
+                    }
+                }
+            }
+            catch { }
+
+            if (allies.Count == 0) return null;
+
+            bool[] hasDebuff = new bool[allies.Count];
+            bool[] hasHardCc = new bool[allies.Count];
+            float[] allyHp = new float[allies.Count];
+            for (int i = 0; i < allies.Count; i++)
+            {
+                hasDebuff[i] = HasCleansableNegativeEffect(allies[i]);
+                hasHardCc[i] = HasHardCrowdControl(allies[i]);
+                allyHp[i] = allies[i].normalizedHealth;
+            }
+
+            int pick = AutoCastTargetingRules.SelectCleanseCandidateIndex(false, hasDebuff, hasHardCc, allyHp);
+            return (pick >= 0 && pick < allies.Count) ? allies[pick] : null;
+        }
+
+        /// <summary>
+        /// A3: IL-verified cleanse predicate matching Ai_E_MassCleanse::OnCreate.
+        /// </summary>
+        internal static bool HasCleansableNegativeEffect(Entity entity)
+        {
+            if (entity == null || entity.Status == null) return false;
+            try
+            {
+                EntityStatus st = entity.Status;
+                if (st.hasStun || st.hasRoot || st.hasSilence || st.hasSlow || st.hasBlind || st.hasCripple || st.hasArmorReduction)
+                {
+                    return true;
+                }
+                if (st.statusEffects != null)
+                {
+                    for (int i = 0; i < st.statusEffects.Count; i++)
+                    {
+                        StatusEffect se = st.statusEffects[i];
+                        if (se == null || ActorCheck.IsNullOrInactive(se)) continue;
+                        if (se is CurseStatusEffect || se.isCleansable || se is ElementalStatusEffect) return true;
+                        Se_GenericEffectContainer container = se as Se_GenericEffectContainer;
+                        if (container != null && container.effect != null && ((uint)container.effect.mask & 1179897u) != 0u)
+                        {
+                            return true;
+                        }
+                        if (string.Equals(se.GetType().Name, "Se_MirageSkin_Delusion_Delusional", StringComparison.Ordinal))
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+            catch
+            {
+            }
+            return false;
+        }
+
+        private static bool HasHardCrowdControl(Entity entity)
+        {
+            if (entity == null || entity.Status == null) return false;
+            try
+            {
+                EntityStatus st = entity.Status;
+                return st.hasStun || st.hasRoot || st.hasSilence;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static float GetNormalizedShield(Entity entity)
+        {
+            if (entity == null || entity.Status == null) return 0f;
+            try
+            {
+                float maxHp = entity.Status.maxHealth;
+                if (maxHp <= 0.01f) return 0f;
+                return Math.Max(0f, entity.Status.currentShield / maxHp);
+            }
+            catch
+            {
+                return 0f;
+            }
+        }
+
         private static Entity PickBestCandidate(
             AbilityTrigger trigger,
             int configIndex,
@@ -456,18 +610,26 @@ namespace ShapeOfDreamsSkillControl
             bool preferLowestHealth)
         {
             Entity best = null;
-            float bestScore = float.MaxValue;
+            float bestHp = float.MaxValue;
+            float bestShield = float.MaxValue;
+            float bestDist = float.MaxValue;
+
             for (int i = 0; i < candidates.Count; i++)
             {
                 Entity candidate = candidates[i];
                 if (!IsUsefulCandidate(trigger, configIndex, owner, candidate)) continue;
-                float score = preferLowestHealth
-                    ? candidate.normalizedHealth
-                    : Vector3.Distance(owner.position, candidate.position);
-                if (score < bestScore)
+
+                float hp = candidate.normalizedHealth;
+                float shieldRatio = GetNormalizedShield(candidate);
+                float dist = Vector3.Distance(owner.position, candidate.position);
+
+                if (best == null || AutoCastTargetingRules.CompareFriendlyCandidates(
+                    hp, shieldRatio, dist, bestHp, bestShield, bestDist, preferLowestHealth) < 0)
                 {
-                    bestScore = score;
                     best = candidate;
+                    bestHp = hp;
+                    bestShield = shieldRatio;
+                    bestDist = dist;
                 }
             }
             return best;
@@ -571,6 +733,67 @@ namespace ShapeOfDreamsSkillControl
             if (!config.AutoCastServerOnly) return true;
             try { return NetworkServer.active || !NetworkClient.active; }
             catch { return true; }
+        }
+    }
+
+    /// <summary>
+    /// A3: Pure-C# friendly targeting rules (cleanse-yield and full-HP shield/distance tie-breaker), unit-testable without Unity.
+    /// </summary>
+    public static class AutoCastTargetingRules
+    {
+        /// <summary>
+        /// Returns -1 if owner should cleanse self (or no afflicted ally exists), or the index [0..N-1] of the highest-priority
+        /// afflicted ally to rescue (prioritizing Hard CC first, then lowest normalized HP).
+        /// </summary>
+        public static int SelectCleanseCandidateIndex(bool selfHasDebuff, bool[] allyHasDebuff, bool[] allyHasHardCc, float[] allyHp)
+        {
+            if (selfHasDebuff || allyHasDebuff == null || allyHasDebuff.Length == 0) return -1;
+
+            int bestIdx = -1;
+            bool bestHardCc = false;
+            float bestHp = float.MaxValue;
+
+            for (int i = 0; i < allyHasDebuff.Length; i++)
+            {
+                if (!allyHasDebuff[i]) continue;
+                bool hardCc = allyHasHardCc != null && i < allyHasHardCc.Length && allyHasHardCc[i];
+                float hp = (allyHp != null && i < allyHp.Length) ? allyHp[i] : 1f;
+
+                if (bestIdx < 0
+                    || (hardCc && !bestHardCc)
+                    || (hardCc == bestHardCc && hp < bestHp - 0.005f))
+                {
+                    bestIdx = i;
+                    bestHardCc = hardCc;
+                    bestHp = hp;
+                }
+            }
+            return bestIdx;
+        }
+
+        /// <summary>
+        /// Compares candidate A vs B (&lt; 0 means A is preferred).
+        /// When preferLowestHealth is true: lowest HP first; on tie within 1%, lower shield ratio wins; then closer distance.
+        /// </summary>
+        public static int CompareFriendlyCandidates(
+            float hpA,
+            float shieldRatioA,
+            float distA,
+            float hpB,
+            float shieldRatioB,
+            float distB,
+            bool preferLowestHealth)
+        {
+            if (preferLowestHealth)
+            {
+                if (Math.Abs(hpA - hpB) > 0.01f) return hpA < hpB ? -1 : 1;
+                if (Math.Abs(shieldRatioA - shieldRatioB) > 0.01f) return shieldRatioA < shieldRatioB ? -1 : 1;
+                if (Math.Abs(distA - distB) > 0.05f) return distA < distB ? -1 : 1;
+                return 0;
+            }
+            if (Math.Abs(distA - distB) > 0.05f) return distA < distB ? -1 : 1;
+            if (Math.Abs(hpA - hpB) > 0.01f) return hpA < hpB ? -1 : 1;
+            return shieldRatioA < shieldRatioB ? -1 : (shieldRatioA > shieldRatioB ? 1 : 0);
         }
     }
 }

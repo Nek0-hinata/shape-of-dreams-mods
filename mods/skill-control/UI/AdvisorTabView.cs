@@ -269,7 +269,23 @@ namespace ShapeOfDreamsSkillControl
                     sv.Root.SetActive(true);
                     sv.Root.transform.SetSiblingIndex(sib++);
                     UiFactory.ApplyIcon(sv.IconBorder, sv.Icon, sv.Glyph, UiIconCache.ResolveGem(sw.GemTypeKey, hero));
-                    if (sw.IsTwoWaySwap && !string.IsNullOrEmpty(sw.SwapBackGemDisplayName))
+                    if (sw.IsCycleSwap && sw.CycleSteps != null && sw.CycleSteps.Count >= 2)
+                    {
+                        StringBuilder csb = new StringBuilder(128);
+                        for (int c = 0; c < sw.CycleSteps.Count; c++)
+                        {
+                            SocketCycleStep st = sw.CycleSteps[c];
+                            if (c > 0) csb.Append("  |  ");
+                            csb.Append(st.GemDisplayName)
+                                .Append(" [").Append(SkillSlotIds.Label(st.FromSlot))
+                                .Append("→").Append(SkillSlotIds.Label(st.ToSlot)).Append(']');
+                        }
+                        sv.Title.enableAutoSizing = true;
+                        sv.Title.fontSizeMin = 9f;
+                        sv.Title.fontSizeMax = 12.5f;
+                        sv.Title.text = csb.ToString();
+                    }
+                    else if (sw.IsTwoWaySwap && !string.IsNullOrEmpty(sw.SwapBackGemDisplayName))
                     {
                         sv.Title.text = string.Format(
                             "{0} [{1}] <-> {2} [{3}]",

@@ -324,6 +324,100 @@ namespace ShapeOfDreamsSkillControl
         }
     }
 
+    [HarmonyPatch]
+    internal static class CharcoalProjectileScalingPatch
+    {
+        private static readonly FieldInfo StrengthField = AccessTools.Field(typeof(Ai_Gem_C_Charcoal_Projectile), "_strength");
+
+        private static MethodBase TargetMethod()
+        {
+            return AccessTools.Method(typeof(Ai_Gem_C_Charcoal_Projectile), "OnEntity", new[] { typeof(Projectile.EntityHit) });
+        }
+
+        private static void Prefix(Ai_Gem_C_Charcoal_Projectile __instance, Projectile.EntityHit __0, out ScalingCapture __state)
+        {
+            __state = null;
+            if (__instance == null || __0.entity == null) return;
+            bool isBurning = __0.entity.Status != null && __0.entity.Status.fireStack > 0;
+            ScalingValue sv = isBurning ? __instance.fireDamage : __instance.normalDamage;
+            float extra = 1f;
+            if (isBurning && StrengthField != null)
+            {
+                try
+                {
+                    object val = StrengthField.GetValue(__instance);
+                    if (val is float) extra = (float)val;
+                }
+                catch { }
+            }
+            __state = TelemetryRuntime.BeginScalingCapture(__instance, sv, __instance.statEntity, __instance.effectiveLevel, extra);
+        }
+
+        private static Exception Finalizer(Exception __exception, ScalingCapture __state)
+        {
+            TelemetryRuntime.EndScalingCapture(__state);
+            return __exception;
+        }
+    }
+
+    [HarmonyPatch(typeof(Gem), "GetValue", new[] { typeof(ScalingValue) })]
+    internal static class GemGetValueScalingPatch
+    {
+        private static void Postfix(Gem __instance, ScalingValue __0, float __result)
+        {
+            if (__instance == null || __instance.netIdentity == null || __instance.owner == null) return;
+
+            Gem_C_Responsibility resp = __instance as Gem_C_Responsibility;
+            if (resp != null)
+            {
+                if (SameScaling(__0, resp.totalDamage))
+                {
+                    TelemetryRuntime.RecordGemBypassScaling(__instance, __0, __instance.owner, __instance.effectiveLevel, 1f, __result, true);
+                }
+                return;
+            }
+
+            Gem_E_Twilight twi = __instance as Gem_E_Twilight;
+            if (twi != null)
+            {
+                if (SameScaling(__0, twi.dmgPerStack))
+                {
+                    TelemetryRuntime.RecordGemBypassScaling(__instance, __0, __instance.owner, __instance.effectiveLevel, 1f, __result, false);
+                }
+                return;
+            }
+
+            Gem_R_Frost frost = __instance as Gem_R_Frost;
+            if (frost != null)
+            {
+                if (SameScaling(__0, frost.damageRatio))
+                {
+                    float maxHp = __instance.owner.Status != null ? __instance.owner.Status.maxHealth : 1f;
+                    TelemetryRuntime.RecordGemBypassScaling(__instance, __0, __instance.owner, __instance.effectiveLevel, maxHp, __result * maxHp, false);
+                }
+            }
+        }
+
+        private static bool SameScaling(ScalingValue a, ScalingValue b)
+        {
+            return Math.Abs(a.baseValue - b.baseValue) < 1e-5f
+                && Math.Abs(a.adFactor - b.adFactor) < 1e-5f
+                && Math.Abs(a.apFactor - b.apFactor) < 1e-5f
+                && Math.Abs(a.lvlFactor - b.lvlFactor) < 1e-5f
+                && Math.Abs(a.addedHpFactor - b.addedHpFactor) < 1e-5f
+                && a.leveling == b.leveling;
+        }
+    }
+
+    [HarmonyPatch(typeof(AbilityTrigger), "OnCastComplete", new[] { typeof(int), typeof(CastInfo) })]
+    internal static class AbilityCastCompletePatch
+    {
+        private static void Postfix(AbilityTrigger __instance, int __0)
+        {
+            TelemetryRuntime.RecordCastComplete(__instance, __0);
+        }
+    }
+
     [HarmonyPatch(typeof(Actor), "InvokeOnDoHeal", new[] { typeof(EventInfoHeal) })]
     internal static class HealEventPatch
     {

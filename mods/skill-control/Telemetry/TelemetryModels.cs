@@ -189,6 +189,16 @@ namespace ShapeOfDreamsSkillControl
         public bool IsGlobal;
     }
 
+    public enum ProcCadenceBucket
+    {
+        Direct = 0,
+        RatioChain = 1,
+        CastUncappedProc = 2,
+        IcdCappedProc = 3,
+        BasicAttackProc = 4,
+        GlobalPeriodicOrBurn = 5,
+    }
+
     public sealed class SourceIdentity
     {
         public string PlayerKey;
@@ -211,6 +221,7 @@ namespace ShapeOfDreamsSkillControl
 
         public bool IsAmountDerived;
         public bool IsReactionProc;
+        public ProcCadenceBucket ProcBucket;
 
         private string _cachedRowKey;
         private string _cachedRootRowKey;
@@ -228,6 +239,7 @@ namespace ShapeOfDreamsSkillControl
             RootSkillKey = "unknown";
             RootSkillName = "Unknown";
             RootSkillSlot = SkillSlotIds.Unknown;
+            ProcBucket = ProcCadenceBucket.Direct;
         }
 
         public string RowKey

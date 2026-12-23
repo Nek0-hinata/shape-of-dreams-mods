@@ -35,6 +35,22 @@ namespace ShapeOfDreamsSkillControl
                 : (current + "\n\n" + Marker + block);
         }
 
+        public static void AppendToTmp(TMPro.TextMeshProUGUI tmp, string block)
+        {
+            if (tmp == null) return;
+            string current = tmp.text ?? string.Empty;
+            int idx = current.IndexOf(Marker, StringComparison.Ordinal);
+            if (idx >= 0) current = current.Substring(0, idx).TrimEnd();
+            if (string.IsNullOrWhiteSpace(block))
+            {
+                tmp.text = current;
+                return;
+            }
+            tmp.text = string.IsNullOrWhiteSpace(current)
+                ? (Marker + block)
+                : (current + "\n" + Marker + block);
+        }
+
         /// <summary>
         /// Gates out non-gameplay tooltips: End-of-Run Result screen, Chat/Encyclopedia RAW, and Lobby Dejavu.
         /// </summary>
@@ -446,6 +462,32 @@ namespace ShapeOfDreamsSkillControl
                 DewPlayer ownerPlayer = TooltipMarkerHelper.ResolveOwnerPlayer(gem.owner, objs);
                 ImpactReport report = mod.Predictor.InspectGem(ownerPlayer, gem);
                 TooltipMarkerHelper.Append(__instance, TooltipRenderer.Render(report));
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(UI_InGame_FloatingWindow_Chaos_Item), "UpdateContent", new[] { typeof(ChaosReward), typeof(int) })]
+    internal static class ChaosItemTooltipPatch
+    {
+        private static void Postfix(UI_InGame_FloatingWindow_Chaos_Item __instance, ChaosReward d)
+        {
+            ShapeOfDreamsSkillControl mod = ShapeOfDreamsSkillControl.Instance;
+            if (mod == null || mod.Config == null || !mod.Config.ShowUpgradeImpactPreview || mod.Predictor == null) return;
+            if (__instance == null || __instance.descText == null) return;
+
+            try
+            {
+                DewPlayer player = DewPlayer.local;
+                if (player == null || player.hero == null) return;
+                ImpactReport report = mod.Predictor.PredictChaosReward(player, d);
+                string block = TooltipRenderer.RenderChaosReward(report);
+                if (!string.IsNullOrEmpty(block))
+                {
+                    TooltipMarkerHelper.AppendToTmp(__instance.descText, block);
+                }
             }
             catch
             {

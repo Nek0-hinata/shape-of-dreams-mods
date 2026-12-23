@@ -18,6 +18,23 @@ namespace ShapeOfDreamsSkillControl
             "Gem_E_Flexibility",
         };
 
+        private static readonly HashSet<string> BasicAttackProcGems = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "Gem_E_Crimson",
+            "Gem_R_Shock",
+            "Gem_E_Fangs",
+            "Gem_L_Embertail",
+        };
+
+        private static readonly HashSet<string> GlobalPeriodicProcGems = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "Gem_R_Spiral",
+            "Gem_R_Snow",
+            "Gem_E_Reflex",
+            "Gem_C_Vengeance",
+            "Gem_U_GlacialCore",
+        };
+
         private static readonly Dictionary<Type, Func<object, Actor>[]> ActorGetterCache =
             new Dictionary<Type, Func<object, Actor>[]>();
 
@@ -133,7 +150,16 @@ namespace ShapeOfDreamsSkillControl
             {
                 gem = FindLatestGemFromChain(chain);
             }
-            if (skill == null && gem != null)
+
+            string gemTypeName = gem != null ? gem.GetType().Name : string.Empty;
+            bool isBasicAttackGemProc = gem != null && skill == null && BasicAttackProcGems.Contains(gemTypeName);
+            bool isGlobalPeriodicGemProc = gem != null && skill == null
+                && !isBasicAttackGemProc
+                && (GlobalPeriodicProcGems.Contains(gemTypeName) || GemRegistry.IsGlobalOnly(gemTypeName));
+
+            // S5: Never assign global-only or global-hook proc gems (Spiral, Snow, Shock, Crimson, Reflex,
+            // Vengeance blades, GlacialCore shards, Fangs/Embertail attack procs) to whatever skill slot they sit in!
+            if (skill == null && gem != null && !isBasicAttackGemProc && !isGlobalPeriodicGemProc)
             {
                 try { skill = gem.skill; } catch { }
             }
@@ -152,11 +178,17 @@ namespace ShapeOfDreamsSkillControl
                 result.SkillLevel = SafeSkillLevel(skill);
                 result.SkillSlot = SafeSkillSlot(skill);
             }
-            else if (isBasicAttack)
+            else if (isBasicAttack || isBasicAttackGemProc)
             {
                 result.SkillKey = "builtin:basic_attack";
                 result.SkillName = Loc.T("普通攻击", "Basic attack");
                 result.SkillSlot = SkillSlotIds.BasicAttack;
+            }
+            else if (isGlobalPeriodicGemProc)
+            {
+                result.SkillKey = TypeKey(gem.GetType());
+                result.SkillName = LocalizeGem(gem);
+                result.SkillSlot = SkillSlotIds.Unknown;
             }
             else if (isMonsterSource)
             {
@@ -229,11 +261,24 @@ namespace ShapeOfDreamsSkillControl
             }
 
             SkillTrigger rootSkill = FindRootSkillFromChain(chain);
-            if (rootSkill == null)
+            if (rootSkill == null && !isBasicAttackGemProc && !isGlobalPeriodicGemProc)
             {
                 rootSkill = skill;
             }
-            if (rootSkill != null)
+            if (isGlobalPeriodicGemProc && rootSkill == null)
+            {
+                result.RootSkillKey = result.SkillKey;
+                result.RootSkillConfigIndex = 0;
+                result.RootSkillName = result.SkillName;
+                result.RootSkillSlot = SkillSlotIds.Unknown;
+            }
+            else if (isBasicAttackGemProc && rootSkill == null)
+            {
+                result.RootSkillKey = "builtin:basic_attack";
+                result.RootSkillName = Loc.T("普通攻击", "Basic attack");
+                result.RootSkillSlot = SkillSlotIds.BasicAttack;
+            }
+            else if (rootSkill != null)
             {
                 result.RootSkillKey = TypeKey(rootSkill.GetType());
                 result.RootSkillConfigIndex = SafeSkillConfigIndex(rootSkill);
@@ -295,6 +340,40 @@ namespace ShapeOfDreamsSkillControl
                 && FindActor<SkillTrigger>(status) == skill;
 
             result.IsReactionProc = isGemSource || hasChainActors || (status != null && !isSkillOwnedStatus);
+
+            // S5 4-bucket cadence classification for exact CDR / AttackSpeed / FireAmp attribution.
+            if (!result.IsReactionProc)
+            {
+                result.ProcBucket = ProcCadenceBucket.Direct;
+            }
+            else if (status is ElementalStatusEffect)
+            {
+                result.ProcBucket = ProcCadenceBucket.GlobalPeriodicOrBurn;
+            }
+            else if (isGlobalPeriodicGemProc)
+            {
+                result.ProcBucket = ProcCadenceBucket.GlobalPeriodicOrBurn;
+            }
+            else if (isBasicAttackGemProc || result.RootSkillSlot == SkillSlotIds.BasicAttack)
+            {
+                result.ProcBucket = isAmountDerived ? ProcCadenceBucket.RatioChain : ProcCadenceBucket.BasicAttackProc;
+            }
+            else if (isAmountDerived)
+            {
+                result.ProcBucket = ProcCadenceBucket.RatioChain;
+            }
+            else
+            {
+                GemDescriptor gDesc = !string.IsNullOrEmpty(gemTypeName) ? GemRegistry.GetDescriptor(gemTypeName) : null;
+                if (gDesc != null && gDesc.InternalCooldownSeconds > 0.1f)
+                {
+                    result.ProcBucket = ProcCadenceBucket.IcdCappedProc;
+                }
+                else
+                {
+                    result.ProcBucket = ProcCadenceBucket.CastUncappedProc;
+                }
+            }
             return result;
         }
 
@@ -841,7 +920,7 @@ namespace ShapeOfDreamsSkillControl
             return null;
         }
 
-        private static Gem FindLatestGemFromChain(ReactionChain chain)
+        internal static Gem FindLatestGemFromChain(ReactionChain chain)
         {
             List<Actor> actors = GetChainActors(chain);
             if (actors == null || actors.Count == 0) return null;

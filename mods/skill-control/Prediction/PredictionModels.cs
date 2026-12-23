@@ -113,6 +113,16 @@ namespace ShapeOfDreamsSkillControl
         public ImpactReport Report;
     }
 
+    public sealed class SocketCycleStep
+    {
+        public string GemTypeKey;
+        public string GemDisplayName;
+        public int FromSlot;
+        public int ToSlot;
+        public string FromSkillName;
+        public string ToSkillName;
+    }
+
     public sealed class SocketSwapRecommendation
     {
         public string GemTypeKey;
@@ -127,6 +137,9 @@ namespace ShapeOfDreamsSkillControl
         public bool IsTwoWaySwap;
         public string SwapBackGemTypeKey;
         public string SwapBackGemDisplayName;
+
+        public bool IsCycleSwap;
+        public readonly List<SocketCycleStep> CycleSteps = new List<SocketCycleStep>();
     }
 
     public sealed class GroundGemAdvice
@@ -137,6 +150,7 @@ namespace ShapeOfDreamsSkillControl
         public int BestSlot;
         public string BestSkillName;
         public float BestBuildDpsPercent;
+        public float? GlobalBuildDpsPercent;
         public int RunnerUpSlot;
         public string RunnerUpSkillName;
         public float RunnerUpBuildDpsPercent;

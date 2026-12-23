@@ -185,9 +185,27 @@ namespace ShapeOfDreamsSkillControl
             else if (advice.IsGlobal)
             {
                 sb.Append("<color=").Append(Accent).Append("><b>")
-                    .Append(Loc.T("最佳镶嵌槽位", "Best Socket"))
+                    .Append(Loc.T("全局精粹预估", "Global Essence Impact"))
                     .Append("</b></color>");
-                sb.Append('\n').Append(advice.StatSummary ?? Loc.T("全局生效（任意槽位均可）", "Global effect (any socket)"));
+                if (advice.GlobalBuildDpsPercent.HasValue)
+                {
+                    sb.Append(" <size=80%><color=").Append(Muted).Append(">[")
+                        .Append(advice.IsCalibrated ? Loc.T("实战校准", "Calibrated") : Loc.T("理论预估", "Cold-start"))
+                        .Append("]</color></size>");
+                    float gPct = advice.GlobalBuildDpsPercent.Value;
+                    sb.Append('\n').Append(Loc.T("整套 DPS ", "Build DPS "))
+                        .Append("<color=").Append(PercentColor(gPct)).Append("><b>")
+                        .Append(gPct.ToString("+0.#;-0.#;0")).Append("%</b></color>");
+                    if (!string.IsNullOrEmpty(advice.StatSummary))
+                    {
+                        sb.Append("  <size=84%><color=").Append(Muted).Append(">(")
+                            .Append(advice.StatSummary).Append(")</color></size>");
+                    }
+                }
+                else
+                {
+                    sb.Append('\n').Append(advice.StatSummary ?? Loc.T("全局生效（任意槽位均可）", "Global effect (any socket)"));
+                }
             }
             else if (advice.BestSlot != SkillSlotIds.Unknown)
             {
@@ -253,6 +271,57 @@ namespace ShapeOfDreamsSkillControl
                 sb.Append("</color></size>");
             }
 
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// A2: Compact 1-2 line Chaos Altar card projection (fits cleanly inside UI_InGame_FloatingWindow_Chaos_Item.descText).
+        /// </summary>
+        public static string RenderChaosReward(ImpactReport report)
+        {
+            if (report == null || !report.HasContent) return null;
+            StringBuilder sb = new StringBuilder(160);
+            bool any = false;
+
+            if (report.WholeBuildDpsPercent.HasValue)
+            {
+                float pct = report.WholeBuildDpsPercent.Value;
+                sb.Append("<color=").Append(Accent).Append("><b>")
+                    .Append(Loc.T("整套 DPS ", "Build DPS "))
+                    .Append("</b></color><color=").Append(PercentColor(pct)).Append("><b>")
+                    .Append(pct.ToString("+0.#;-0.#;0")).Append("%</b></color>");
+                any = true;
+            }
+            else if (report.SlotOutputPercent.HasValue)
+            {
+                float pct = report.SlotOutputPercent.Value;
+                sb.Append("<color=").Append(Accent).Append("><b>")
+                    .Append(Loc.T("本槽 ", "Slot "))
+                    .Append("</b></color><color=").Append(PercentColor(pct)).Append("><b>")
+                    .Append(pct.ToString("+0.#;-0.#;0")).Append("%</b></color>");
+                any = true;
+            }
+
+            for (int i = 0; i < report.PrimaryMetrics.Count; i++)
+            {
+                MetricChange pm = report.PrimaryMetrics[i];
+                if (pm == null || !pm.HasChange) continue;
+                if (any) sb.Append("  ·  ");
+                sb.Append("<color=").Append(Positive).Append("><b>")
+                    .Append(pm.Label).Append(' ').Append(pm.RelativePercent.ToString("+0.#;-0.#;0")).Append("%</b></color>");
+                any = true;
+            }
+
+            if (!any) return null;
+
+            sb.Append(" <size=80%><color=").Append(Muted).Append(">[")
+                .Append(report.Mode == PredictionMode.TelemetryCalibrated ? Loc.T("实战校准", "Calibrated") : Loc.T("理论预估", "Cold-start"))
+                .Append("]</color></size>");
+
+            if (report.Notes.Count > 0 && !string.IsNullOrEmpty(report.Notes[0]))
+            {
+                sb.Append("\n<size=84%><color=").Append(Gold).Append(">").Append(report.Notes[0]).Append("</color></size>");
+            }
             return sb.ToString();
         }
 

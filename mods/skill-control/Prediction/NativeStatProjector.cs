@@ -9,6 +9,8 @@ namespace ShapeOfDreamsSkillControl
     {
         public FinalStats Current;
         public FinalStats Next;
+        public float CurrentBonusHealth;
+        public float NextBonusHealth;
         public bool HasAnyStatChange;
     }
 
@@ -37,10 +39,12 @@ namespace ShapeOfDreamsSkillControl
 
             EntityStatus status = hero.Status;
             result.Current = status.finalStats;
+            result.CurrentBonusHealth = GetEffectiveBonusHealth(status, result.Current);
 
             if (IsZeroDelta(delta))
             {
                 result.Next = result.Current;
+                result.NextBonusHealth = result.CurrentBonusHealth;
                 return result;
             }
 
@@ -53,7 +57,9 @@ namespace ShapeOfDreamsSkillControl
             FinalStats simNext = ComputeFinalStatsPure(hero, status, delta, out hasSupersymmetryNext);
 
             result.Next = ApplySimulatedDelta(result.Current, simCurrent, simNext, hasSupersymmetry || hasSupersymmetryNext);
-            result.HasAnyStatChange = HasDifference(result.Current, result.Next);
+            result.NextBonusHealth = CalculateBonusHealth(result.Next.maxHealth, result.Next.maxHealthWithoutBonus, status.bonusStats + delta);
+            result.HasAnyStatChange = HasDifference(result.Current, result.Next)
+                || Math.Abs(result.NextBonusHealth - result.CurrentBonusHealth) > 0.05f;
             return result;
         }
 
@@ -69,8 +75,6 @@ namespace ShapeOfDreamsSkillControl
             int curLvl = Math.Max(1, curQ) + 1;
             int nextLvl = Math.Max(1, nextQ) + 1;
 
-            // Only the 3 essences with quality-scaling permanent StatBonus fields in Dew.Contents.dll:
-            // Gem_L_Perfect, Gem_E_Might, Gem_C_Sulfur.
             if (key == "Gem_L_Perfect")
             {
                 float d;
@@ -91,7 +95,170 @@ namespace ShapeOfDreamsSkillControl
                 float d;
                 if (TryDiff(gem, "fireAmpBonus", curLvl, nextLvl, stats, bonusHp, out d)) delta.fireEffectAmpFlat += d;
             }
+            else if (key == "Gem_E_Domination")
+            {
+                // A2: Raising critAmpMaxValue unlocks extra critAmpFlat when at/near cap (IL verified).
+                float max0, max1;
+                if (NativeExpressionEvaluator.TryReadField(gem, null, "critAmpMaxValue", curLvl, stats, bonusHp, out max0)
+                    && NativeExpressionEvaluator.TryReadField(gem, null, "critAmpMaxValue", nextLvl, stats, bonusHp, out max1)
+                    && max1 > max0 + 0.0001f)
+                {
+                    float gained = ReadGemRuntimeValue(epoch, gem, "critAmp", -1f);
+                    if (gained < 0f)
+                    {
+                        object raw = NativeExpressionEvaluator.ReadFieldPath(gem, "gainedCritAmp");
+                        if (raw is float) gained = (float)raw;
+                        else if (gem.numberDisplay.HasValue) gained = gem.numberDisplay.Value * 0.01f;
+                    }
+                    if (gained >= max0 - 0.015f)
+                    {
+                        delta.critAmpFlat += (max1 - max0);
+                    }
+                }
+            }
+            else if (key == "Gem_L_DivineFaith")
+            {
+                // A2: Raising maxStacks unlocks extra maxHealthFlat = maxHealthPerStack * deltaCap when at/near cap (IL verified).
+                float hpPerStack, max0, max1;
+                if (NativeExpressionEvaluator.TryReadField(gem, null, "maxHealthPerStack", curLvl, stats, bonusHp, out hpPerStack)
+                    && hpPerStack > 0f
+                    && NativeExpressionEvaluator.TryReadField(gem, null, "maxStacks", curLvl, stats, bonusHp, out max0)
+                    && NativeExpressionEvaluator.TryReadField(gem, null, "maxStacks", nextLvl, stats, bonusHp, out max1)
+                    && max1 > max0 + 0.5f)
+                {
+                    float stacks = ReadGemRuntimeValue(epoch, gem, "stack", -1f);
+                    if (stacks < 0f)
+                    {
+                        object raw = NativeExpressionEvaluator.ReadFieldPath(gem, "currentStack");
+                        if (raw is int) stacks = (int)raw;
+                        else if (raw is float) stacks = (float)raw;
+                        else if (gem.numberDisplay.HasValue) stacks = gem.numberDisplay.Value;
+                    }
+                    if (stacks >= max0 - 0.5f)
+                    {
+                        delta.maxHealthFlat += hpPerStack * (max1 - max0);
+                    }
+                }
+            }
             return delta;
+        }
+
+        /// <summary>
+        /// A2: Computes the full permanent global BonusStats gained by equipping an unequipped ground/shop essence
+        /// at the given quality (IL-verified against Dew.Contents.dll OnEquipGem implementations).
+        /// </summary>
+        public static BonusStats ComputeGemEquipStatDelta(Gem gem, Hero hero, int effectiveQ, PlayerEpochSnapshot epoch)
+        {
+            BonusStats delta = new BonusStats();
+            if (gem == null) return delta;
+
+            string key = gem.GetType().Name;
+            EntityStatus status = hero != null ? hero.Status : null;
+            FinalStats stats = status != null ? status.finalStats : default(FinalStats);
+            float bonusHp = GetEffectiveBonusHealth(status, stats);
+            int lvl = Math.Max(1, effectiveQ > 0 ? effectiveQ : gem.quality) + 1;
+
+            float v;
+            if (key == "Gem_L_Perfect")
+            {
+                if (NativeExpressionEvaluator.TryReadField(gem, null, "adAmount", lvl, stats, bonusHp, out v)) delta.attackDamageFlat += v;
+                if (NativeExpressionEvaluator.TryReadField(gem, null, "apAmount", lvl, stats, bonusHp, out v)) delta.abilityPowerFlat += v;
+                if (NativeExpressionEvaluator.TryReadField(gem, null, "healthAmount", lvl, stats, bonusHp, out v)) delta.maxHealthFlat += v;
+                if (NativeExpressionEvaluator.TryReadField(gem, null, "attackSpeedAmount", lvl, stats, bonusHp, out v)) delta.attackSpeedPercentage += v;
+                if (NativeExpressionEvaluator.TryReadField(gem, null, "criticalChanceAmount", lvl, stats, bonusHp, out v)) delta.critChanceFlat += v;
+                if (NativeExpressionEvaluator.TryReadField(gem, null, "skillHasteAmount", lvl, stats, bonusHp, out v)) delta.abilityHasteFlat += v;
+            }
+            else if (key == "Gem_E_Might")
+            {
+                if (NativeExpressionEvaluator.TryReadField(gem, null, "healthBonus", lvl, stats, bonusHp, out v)) delta.maxHealthFlat += v;
+            }
+            else if (key == "Gem_C_Sulfur")
+            {
+                if (NativeExpressionEvaluator.TryReadField(gem, null, "fireAmpBonus", lvl, stats, bonusHp, out v)) delta.fireEffectAmpFlat += v;
+            }
+            else if (key == "Gem_E_Domination")
+            {
+                if (NativeExpressionEvaluator.TryReadField(gem, null, "critChanceBonusAmount", lvl, stats, bonusHp, out v)) delta.critChanceFlat += v;
+                if (NativeExpressionEvaluator.TryReadField(gem, null, "critAmpMaxValue", lvl, stats, bonusHp, out v) && v > 0f)
+                {
+                    // Conservative 50% stacked critAmp estimate for a freshly picked up Domination.
+                    delta.critAmpFlat += v * 0.5f;
+                }
+            }
+            else if (key == "Gem_L_DivineFaith")
+            {
+                float hpPerStack, maxSt;
+                if (NativeExpressionEvaluator.TryReadField(gem, null, "maxHealthPerStack", lvl, stats, bonusHp, out hpPerStack)
+                    && NativeExpressionEvaluator.TryReadField(gem, null, "maxStacks", lvl, stats, bonusHp, out maxSt)
+                    && hpPerStack > 0f && maxSt > 0f)
+                {
+                    delta.maxHealthFlat += hpPerStack * maxSt * 0.5f;
+                }
+            }
+            else if (key == "Gem_E_OurStory_Completed")
+            {
+                if (NativeExpressionEvaluator.TryReadField(gem, null, "statPercentage", lvl, stats, bonusHp, out v))
+                {
+                    delta.attackDamagePercentage += v;
+                    delta.abilityPowerPercentage += v;
+                }
+            }
+            else if (key == "Gem_R_Crucible")
+            {
+                if (NativeExpressionEvaluator.TryReadField(gem, null, "critChanceBonus", lvl, stats, bonusHp, out v))
+                {
+                    delta.critChanceFlat += v;
+                }
+            }
+            else if (key == "Gem_L_MetalCrystal")
+            {
+                // IL verified: Gem_L_MetalCrystal::OnEquipGem checks `newOwner is Hero_Bismuth`.
+                if (hero is Hero_Bismuth
+                    && NativeExpressionEvaluator.TryReadField(gem, null, "healthBonusPercentage", lvl, stats, bonusHp, out v))
+                {
+                    delta.maxHealthPercentage += v;
+                }
+            }
+            return delta;
+        }
+
+        /// <summary>
+        /// A2: Exact IL-verified mapping from Shrine_Chaos.UserCode_CmdChoose to hero BonusStats delta.
+        /// </summary>
+        public static BonusStats MapChaosRewardToBonusStats(ChaosReward reward)
+        {
+            BonusStats delta = new BonusStats();
+            switch (reward.type)
+            {
+                case ChaosRewardType.MaxHealth:
+                    delta.maxHealthFlat += reward.quantity;
+                    break;
+                case ChaosRewardType.AttackDamage:
+                    delta.attackDamageFlat += reward.quantity;
+                    break;
+                case ChaosRewardType.AttackSpeed:
+                    delta.attackSpeedPercentage += reward.quantity;
+                    break;
+                case ChaosRewardType.AbilityPower:
+                    delta.abilityPowerFlat += reward.quantity;
+                    break;
+                case ChaosRewardType.AbilityHaste:
+                    delta.abilityHasteFlat += reward.quantity;
+                    break;
+                case ChaosRewardType.Armor:
+                    delta.armorFlat += reward.quantity;
+                    break;
+            }
+            return delta;
+        }
+
+        private static float ReadGemRuntimeValue(PlayerEpochSnapshot epoch, Gem gem, string suffix, float fallback)
+        {
+            if (epoch == null || epoch.ServerRuntimeValues == null || gem == null) return fallback;
+            int slot = gem.skill != null ? (int)gem.skill.skillType : SkillSlotIds.Unknown;
+            string key = gem.GetType().Name + "@slot:" + slot + ":" + suffix;
+            float val;
+            return epoch.ServerRuntimeValues.TryGetValue(key, out val) ? val : fallback;
         }
 
         /// <summary>

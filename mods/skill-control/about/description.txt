@@ -20,7 +20,7 @@
 [h1]五大实战亮点，条条为实战服务[/h1]
 [list]
 [*][b]把每一滴梦尘和每一枚金币，都花在最赚的地方[/b]
-结合你这局真实的打怪数据自动校准，强化祭坛和金币祭坛悬停即看整套 DPS 提升、单槽提升和每 100 梦尘/金币性价比；自动揪出[b]零成本单向与双向换槽[/b]（挪个精粹或两格互换就能白嫖输出）；根据你背包现有的梦尘余额，直接排出一套[b]多步最优花费路线[/b]；地上和商店精粹自动推荐 #1 / #2 最佳槽位，[b]拖动装备时实时预览收益变化[/b]，捡到同款重复精粹更会直接帮你算清「合并升级」还是「拆解拿梦尘升主力」更赚。
+结合你这局真实的打怪数据自动校准，强化祭坛、金币祭坛与[b]混沌祭坛三选一[/b]悬停/打开即看整套 DPS 提升、单槽提升和每 100 梦尘/金币性价比；自动揪出[b]零成本换槽全局最优[/b]（单向移动、双向对调与 3+ 槽轮换）；根据你背包现有的梦尘余额，直接排出一套[b]多步全局最优花费路线[/b]；地上和商店精粹自动推荐 #1 / #2 最佳槽位（全局属性精粹也直接给出真实整套 % DPS），[b]拖动装备时实时预览收益变化[/b]，捡到同款重复精粹更会直接帮你算清「合并升级」还是「拆解拿梦尘升主力」更赚。
 
 [*][b]谁在真正打输出、谁在拖后腿，一眼看穿[/b]
 清清楚楚拆分每个记忆和[b]普通攻击[/b]的直伤、连锁与精粹额外触发，亮出每个精粹到底帮你放大了多少伤害、还是在暗中减伤拖后腿；顶部构筑雷达自动提示你的构筑主要吃攻强还是吃法强；自动记录 [b]Boss 击杀耗时（TTK）[/b]，工作台顶栏还支持[b]一键复制构筑报告[/b]，打完爽局直接发朋友、写攻略超省事。
@@ -72,7 +72,7 @@ Every Shape of Dreams player knows these moments mid-run:
 
 [h1]5 Highlights Built for Real Runs[/h1]
 [list]
-[*][b]Make Every Drop of Dream Dust & Gold Count[/b]: Calibrates directly to your live combat performance. Shows exact Build DPS %, Dust/Gold value, and #1/N rank at shrines and shops; flags [b]zero-cost 1-way & 2-way socket swaps[/b]; plans a [b]multi-step Dream Dust spending path[/b] from your current dust; previews drag-to-equip gains live; and compares [b]Merge Upgrade vs. Dismantle Dust[/b] on duplicate ground Essences.
+[*][b]Make Every Drop of Dream Dust & Gold Count[/b]: Calibrates directly to your live combat performance. Shows exact Build DPS %, Dust/Gold value, and #1/N rank at shrines, shops, and [b]Chaos Altar 3-choice cards[/b]; finds [b]globally optimal 0-cost socket moves, 2-way swaps & 3+ slot rotations[/b]; plans an exact [b]multi-step Dream Dust spending path[/b] from your current dust; shows real % DPS for global ground/shop Essences; previews drag-to-equip gains live; and compares [b]Merge Upgrade vs. Dismantle Dust[/b] on duplicate ground Essences.
 [*][b]See What Truly Carries Your Build[/b]: Separates direct hits, chains, and Essence procs (including [b]Basic Attacks[/b]); exposes which Essences actually multiply your damage or secretly hold it back; highlights AP vs. AD build scaling and [b]Boss TTK[/b]; plus a [b]1-click Copy Build Report[/b] button for sharing runs with friends or guides.
 [*][b]No More Mystery Deaths[/b]: Captures a [b]last 5-second Death/KO Recap[/b] down to the exact enemy attack, spotlights self-inflicted hits in amber [b][Self][/b], summarizes total Armor & Immunity mitigation, and tracks real effective healing vs. overheal plus [b]shield absorption efficiency[/b].
 [*][b]Smart AutoCast That Never Fights You[/b]: Keeps Bismuth auto-cast, Paranoia triggers, and Mass Cleanse smart in long runs — set an [b]ally HP threshold[/b] for hybrid attack/heal skills so they keep hitting enemies when everyone is healthy and save injured teammates automatically, prioritize self for cleanses and lowest-HP allies for heals, customize rule lists, and rest easy knowing [b]manual casts always take strict priority[/b].

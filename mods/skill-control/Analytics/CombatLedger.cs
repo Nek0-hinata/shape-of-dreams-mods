@@ -779,6 +779,13 @@ namespace ShapeOfDreamsSkillControl
             Epochs.NotifyHeroLoadoutChanged(hero, SafeTime());
         }
 
+        public void RecordCastComplete(Hero hero, int slot)
+        {
+            ModConfig cfg = _config();
+            if (cfg == null || !cfg.EnableCombatInsight || hero == null) return;
+            Epochs.RecordCastComplete(hero, slot, SafeTime());
+        }
+
         public void RecordDamage(TelemetryDamageEvent e)
         {
             ModConfig cfg = _config();

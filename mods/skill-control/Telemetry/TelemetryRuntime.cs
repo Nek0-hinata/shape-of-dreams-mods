@@ -85,8 +85,20 @@ namespace ShapeOfDreamsSkillControl
             public float GameTime;
         }
 
+        private struct GemBypassRingEntry
+        {
+            public Gem Gem;
+            public int Frame;
+            public float GameTime;
+            public float ExpectedAmount;
+            public bool PersistentMultiHit;
+            public bool Used;
+            public ScalingVector Scaling;
+        }
+
         private const int ScalingRingSize = 16;
         private const int OriginRingSize = 12;
+        private const int GemBypassRingSize = 8;
         private const int MaxPooledFrames = 16;
         private const int MaxPooledEvents = 8;
         private const float ElementalApplicatorExpirySeconds = 15f;
@@ -116,6 +128,12 @@ namespace ShapeOfDreamsSkillControl
         [ThreadStatic]
         private static int _originRingCursor;
 
+        [ThreadStatic]
+        private static GemBypassRingEntry[] _gemBypassRing;
+
+        [ThreadStatic]
+        private static int _gemBypassCursor;
+
         private static readonly Dictionary<long, ElementalApplicatorEntry> _elementalApplicators =
             new Dictionary<long, ElementalApplicatorEntry>();
 
@@ -134,6 +152,8 @@ namespace ShapeOfDreamsSkillControl
             _scalingRingCursor = 0;
             _originRing = null;
             _originRingCursor = 0;
+            _gemBypassRing = null;
+            _gemBypassCursor = 0;
             _elementalApplicators.Clear();
             IdentityResolver.ClearCaches();
         }
@@ -148,6 +168,7 @@ namespace ShapeOfDreamsSkillControl
             _scalingCaptures = null;
             _scalingRing = null;
             _originRing = null;
+            _gemBypassRing = null;
             _elementalApplicators.Clear();
             IdentityResolver.ClearCaches();
         }
@@ -361,6 +382,44 @@ namespace ShapeOfDreamsSkillControl
             ring[idx].Used = false;
         }
 
+        public static void RecordGemBypassScaling(
+            Gem gem,
+            ScalingValue sv,
+            Entity statEntity,
+            int level,
+            float extraMultiplier,
+            float expectedAmount,
+            bool persistentMultiHit)
+        {
+            ModConfig cfg = GetEnabledConfig();
+            if (cfg == null || !cfg.TrackFormulaBreakdown || !NetworkServer.active || gem == null) return;
+            ScalingVector vec = ScalingVector.FromScalingValue(sv, statEntity, level, extraMultiplier);
+            if (_gemBypassRing == null) _gemBypassRing = new GemBypassRingEntry[GemBypassRingSize];
+            int idx = _gemBypassCursor;
+            _gemBypassCursor = (idx + 1) % GemBypassRingSize;
+            _gemBypassRing[idx].Gem = gem;
+            _gemBypassRing[idx].Frame = Time.frameCount;
+            _gemBypassRing[idx].GameTime = Time.time;
+            _gemBypassRing[idx].ExpectedAmount = expectedAmount;
+            _gemBypassRing[idx].PersistentMultiHit = persistentMultiHit;
+            _gemBypassRing[idx].Used = false;
+            _gemBypassRing[idx].Scaling = vec;
+        }
+
+        public static void RecordCastComplete(AbilityTrigger trigger, int configIndex)
+        {
+            if (GetEnabledConfig() == null || !NetworkServer.active || _ledger == null || trigger == null) return;
+            SkillTrigger st = trigger as SkillTrigger;
+            if (st == null || st.owner == null) return;
+            try
+            {
+                _ledger.RecordCastComplete(st.owner, (int)st.skillType);
+            }
+            catch
+            {
+            }
+        }
+
         public static ScalingCapture BeginScalingCapture(Actor owner, ScalingValue sv, Entity statEntity, int level, float extraMultiplier)
         {
             ModConfig cfg = GetEnabledConfig();
@@ -402,7 +461,7 @@ namespace ShapeOfDreamsSkillControl
 
             if (cfg.TrackFormulaBreakdown)
             {
-                frame.Scaling = ResolveEntryScaling(dealer, damage.originalAmount);
+                frame.Scaling = ResolveEntryScaling(dealer, chain, damage.originalAmount);
             }
 
             Frames.Push(frame);
@@ -707,7 +766,7 @@ namespace ShapeOfDreamsSkillControl
             }
         }
 
-        private static ScalingVector ResolveEntryScaling(Actor dealer, float entryOriginalAmount)
+        private static ScalingVector ResolveEntryScaling(Actor dealer, ReactionChain chain, float entryOriginalAmount)
         {
             ScalingVector result = default(ScalingVector);
             Stack<ScalingCapture> caps = ScalingCaptures;
@@ -733,6 +792,49 @@ namespace ShapeOfDreamsSkillControl
                     {
                         _scalingRing[idx].Used = true;
                         result = _scalingRing[idx].Scaling;
+                        break;
+                    }
+                }
+            }
+
+            if (!result.HasData && _gemBypassRing != null)
+            {
+                int frame = Time.frameCount;
+                float now = Time.time;
+                Gem chainGem = IdentityResolver.HasChainActors(chain) ? IdentityResolver.FindLatestGemFromChain(chain) : null;
+                for (int offset = 1; offset <= GemBypassRingSize; offset++)
+                {
+                    int idx = (_gemBypassCursor - offset + GemBypassRingSize) % GemBypassRingSize;
+                    GemBypassRingEntry entry = _gemBypassRing[idx];
+                    if (entry.Used || entry.Gem == null || !entry.Scaling.HasData) continue;
+
+                    bool match = false;
+                    if (entry.PersistentMultiHit)
+                    {
+                        // Gem_C_Responsibility yields WaitForSeconds across hits; dealer IS the gem.
+                        if (ReferenceEquals(entry.Gem, dealer) && (now - entry.GameTime) <= 2.5f)
+                        {
+                            match = true;
+                        }
+                    }
+                    else if (entry.Frame == frame)
+                    {
+                        if (ReferenceEquals(entry.Gem, dealer) || ReferenceEquals(entry.Gem, chainGem))
+                        {
+                            match = true;
+                        }
+                        else if (entry.ExpectedAmount > 0.01f
+                            && Math.Abs(entryOriginalAmount - entry.ExpectedAmount) <= Math.Max(0.5f, entry.ExpectedAmount * 0.02f))
+                        {
+                            // Gem_R_Frost dispatches via info.actor with empty chain right after Gem.GetValue(damageRatio).
+                            match = true;
+                        }
+                    }
+
+                    if (match)
+                    {
+                        if (!entry.PersistentMultiHit) _gemBypassRing[idx].Used = true;
+                        result = entry.Scaling;
                         break;
                     }
                 }

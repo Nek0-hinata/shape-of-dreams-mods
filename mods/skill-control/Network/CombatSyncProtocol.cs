@@ -150,7 +150,7 @@ namespace ShapeOfDreamsSkillControl
 
     public static class CombatSyncProtocol
     {
-        public const int ProtocolVersion = 7;
+        public const int ProtocolVersion = 8;
 
         public const byte ReqFullSnapshot = 1;
         public const byte ReqPlayerEpoch = 2;
@@ -263,6 +263,13 @@ namespace ShapeOfDreamsSkillControl
                     w.Write(epoch.TotalBuildPostArmorDamage);
                     w.Write(epoch.TotalBuildHealing);
                     w.Write(epoch.TotalBuildShield);
+                    w.Write(epoch.GlobalPeriodicDamage);
+                    w.Write(epoch.PostArmorGlobalPeriodicDamage);
+                    w.Write(epoch.PostArmorBurnTotal);
+                    w.Write(epoch.DarkAmpAffectedDamage);
+                    w.Write(epoch.DarkAmpUnampedBase);
+                    w.Write(epoch.LightAmpAffectedDamage);
+                    w.Write(epoch.LightAmpUnampedBase);
 
                     int slotCount = epoch.Slots == null ? 0 : epoch.Slots.Count;
                     w.Write(slotCount);
@@ -278,15 +285,20 @@ namespace ShapeOfDreamsSkillControl
                             w.Write(s.DirectDamage);
                             w.Write(s.RatioChainDamage);
                             w.Write(s.IndependentProcDamage);
+                            w.Write(s.IcdProcDamage);
+                            w.Write(s.BurnDamage);
                             w.Write(s.PostArmorDirect);
                             w.Write(s.PostArmorRatioChain);
                             w.Write(s.PostArmorIndependent);
+                            w.Write(s.PostArmorIcdProc);
+                            w.Write(s.PostArmorBurn);
                             w.Write(s.EffectiveHealing);
                             w.Write(s.Overhealing);
                             w.Write(s.ShieldGranted);
                             w.Write(s.DirectHits);
                             w.Write(s.TotalHits);
                             w.Write(s.Crits);
+                            w.Write(s.ObservedCasts);
                             w.Write(s.ScalingSamples);
                             w.Write(s.SumBaseW);
                             w.Write(s.SumLvlW);
@@ -321,12 +333,32 @@ namespace ShapeOfDreamsSkillControl
                             w.Write(g.PostArmorDirectProcChainDamage);
                             w.Write(g.AffectedHitDamage);
                             w.Write(g.PostArmorAffectedHitDamage);
+                            w.Write(g.PostArmorAffectedUnampedBase);
+                            w.Write(g.PostArmorAffectedDirectDamage);
+                            w.Write(g.PostArmorAffectedDirectUnampedBase);
+                            w.Write(g.PostArmorFlatCounterfactualSum);
                             w.Write(g.AffectedHits);
                             w.Write(g.LogMultiplierSum);
                             w.Write(g.EffectiveHealing);
                             w.Write(g.Overhealing);
                             w.Write(g.ShieldGranted);
                             w.Write(g.ProcHits);
+                            w.Write(g.ObservedEffectiveLevel);
+                            w.Write(g.ScalingSamples);
+                            w.Write(g.SumBaseW);
+                            w.Write(g.SumLvlW);
+                            w.Write(g.SumAdW);
+                            w.Write(g.SumApW);
+                            w.Write(g.SumArmorW);
+                            w.Write(g.SumAddedHpW);
+                            w.Write(g.SumCritPctW);
+                            w.Write(g.SumBaseWL);
+                            w.Write(g.SumLvlWL);
+                            w.Write(g.SumAdWL);
+                            w.Write(g.SumApWL);
+                            w.Write(g.SumArmorWL);
+                            w.Write(g.SumAddedHpWL);
+                            w.Write(g.SumCritPctWL);
                         }
                     }
 
@@ -371,6 +403,13 @@ namespace ShapeOfDreamsSkillControl
                 e.TotalBuildPostArmorDamage = r.ReadSingle();
                 e.TotalBuildHealing = r.ReadSingle();
                 e.TotalBuildShield = r.ReadSingle();
+                e.GlobalPeriodicDamage = r.ReadSingle();
+                e.PostArmorGlobalPeriodicDamage = r.ReadSingle();
+                e.PostArmorBurnTotal = r.ReadSingle();
+                e.DarkAmpAffectedDamage = r.ReadSingle();
+                e.DarkAmpUnampedBase = r.ReadSingle();
+                e.LightAmpAffectedDamage = r.ReadSingle();
+                e.LightAmpUnampedBase = r.ReadSingle();
 
                 int slotCount = ReadBoundedCount(r.ReadInt32(), MaxEpochSlots, "epoch slots");
                 for (int i = 0; i < slotCount; i++)
@@ -383,15 +422,20 @@ namespace ShapeOfDreamsSkillControl
                     s.DirectDamage = r.ReadSingle();
                     s.RatioChainDamage = r.ReadSingle();
                     s.IndependentProcDamage = r.ReadSingle();
+                    s.IcdProcDamage = r.ReadSingle();
+                    s.BurnDamage = r.ReadSingle();
                     s.PostArmorDirect = r.ReadSingle();
                     s.PostArmorRatioChain = r.ReadSingle();
                     s.PostArmorIndependent = r.ReadSingle();
+                    s.PostArmorIcdProc = r.ReadSingle();
+                    s.PostArmorBurn = r.ReadSingle();
                     s.EffectiveHealing = r.ReadSingle();
                     s.Overhealing = r.ReadSingle();
                     s.ShieldGranted = r.ReadSingle();
                     s.DirectHits = r.ReadInt32();
                     s.TotalHits = r.ReadInt32();
                     s.Crits = r.ReadInt32();
+                    s.ObservedCasts = r.ReadInt32();
                     s.ScalingSamples = r.ReadInt32();
                     s.SumBaseW = r.ReadDouble();
                     s.SumLvlW = r.ReadDouble();
@@ -423,12 +467,32 @@ namespace ShapeOfDreamsSkillControl
                     g.PostArmorDirectProcChainDamage = r.ReadSingle();
                     g.AffectedHitDamage = r.ReadSingle();
                     g.PostArmorAffectedHitDamage = r.ReadSingle();
+                    g.PostArmorAffectedUnampedBase = r.ReadSingle();
+                    g.PostArmorAffectedDirectDamage = r.ReadSingle();
+                    g.PostArmorAffectedDirectUnampedBase = r.ReadSingle();
+                    g.PostArmorFlatCounterfactualSum = r.ReadSingle();
                     g.AffectedHits = r.ReadInt32();
                     g.LogMultiplierSum = r.ReadDouble();
                     g.EffectiveHealing = r.ReadSingle();
                     g.Overhealing = r.ReadSingle();
                     g.ShieldGranted = r.ReadSingle();
                     g.ProcHits = r.ReadInt32();
+                    g.ObservedEffectiveLevel = r.ReadInt32();
+                    g.ScalingSamples = r.ReadInt32();
+                    g.SumBaseW = r.ReadDouble();
+                    g.SumLvlW = r.ReadDouble();
+                    g.SumAdW = r.ReadDouble();
+                    g.SumApW = r.ReadDouble();
+                    g.SumArmorW = r.ReadDouble();
+                    g.SumAddedHpW = r.ReadDouble();
+                    g.SumCritPctW = r.ReadDouble();
+                    g.SumBaseWL = r.ReadDouble();
+                    g.SumLvlWL = r.ReadDouble();
+                    g.SumAdWL = r.ReadDouble();
+                    g.SumApWL = r.ReadDouble();
+                    g.SumArmorWL = r.ReadDouble();
+                    g.SumAddedHpWL = r.ReadDouble();
+                    g.SumCritPctWL = r.ReadDouble();
                     e.Gems[g.GemKey] = g;
                 }
 

@@ -254,6 +254,21 @@
     "pl-PL": "Silnik telemetrii i predykcji {0} gotowy.",
     "tr-TR": "{0} telemetri ve tahmin motoru hazır."
   },
+  "{0}槽轮换达全局最优\u001f{0}-slot rotation reaches global optimum": {
+    "en-US": "{0}-slot rotation reaches global optimum",
+    "zh-CN": "{0}槽轮换达全局最优",
+    "zh-TW": "{0}槽輪換達全局最優",
+    "ja-JP": "{0}枠ローテーションで全体最適",
+    "ko-KR": "{0}슬롯 순환으로 전역 최적 달성",
+    "ru-RU": "Ротация {0} слотов даёт глобальный оптимум",
+    "de-DE": "{0}-Slot-Rotation erreicht globales Optimum",
+    "fr-FR": "Rotation sur {0} emplacements : optimum global",
+    "es-MX": "Rotación de {0} ranuras alcanza el óptimo global",
+    "it-IT": "Rotazione a {0} slot: ottimo globale",
+    "pt-BR": "Rotação de {0} slots atinge o ótimo global",
+    "pl-PL": "Rotacja {0} gniazd osiąga globalne optimum",
+    "tr-TR": "{0} yuvalı rotasyon küresel optimuma ulaşır"
+  },
   "{0}金\u001f{0}g": {
     "en-US": "{0}g",
     "zh-CN": "{0}金",
@@ -524,6 +539,21 @@
     "pl-PL": "Światło",
     "tr-TR": "Işık"
   },
+  "光辉增幅\u001fLight Amp": {
+    "en-US": "Light Amp",
+    "zh-CN": "光辉增幅",
+    "zh-TW": "光輝增幅",
+    "ja-JP": "光増幅",
+    "ko-KR": "빛 증폭",
+    "ru-RU": "Усил. света",
+    "de-DE": "Licht-Verst.",
+    "fr-FR": "Ampl. Lumière",
+    "es-MX": "Ampl. Luz",
+    "it-IT": "Ampl. Luce",
+    "pt-BR": "Ampl. Luz",
+    "pl-PL": "Wzmoc. Światła",
+    "tr-TR": "Işık Artışı"
+  },
   "免\u001fImm": {
     "en-US": "Imm",
     "zh-CN": "免",
@@ -598,6 +628,21 @@
     "pt-BR": "Efeito global (qualquer slot)",
     "pl-PL": "Efekt globalny (dowolne gniazdo)",
     "tr-TR": "Küresel etki (herhangi bir yuva)"
+  },
+  "全局精粹预估\u001fGlobal Essence Impact": {
+    "en-US": "Global Essence Impact",
+    "zh-CN": "全局精粹预估",
+    "zh-TW": "全局精粹預估",
+    "ja-JP": "全体エッセンス予測",
+    "ko-KR": "전역 정수 효과 예측",
+    "ru-RU": "Эффект глобальной эссенции",
+    "de-DE": "Globaler Essenz-Effekt",
+    "fr-FR": "Impact d'essence globale",
+    "es-MX": "Impacto de esencia global",
+    "it-IT": "Impatto essenza globale",
+    "pt-BR": "Impacto da essência global",
+    "pl-PL": "Wpływ globalnej esencji",
+    "tr-TR": "Küresel Öz Etkisi"
   },
   "全队\u001fAll": {
     "en-US": "All",
@@ -2699,6 +2744,21 @@
     "pl-PL": "Brak leczenia i tarcz.",
     "tr-TR": "Henüz iyileşme/kalkan yok."
   },
+  "暗影增幅\u001fDark Amp": {
+    "en-US": "Dark Amp",
+    "zh-CN": "暗影增幅",
+    "zh-TW": "暗影增幅",
+    "ja-JP": "闇増幅",
+    "ko-KR": "암흑 증폭",
+    "ru-RU": "Усил. тьмы",
+    "de-DE": "Dunkel-Verst.",
+    "fr-FR": "Ampl. Ombre",
+    "es-MX": "Ampl. Oscuridad",
+    "it-IT": "Ampl. Oscurità",
+    "pt-BR": "Ampl. Trevas",
+    "pl-PL": "Wzmoc. Mroku",
+    "tr-TR": "Karanlık Artışı"
+  },
   "暴\u001fCrit": {
     "en-US": "Crit",
     "zh-CN": "暴",
@@ -2804,6 +2864,21 @@
     "pl-PL": "Szacowana zmiana DPS buildu po zmianie gniazda.",
     "tr-TR": "Bu yuva değişikliğinden beklenen yapı DPS değişimi."
   },
+  "最佳目标：[{0}] {1}\u001fBest target: [{0}] {1}": {
+    "en-US": "Best target: [{0}] {1}",
+    "zh-CN": "最佳目标：[{0}] {1}",
+    "zh-TW": "最佳目標：[{0}] {1}",
+    "ja-JP": "最優先対象：[{0}] {1}",
+    "ko-KR": "최적 대상: [{0}] {1}",
+    "ru-RU": "Лучшая цель: [{0}] {1}",
+    "de-DE": "Bestes Ziel: [{0}] {1}",
+    "fr-FR": "Meilleure cible : [{0}] {1}",
+    "es-MX": "Mejor objetivo: [{0}] {1}",
+    "it-IT": "Miglior bersaglio: [{0}] {1}",
+    "pt-BR": "Melhor alvo: [{0}] {1}",
+    "pl-PL": "Najlepszy cel: [{0}] {1}",
+    "tr-TR": "En iyi hedef: [{0}] {1}"
+  },
   "最佳镶嵌槽位\u001fBest Socket": {
     "en-US": "Best Socket",
     "zh-CN": "最佳镶嵌槽位",
@@ -2893,6 +2968,21 @@
     "pt-BR": "Cura",
     "pl-PL": "Leczenie",
     "tr-TR": "İyileşme"
+  },
+  "有效生存 EHP\u001fEffective HP": {
+    "en-US": "Effective HP",
+    "zh-CN": "有效生存 EHP",
+    "zh-TW": "有效生存 EHP",
+    "ja-JP": "実質耐久 EHP",
+    "ko-KR": "유효 체력 EHP",
+    "ru-RU": "Эфф. ОЗ (EHP)",
+    "de-DE": "Effektive LP",
+    "fr-FR": "PV effectifs",
+    "es-MX": "PV efectivos",
+    "it-IT": "PS effettivi",
+    "pt-BR": "PV efetivos",
+    "pl-PL": "Efektywne PŻ",
+    "tr-TR": "Etkin CP"
   },
   "有效疗\u001fH": {
     "en-US": "H",
@@ -3254,6 +3344,21 @@
     "pl-PL": "Próg PŻ leczenia (hybrydy)",
     "tr-TR": "Hibrit dost iyileştirme can eşiği"
   },
+  "混沌收益预估\u001fChaos Impact": {
+    "en-US": "Chaos Impact",
+    "zh-CN": "混沌收益预估",
+    "zh-TW": "混沌收益預估",
+    "ja-JP": "カオス効果予測",
+    "ko-KR": "혼돈 보상 예측",
+    "ru-RU": "Эффект Хаоса",
+    "de-DE": "Chaos-Effekt",
+    "fr-FR": "Impact du Chaos",
+    "es-MX": "Impacto del Caos",
+    "it-IT": "Impatto del Caos",
+    "pt-BR": "Impacto do Caos",
+    "pl-PL": "Wpływ Chaosu",
+    "tr-TR": "Kaos Etkisi"
+  },
   "清零计数\u001fClear": {
     "en-US": "Clear",
     "zh-CN": "清零计数",
@@ -3328,6 +3433,21 @@
     "pt-BR": "Excesso alto: {0:0.#}%",
     "pl-PL": "Wysoki nadmiar: {0:0.#}%",
     "tr-TR": "Yüksek fazla hasar: {0:0.#}%"
+  },
+  "火焰增幅\u001fFire Amp": {
+    "en-US": "Fire Amp",
+    "zh-CN": "火焰增幅",
+    "zh-TW": "火焰增幅",
+    "ja-JP": "炎増幅",
+    "ko-KR": "화염 증폭",
+    "ru-RU": "Усил. огня",
+    "de-DE": "Feuer-Verst.",
+    "fr-FR": "Ampl. Feu",
+    "es-MX": "Ampl. Fuego",
+    "it-IT": "Ampl. Fuoco",
+    "pt-BR": "Ampl. Fogo",
+    "pl-PL": "Wzmoc. Ognia",
+    "tr-TR": "Ateş Artışı"
   },
   "燃烧\u001fBurn": {
     "en-US": "Burn",
@@ -3913,6 +4033,21 @@
     "pt-BR": "Esmaecer HUD fora de combate",
     "pl-PL": "Przygaś HUD poza walką",
     "tr-TR": "Savaş dışında HUD'u soldur"
+  },
+  "腾槽连移达全局最优\u001fMulti-step move reaches global optimum": {
+    "en-US": "Multi-step move reaches global optimum",
+    "zh-CN": "腾槽连移达全局最优",
+    "zh-TW": "騰槽連移達全局最優",
+    "ja-JP": "空き枠経由の連続移動で全体最適",
+    "ko-KR": "연속 이동으로 전역 최적 달성",
+    "ru-RU": "Многошаговый перенос даёт глобальный оптимум",
+    "de-DE": "Mehrstufiger Wechsel erreicht globales Optimum",
+    "fr-FR": "Déplacement en chaîne : optimum global",
+    "es-MX": "Movimiento en cadena alcanza el óptimo global",
+    "it-IT": "Spostamento a catena: ottimo globale",
+    "pt-BR": "Movimento em cadeia atinge o ótimo global",
+    "pl-PL": "Wielokrokowe przeniesienie daje globalne optimum",
+    "tr-TR": "Çok adımlı taşıma küresel optimuma ulaşır"
   },
   "自疗\u001fSelf": {
     "en-US": "Self",
@@ -4693,6 +4828,21 @@
     "pt-BR": "Melhor no slot de maior DPS",
     "pl-PL": "Więcej zysku w głównym gnieździe",
     "tr-TR": "Yüksek DPS yuvasında daha verimli"
+  },
+  "高频施法槽触发更多\u001fHigher trigger cadence slot": {
+    "en-US": "Higher trigger cadence slot",
+    "zh-CN": "高频施法槽触发更多",
+    "zh-TW": "高頻施法槽觸發更多",
+    "ja-JP": "高頻度発動枠で発動回数が増加",
+    "ko-KR": "고빈도 시전 슬롯에서 발동 증가",
+    "ru-RU": "Слот с более высокой частотой срабатывания",
+    "de-DE": "Slot mit höherer Auslösefrequenz",
+    "fr-FR": "Emplacement à cadence de déclenchement plus élevée",
+    "es-MX": "Ranura con mayor cadencia de activación",
+    "it-IT": "Slot con cadenza di attivazione maggiore",
+    "pt-BR": "Slot com maior cadência de ativação",
+    "pl-PL": "Gniazdo o wyższej częstotliwości aktywacji",
+    "tr-TR": "Daha yüksek tetikleme sıklığına sahip yuva"
   },
   "黑暗\u001fDark": {
     "en-US": "Dark",

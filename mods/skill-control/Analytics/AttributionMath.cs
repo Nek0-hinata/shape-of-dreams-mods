@@ -280,6 +280,71 @@ namespace ShapeOfDreamsSkillControl
             }
         }
 
+        /// <summary>
+        /// Computes exact post-armor counterfactual damage contribution for a single step (e.g., Gem_C_Talc flat bonus),
+        /// preserving all downstream multipliers and armor mitigation without overkill distortion.
+        /// </summary>
+        public static float ComputePostArmorStepCounterfactual(
+            float entryOriginal,
+            float entryFlat,
+            float entryAmp,
+            float entryRed,
+            float preDefense,
+            float postArmor,
+            IList<ProcessorStep> steps,
+            int stepIndex)
+        {
+            if (steps == null || stepIndex < 0 || stepIndex >= steps.Count || postArmor <= 0.000001f) return 0f;
+
+            if (entryOriginal < 0f || float.IsNaN(entryOriginal) || float.IsInfinity(entryOriginal)) entryOriginal = 0f;
+            if (float.IsNaN(entryFlat) || float.IsInfinity(entryFlat)) entryFlat = 0f;
+            if (entryAmp < 0f || float.IsNaN(entryAmp) || float.IsInfinity(entryAmp)) entryAmp = 1f;
+            if (entryRed < 0f || float.IsNaN(entryRed) || float.IsInfinity(entryRed)) entryRed = 1f;
+
+            double sumFlats = 0.0;
+            double rawProd = 1.0;
+            double nonZeroRawProd = 1.0;
+            int rawZeroCount = 0;
+            double arProd = 1.0;
+            double nonZeroArProd = 1.0;
+            int arZeroCount = 0;
+
+            for (int i = 0; i < steps.Count; i++)
+            {
+                ProcessorStep st = steps[i];
+                double flat = IsFinite(st.FlatDelta) ? st.FlatDelta : 0.0;
+                double raw = SafeFactor(st.RawFactor);
+                double ar = SafeFactor(st.AmpFactor) * SafeFactor(st.RedFactor);
+                if (!IsFinite(ar) || ar < 0.0) ar = 1.0;
+
+                sumFlats += flat;
+                rawProd *= raw;
+                arProd *= ar;
+                if (raw <= 0.000001) rawZeroCount++;
+                else nonZeroRawProd *= raw;
+                if (ar <= 0.000001) arZeroCount++;
+                else nonZeroArProd *= ar;
+            }
+
+            double entryMult = (double)entryAmp * (double)entryRed;
+            double bothInner = Math.Max(0.0, (double)entryOriginal * rawProd + (double)entryFlat + sumFlats);
+            double modelPre = bothInner * (entryMult * arProd);
+
+            ProcessorStep target = steps[stepIndex];
+            double tFlat = IsFinite(target.FlatDelta) ? target.FlatDelta : 0.0;
+            double tRaw = SafeFactor(target.RawFactor);
+            double tAr = SafeFactor(target.AmpFactor) * SafeFactor(target.RedFactor);
+            if (!IsFinite(tAr) || tAr < 0.0) tAr = 1.0;
+
+            double otherRawProd = tRaw <= 0.000001 ? (rawZeroCount == 1 ? nonZeroRawProd : 0.0) : (rawProd / tRaw);
+            double otherArProd = tAr <= 0.000001 ? (arZeroCount == 1 ? nonZeroArProd : 0.0) : (arProd / tAr);
+            double withoutInner = Math.Max(0.0, (double)entryOriginal * otherRawProd + (double)entryFlat + sumFlats - tFlat);
+            double withoutPre = withoutInner * (entryMult * otherArProd);
+
+            double scale = preDefense > 0.000001f ? ((double)postArmor / preDefense) : (modelPre > 0.000001 ? ((double)postArmor / modelPre) : 1.0);
+            return SanitizeFloat((modelPre - withoutPre) * scale);
+        }
+
         private static void EnsureScratch(int count)
         {
             if (_rawLogScratch == null || _rawLogScratch.Length < count)

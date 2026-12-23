@@ -36,6 +36,10 @@ namespace ShapeOfDreamsSkillControl
         /// <summary>Raw proc ratio before Ricochet probability (used by ColdStartSolver).</summary>
         public float? CurRawProcRatio;
         public float CurProcProb = 1f;
+        /// <summary>Ratio of quality-scaling proc hit/projectile counts (c1 / c0) for S3 live ScalingVector composition.</summary>
+        public float ProcCountRatio = 1f;
+        public int CurEffectiveLevel;
+        public int NextEffectiveLevel;
 
         public float? CurHealValue;
         public float? NextHealValue;
@@ -72,6 +76,24 @@ namespace ShapeOfDreamsSkillControl
         private const float DefaultDirenessMissingFraction = 0.5f;
         private const float DefaultPanicUptime = 0.5f;
 
+        /// <summary>
+        /// IL verified (Gem_R_Shock::get_currentHitCount): FloorToInt((critChance + 0.1f) / critChanceForAdditionalHit) + baseHitCount.
+        /// </summary>
+        public static int EstimateShockHitCount(Gem gem, float critChance)
+        {
+            int baseCount = 3;
+            float perCrit = 0.25f;
+            if (gem != null)
+            {
+                object bObj = NativeExpressionEvaluator.ReadFieldPath(gem, "baseHitCount");
+                if (bObj is int && (int)bObj > 0) baseCount = (int)bObj;
+                object cObj = NativeExpressionEvaluator.ReadFieldPath(gem, "critChanceForAdditionalHit");
+                if (cObj is float && (float)cObj > 0.001f) perCrit = (float)cObj;
+            }
+            float c = Math.Max(0f, critChance);
+            return Math.Max(1, baseCount + (int)Math.Floor((c + 0.1f) / perCrit));
+        }
+
         public static GemUpgradeProfile Analyze(
             Gem gem,
             int curQ,
@@ -102,6 +124,8 @@ namespace ShapeOfDreamsSkillControl
             int q1 = Math.Max(0, nextQ);
             int l0 = Math.Max(1, q0) + 1;
             int l1 = Math.Max(1, q1) + 1;
+            p.CurEffectiveLevel = l0;
+            p.NextEffectiveLevel = l1;
 
             if (hero == null && DewPlayer.local != null) hero = DewPlayer.local.hero;
             object bonusCtx = gem.owner != null ? (object)gem : (object)hero;
@@ -530,6 +554,21 @@ namespace ShapeOfDreamsSkillControl
                 {
                     a *= c0;
                     b *= c1;
+                    p.ProcCountRatio *= (c1 / c0);
+                }
+            }
+
+            // Gem_R_Shock: chain hit count scales with critChance (IL verified).
+            if (desc.GemTypeName == "Gem_R_Shock" && Math.Abs(nextStats.critChance - curStats.critChance) > 0.0001f)
+            {
+                int h0 = EstimateShockHitCount(gem, curStats.critChance);
+                int h1 = EstimateShockHitCount(gem, nextStats.critChance);
+                if (h0 > 0 && h1 > 0 && h0 != h1)
+                {
+                    float rHit = (float)h1 / h0;
+                    a *= h0;
+                    b *= h1;
+                    p.ProcCountRatio *= rHit;
                 }
             }
 
@@ -541,6 +580,7 @@ namespace ShapeOfDreamsSkillControl
                 float p0 = 1f - 1f / (1f + q0 * 0.01f);
                 float p1 = 1f - 1f / (1f + q1 * 0.01f);
                 p.CurProcProb = p0;
+                if (p0 > 0.0001f) p.ProcCountRatio *= (p1 / p0);
                 p.CurProcValue = a * p0;
                 p.NextProcValue = b * p1;
                 return;

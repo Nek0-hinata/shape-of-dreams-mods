@@ -104,10 +104,11 @@ namespace ShapeOfDreamsSkillControl.Tests
                 new SuiteEntry("Suite 7: NativeStatProjector", RunSuite7_NativeStatProjector),
                 new SuiteEntry("Suite 8: LoadoutEpochTracker & EmpiricalImpactSolver", RunSuite8_EpochAndEmpiricalSolver),
                 new SuiteEntry("Suite 9: ColdStartSolver & GemCatalogAnalyzer", RunSuite9_ColdStartSolver),
-                new SuiteEntry("Suite 10: CombatSyncProtocol v7 & Chunk Reassembler", RunSuite10_CombatSyncProtocol),
+                new SuiteEntry("Suite 10: CombatSyncProtocol v8 & Chunk Reassembler", RunSuite10_CombatSyncProtocol),
                 new SuiteEntry("Suite 11: AutoCastController & ModConfig v9", RunSuite11_AutoCastAndConfig),
                 new SuiteEntry("Suite 12: Loc, TooltipRenderer & ScopeSnapshot Immutability", RunSuite12_LocTooltipSnapshot),
                 new SuiteEntry("Suite 13: Live-QA Regressions (Monster Taken, Incoming Mit, Non-CJK)", RunSuite13_LiveQaRegressions),
+                new SuiteEntry("Suite 14: Option A Theoretical Optimum (S1-S7 & A1-A3)", RunSuite14_OptionATheoreticalOptimum),
             };
 
             int totalSuitesRun = 0;
@@ -319,7 +320,7 @@ namespace ShapeOfDreamsSkillControl.Tests
             {
                 Type[] patchTypes = ShapeOfDreamsSkillControl.GetAllPatchTypes();
                 AssertNotNull(patchTypes, "GetAllPatchTypes returned null.");
-                AssertTrue(patchTypes.Length >= 28, "Expected at least 28 patch types, got " + patchTypes.Length);
+                AssertTrue(patchTypes.Length >= 32, "Expected at least 32 patch types, got " + patchTypes.Length);
 
                 HashSet<Type> set = new HashSet<Type>(patchTypes);
                 AssertEqual(patchTypes.Length, set.Count, "GetAllPatchTypes must not contain duplicates.");
@@ -331,6 +332,9 @@ namespace ShapeOfDreamsSkillControl.Tests
                     typeof(HeroKnockedOutPatch),
                     typeof(HeroDeathPatch),
                     typeof(DamageProcessorGroupPatch),
+                    typeof(CharcoalProjectileScalingPatch),
+                    typeof(GemGetValueScalingPatch),
+                    typeof(AbilityCastCompletePatch),
                     typeof(BismuthAutoCastPatch),
                     typeof(ParanoiaAutoCastPatch),
                     typeof(AutoCastQueuePatch),
@@ -338,6 +342,7 @@ namespace ShapeOfDreamsSkillControl.Tests
                     typeof(EditSkillShrineTooltipPatch),
                     typeof(SkillDescriptionTooltipPatch),
                     typeof(GemDescriptionTooltipPatch),
+                    typeof(ChaosItemTooltipPatch),
                 };
                 for (int i = 0; i < required.Length; i++)
                 {
@@ -374,7 +379,7 @@ namespace ShapeOfDreamsSkillControl.Tests
                 AssertEqual(2, ResolveHarmonyTargets(typeof(DamageOriginPatch)).Count, "DamageOriginPatch must resolve both FinalDamageData & FinalHealData overloads.");
                 AssertEqual(2, ResolveHarmonyTargets(typeof(DamageProcessorGroupPatch)).Count, "DamageProcessorGroupPatch must resolve Process & ProcessMerged.");
                 AssertEqual(6, ResolveHarmonyTargets(typeof(LoadoutChangePatch)).Count, "LoadoutChangePatch must resolve all 6 loadout methods.");
-                AssertTrue(totalResolvedMethods >= 35, "Expected >= 35 total resolved patch targets, got " + totalResolvedMethods);
+                AssertTrue(totalResolvedMethods >= 39, "Expected >= 39 total resolved patch targets, got " + totalResolvedMethods);
             });
         }
 
@@ -1842,9 +1847,9 @@ namespace ShapeOfDreamsSkillControl.Tests
 
         private static void RunSuite10_CombatSyncProtocol()
         {
-            Test("ScopesV7RoundTrip_BossTtkLastBossIsSelfDamageValidMultCount", delegate
+            Test("ScopesV8RoundTrip_BossTtkLastBossIsSelfDamageValidMultCount", delegate
             {
-                AssertEqual(7, CombatSyncProtocol.ProtocolVersion, "CombatSyncProtocol.ProtocolVersion must be 7.");
+                AssertEqual(8, CombatSyncProtocol.ProtocolVersion, "CombatSyncProtocol.ProtocolVersion must be 8.");
                 AssertEqual(40000, CombatSyncProtocol.MaxChunkChars, "MaxChunkChars must be 40000.");
 
                 ScopeSnapshot run = new ScopeSnapshot();
@@ -1922,21 +1927,28 @@ namespace ShapeOfDreamsSkillControl.Tests
 
                 AssertEqual(1, d.Support.Count, "Support row count mismatch.");
                 AssertTrue(d.Support[0].IsTakenRow, "SupportRow.IsTakenRow mismatch.");
-                AssertTrue(d.Support[0].IsSelfDamage, "SupportRow.IsSelfDamage v7 round-trip mismatch.");
+                AssertTrue(d.Support[0].IsSelfDamage, "SupportRow.IsSelfDamage v8 round-trip mismatch.");
                 AssertNear(750.0, d.Support[0].DamageTaken, 1e-3, "SupportRow.DamageTaken mismatch.");
             });
 
-            Test("EpochV7RoundTrip_SlotActiveSecondsAndBilinearSums", delegate
+            Test("EpochV8RoundTrip_SlotActiveSecondsBilinearAndOptionAFields", delegate
             {
                 PlayerEpochSnapshot ep = new PlayerEpochSnapshot();
                 ep.PlayerKey = "steam:999";
                 ep.Fingerprint = "Hero_Mist|0:St_Q|1:St_W";
-                ep.EpochVersion = 7;
+                ep.EpochVersion = 8;
                 ep.ActiveCombatSeconds = 123.5f;
                 ep.TotalBuildDamage = 50000f;
                 ep.TotalBuildPostArmorDamage = 48000f;
                 ep.TotalBuildHealing = 3000f;
                 ep.TotalBuildShield = 1500f;
+                ep.GlobalPeriodicDamage = 3200f;
+                ep.PostArmorGlobalPeriodicDamage = 3100f;
+                ep.PostArmorBurnTotal = 1800f;
+                ep.DarkAmpAffectedDamage = 2600f;
+                ep.DarkAmpUnampedBase = 2000f;
+                ep.LightAmpAffectedDamage = 1500f;
+                ep.LightAmpUnampedBase = 1200f;
 
                 SlotEpochStats s0 = new SlotEpochStats();
                 s0.Slot = SkillSlotIds.Q;
@@ -1945,6 +1957,11 @@ namespace ShapeOfDreamsSkillControl.Tests
                 s0.SlotActiveSeconds = 123.5f;
                 s0.DirectDamage = 40000f;
                 s0.PostArmorDirect = 39000f;
+                s0.IcdProcDamage = 2100f;
+                s0.BurnDamage = 1400f;
+                s0.PostArmorIcdProc = 2000f;
+                s0.PostArmorBurn = 1350f;
+                s0.ObservedCasts = 67;
                 s0.ScalingSamples = 15;
                 s0.SumApW = 12.345;
                 s0.SumApWL = 2.469;
@@ -1965,6 +1982,14 @@ namespace ShapeOfDreamsSkillControl.Tests
                 g.Slot = SkillSlotIds.Unknown;
                 g.AffectedHits = 42;
                 g.LogMultiplierSum = 42 * Math.Log(0.75);
+                g.PostArmorAffectedUnampedBase = 9500f;
+                g.PostArmorAffectedDirectDamage = 7125f;
+                g.PostArmorAffectedDirectUnampedBase = 9500f;
+                g.PostArmorFlatCounterfactualSum = 640f;
+                g.ObservedEffectiveLevel = 201;
+                g.ScalingSamples = 12;
+                g.SumApW = 7.5;
+                g.SumApWL = 1.25;
                 ep.Gems[g.GemKey] = g;
 
                 ep.ServerRuntimeValues["Gem_L_DivineFaith@slot:0:stack"] = 28f;
@@ -1974,11 +1999,27 @@ namespace ShapeOfDreamsSkillControl.Tests
                 PlayerEpochSnapshot dec = CombatSyncProtocol.DecodeEpoch(CombatSyncProtocol.EncodeEpoch(ep));
                 AssertEqual(ep.PlayerKey, dec.PlayerKey, "Epoch PlayerKey mismatch.");
                 AssertEqual(ep.EpochVersion, dec.EpochVersion, "EpochVersion mismatch.");
+                AssertNear(3100.0, dec.PostArmorGlobalPeriodicDamage, 1e-3, "PostArmorGlobalPeriodicDamage v8 mismatch.");
+                AssertNear(1800.0, dec.PostArmorBurnTotal, 1e-3, "PostArmorBurnTotal v8 mismatch.");
+                AssertNear(2600.0, dec.DarkAmpAffectedDamage, 1e-3, "DarkAmpAffectedDamage v8 mismatch.");
+                AssertNear(2000.0, dec.DarkAmpUnampedBase, 1e-3, "DarkAmpUnampedBase v8 mismatch.");
+                AssertNear(1500.0, dec.LightAmpAffectedDamage, 1e-3, "LightAmpAffectedDamage v8 mismatch.");
+                AssertNear(1200.0, dec.LightAmpUnampedBase, 1e-3, "LightAmpUnampedBase v8 mismatch.");
                 AssertNear(123.5, dec.Slots[SkillSlotIds.Q].SlotActiveSeconds, 1e-4, "Slot Q SlotActiveSeconds mismatch.");
+                AssertNear(2000.0, dec.Slots[SkillSlotIds.Q].PostArmorIcdProc, 1e-3, "Slot Q PostArmorIcdProc v8 mismatch.");
+                AssertNear(1350.0, dec.Slots[SkillSlotIds.Q].PostArmorBurn, 1e-3, "Slot Q PostArmorBurn v8 mismatch.");
+                AssertEqual(67, dec.Slots[SkillSlotIds.Q].ObservedCasts, "Slot Q ObservedCasts v8 mismatch.");
                 AssertNear(18.25, dec.Slots[SkillSlotIds.W].SlotActiveSeconds, 1e-4, "Slot W SlotActiveSeconds mismatch.");
                 AssertNear(12.345, dec.Slots[SkillSlotIds.Q].SumApW, 1e-9, "Bilinear SumApW mismatch.");
                 AssertNear(2.469, dec.Slots[SkillSlotIds.Q].SumApWL, 1e-9, "Bilinear SumApWL mismatch.");
                 AssertTrue(dec.Gems.ContainsKey("Gem_E_Apathy@global"), "Global gem key lost on round-trip.");
+                GemEpochStats decG = dec.Gems["Gem_E_Apathy@global"];
+                AssertNear(9500.0, decG.PostArmorAffectedUnampedBase, 1e-3, "Gem PostArmorAffectedUnampedBase v8 mismatch.");
+                AssertNear(640.0, decG.PostArmorFlatCounterfactualSum, 1e-3, "Gem PostArmorFlatCounterfactualSum v8 mismatch.");
+                AssertEqual(201, decG.ObservedEffectiveLevel, "Gem ObservedEffectiveLevel v8 mismatch.");
+                AssertEqual(12, decG.ScalingSamples, "Gem ScalingSamples v8 mismatch.");
+                AssertNear(7.5, decG.SumApW, 1e-9, "Gem SumApW v8 mismatch.");
+                AssertNear(1.25, decG.SumApWL, 1e-9, "Gem SumApWL v8 mismatch.");
                 AssertNear(28.0, dec.ServerRuntimeValues["Gem_L_DivineFaith@slot:0:stack"], 1e-4, "ServerRuntimeValues mismatch.");
                 AssertTrue(dec.SlotCanReceiveCdr[SkillSlotIds.Q], "Slot Q CDR flag mismatch.");
                 AssertFalse(dec.SlotCanReceiveCdr[SkillSlotIds.R], "Slot R CDR flag mismatch.");
@@ -2094,7 +2135,7 @@ namespace ShapeOfDreamsSkillControl.Tests
                 AssertEqual(5, packets.Length, "175 KB payload with 40 KB chunks must split into 5 packets.");
                 for (int i = 0; i < packets.Length; i++)
                 {
-                    AssertEqual(7, packets[i].protocol, "Packet protocol version must be 7.");
+                    AssertEqual(8, packets[i].protocol, "Packet protocol version must be 8.");
                     AssertEqual((short)i, packets[i].chunkIndex, "chunkIndex mismatch.");
                     AssertEqual((short)5, packets[i].chunkCount, "chunkCount mismatch.");
                     AssertTrue(packets[i].data.Length <= 40000, "Chunk exceeded 40,000 chars.");
@@ -2115,7 +2156,7 @@ namespace ShapeOfDreamsSkillControl.Tests
                 // Timeout pruning test (> 12s between chunks invalidates stale pending transfer)
                 CombatSyncPacket t0 = new CombatSyncPacket
                 {
-                    protocol = 7,
+                    protocol = 8,
                     kind = CombatSyncProtocol.PacketSnapshot,
                     sequence = 100L,
                     transferId = 888,
@@ -2125,7 +2166,7 @@ namespace ShapeOfDreamsSkillControl.Tests
                 };
                 CombatSyncPacket t1 = new CombatSyncPacket
                 {
-                    protocol = 7,
+                    protocol = 8,
                     kind = CombatSyncProtocol.PacketSnapshot,
                     sequence = 100L,
                     transferId = 888,
@@ -2140,7 +2181,7 @@ namespace ShapeOfDreamsSkillControl.Tests
                 // Conflicting metadata on same transferId throws InvalidDataException
                 CombatSyncPacket conflict = new CombatSyncPacket
                 {
-                    protocol = 7,
+                    protocol = 8,
                     kind = CombatSyncProtocol.PacketDelta, // mismatched kind!
                     sequence = 100L,
                     transferId = 888,
@@ -2773,6 +2814,597 @@ namespace ShapeOfDreamsSkillControl.Tests
                 AssertEqual(4, cjkCount, "Expected exactly 4 CJK/Hangul language labels.");
                 AssertEqual(9, nonCjkCount, "Expected exactly 9 Latin/Cyrillic language labels.");
             });
+        }
+
+        // =========================================================================
+        // Suite 14: Option A Theoretical Optimum (S1-S7 & A1-A3)
+        // =========================================================================
+
+        private static void RunSuite14_OptionATheoreticalOptimum()
+        {
+            Test("S1_PreRegisteredSlots_EliminateLateCastInflation", delegate
+            {
+                LoadoutEpochTracker tracker = new LoadoutEpochTracker();
+                string pk = "steam:s1";
+
+                // Pre-register Q and R at equip time (t=0) before any hit occurs.
+                tracker.PreRegisterSlot(pk, SkillSlotIds.Q, "St_Q_Main");
+                tracker.PreRegisterSlot(pk, SkillSlotIds.R, "St_R_Ult");
+                tracker.TickPlayerForTest(pk, 0f, true);
+
+                // Advance 95s of combat while Q deals 95,000 damage (1000 DPS) and R hasn't been cast yet.
+                for (int t = 1; t <= 95; t++)
+                {
+                    tracker.RecordDamage(MakeDamageEvent(pk, SkillSlotIds.Q, "St_Q_Main", 1000f, t), null);
+                    tracker.TickPlayerForTest(pk, t, true);
+                }
+
+                // In the last 5 seconds, Q deals +5,000 (100,000 total / 100s = 1000 DPS) and R is cast once for 20,000 dmg (200 DPS).
+                for (int t = 96; t <= 100; t++)
+                {
+                    tracker.RecordDamage(MakeDamageEvent(pk, SkillSlotIds.Q, "St_Q_Main", 1000f, t), null);
+                    if (t == 96)
+                    {
+                        tracker.RecordDamage(MakeDamageEvent(pk, SkillSlotIds.R, "St_R_Ult", 20000f, t), null);
+                    }
+                    tracker.TickPlayerForTest(pk, t, true);
+                }
+
+                List<PlayerEpochSnapshot> exportedS1 = tracker.ExportAllSnapshots();
+                AssertEqual(1, exportedS1.Count, "Expected 1 exported S1 epoch.");
+                PlayerEpochSnapshot snap = exportedS1[0];
+                AssertNotNull(snap, "S1 snapshot must not be null.");
+                AssertNear(100.0, snap.ActiveCombatSeconds, 1e-3, "ActiveCombatSeconds should be 100s.");
+                AssertNear(100.0, snap.Slots[SkillSlotIds.Q].SlotActiveSeconds, 1e-3, "Q SlotActiveSeconds should be 100s.");
+                AssertNear(100.0, snap.Slots[SkillSlotIds.R].SlotActiveSeconds, 1e-3, "Pre-registered R SlotActiveSeconds MUST be 100s (not 5s!).");
+                AssertNear(1200.0, snap.CalibrationTotalBuildDps, 1e-2, "Total build DPS must be 1000 + 200 = 1200 (not 5000!).");
+
+                // True R share is 200 / 1200 = 16.667%; a +30% R upgrade must yield +5.0% build DPS (not +24.0%!).
+                ImpactReport rep = EmpiricalImpactSolver.SolveSkillUpgradeWithStats(
+                    snap, SkillSlotIds.R, 1, 2, default(FinalStats), 20f, 20f, false, 1.30f, "R Upgrade");
+                AssertNotNull(rep, "R upgrade report was null.");
+                AssertNear(5.0, rep.WholeBuildDpsPercent.Value, 1e-2, "R upgrade whole-build DPS must be +5.0% (no 4.8x late-cast skew).");
+            });
+
+            Test("S2_UnifiedGemEpochKey_HybridGlobalLookupAndLegacyNormalization", delegate
+            {
+                AssertEqual("Gem_E_Vengeance@global", LoadoutEpochTracker.GemEpochKey("Gem_E_Vengeance", SkillSlotIds.Unknown),
+                    "GemEpochKey(Unknown) must produce @global.");
+                AssertEqual("Gem_E_Vengeance@slot:0", LoadoutEpochTracker.GemEpochKey("Gem_E_Vengeance", SkillSlotIds.Q),
+                    "GemEpochKey(Q) must produce @slot:0.");
+
+                // Legacy snapshot with broken "@slot:-1" key gets normalized to "@global" on restore!
+                PlayerEpochSnapshot legacy = MakeSingleSlotEpoch(SkillSlotIds.Q, 10000f, 10f, 50);
+                GemEpochStats brokenGlobal = new GemEpochStats();
+                brokenGlobal.GemKey = "Gem_E_Vengeance@slot:-1";
+                brokenGlobal.GemTypeName = "Gem_E_Vengeance";
+                brokenGlobal.Slot = SkillSlotIds.Unknown;
+                brokenGlobal.DirectProcDamage = 2500f;
+                brokenGlobal.PostArmorDirectProcDamage = 2500f;
+                brokenGlobal.ProcHits = 25;
+                legacy.Gems[brokenGlobal.GemKey] = brokenGlobal;
+                legacy.PostArmorGlobalPeriodicDamage = 2500f;
+
+                LoadoutEpochTracker tracker = new LoadoutEpochTracker();
+                tracker.RestoreSnapshots(new List<PlayerEpochSnapshot> { legacy }, 50f);
+                List<PlayerEpochSnapshot> exportedS2 = tracker.ExportAllSnapshots();
+                AssertEqual(1, exportedS2.Count, "Expected 1 exported S2 epoch.");
+                PlayerEpochSnapshot restored = exportedS2[0];
+                AssertTrue(restored.Gems.ContainsKey("Gem_E_Vengeance@global"), "Legacy @slot:-1 key must normalize to @global.");
+                AssertFalse(restored.Gems.ContainsKey("Gem_E_Vengeance@slot:-1"), "Legacy @slot:-1 key must be removed.");
+
+                // Solve upgrade for a hybrid gem socketed on Q with global proc telemetry:
+                // Q = 1000 DPS, global Vengeance proc = 250 DPS (total = 1250 DPS). Doubling Vengeance proc (+100%) -> +250/1250 = +20% build DPS!
+                GemUpgradeProfile prof = new GemUpgradeProfile();
+                prof.GemKey = "Gem_E_Vengeance";
+                prof.Scope = GemEffectScope.Hybrid;
+                prof.CurProcValue = 100f;
+                prof.NextProcValue = 200f;
+
+                ImpactReport rep = EmpiricalImpactSolver.SolveGemUpgradeCore(
+                    restored, "Gem_E_Vengeance", SkillSlotIds.Q, default(ProjectedStats), false, 1f, 1f, prof, true, "Vengeance");
+                AssertNotNull(rep, "Hybrid @global gem report must not be null.");
+                AssertNear(20.0, rep.WholeBuildDpsPercent.Value, 1e-2, "Hybrid global proc doubling should yield +20% build DPS.");
+            });
+
+            Test("S3_GemEpochStats_LiveScalingVector_DualFormulaAndSupersymmetryBonusHp", delegate
+            {
+                // 1) Charcoal-style dual formula captured in GemEpochStats:
+                //    Hit A (normal): base=50, AP=0.5, extra=1.0, lvlMode=1, addedMultPerLevel=0.25
+                //    Hit B (burning): base=100, AP=1.5, extra=1.2, lvlMode=1, addedMultPerLevel=0.50
+                GemEpochStats g = new GemEpochStats();
+                g.GemKey = "Gem_C_Charcoal@slot:0";
+                g.GemTypeName = "Gem_C_Charcoal";
+                g.Slot = SkillSlotIds.Q;
+                g.ObservedEffectiveLevel = 101;
+                g.DirectProcDamage = 10000f;
+                g.PostArmorDirectProcDamage = 10000f;
+                g.ProcHits = 20;
+
+                ScalingVector svNorm = new ScalingVector { HasData = true, BaseCoeff = 50f, ApCoeff = 0.5f, ExtraMultiplier = 1.0f, LevelingMode = 1, AddedMultPerLevel = 0.25f };
+                ScalingVector svFire = new ScalingVector { HasData = true, BaseCoeff = 100f, ApCoeff = 1.5f, ExtraMultiplier = 1.2f, LevelingMode = 1, AddedMultPerLevel = 0.50f };
+                g.AddScaling(svNorm);
+                g.AddScaling(svFire);
+
+                FinalStats st0 = new FinalStats { abilityPower = 100f, maxHealth = 500f, maxHealthWithoutBonus = 500f };
+                FinalStats st1 = new FinalStats { abilityPower = 200f, maxHealth = 500f, maxHealthWithoutBonus = 500f };
+
+                // Exact at L=101 (s=100), AP=100:
+                //   Norm = (50+50)*1*(1+25) = 2600; Fire = (100+150)*1.2*(1+50) = 15300; mean = 8950
+                // Exact at L=101 (s=100), AP=200:
+                //   Norm = (50+100)*1*26 = 3900; Fire = (100+300)*1.2*51 = 24480; mean = 14190
+                float m0, m1;
+                AssertTrue(g.TryEvaluateMeanBase(101, st0, 0f, out m0), "Gem TryEvaluateMeanBase(st0) failed.");
+                AssertTrue(g.TryEvaluateMeanBase(101, st1, 0f, out m1), "Gem TryEvaluateMeanBase(st1) failed.");
+                AssertNear(8950.0, m0, 1e-1, "Charcoal dual-formula mean at AP=100 mismatch.");
+                AssertNear(14190.0, m1, 1e-1, "Charcoal dual-formula mean at AP=200 mismatch.");
+
+                // 2) Global stat upgrade (e.g. Gem_L_Perfect adding +100 AP) penetrates into Charcoal's live ScalingVector!
+                PlayerEpochSnapshot snap = MakeSingleSlotEpoch(SkillSlotIds.Q, 10000f, 10f, 50);
+                snap.Slots[SkillSlotIds.Q].IndependentProcDamage = 10000f;
+                snap.Slots[SkillSlotIds.Q].PostArmorIndependent = 10000f;
+                snap.TotalBuildDamage = 20000f;
+                snap.TotalBuildPostArmorDamage = 20000f;
+                snap.Gems[g.GemKey] = g;
+
+                ProjectedStats proj = new ProjectedStats { Current = st0, Next = st1, HasAnyStatChange = true };
+                ImpactReport gRep = EmpiricalImpactSolver.SolveGlobalStatDelta(snap, proj, null, null, null, "Global AP");
+                AssertNotNull(gRep, "Global AP report was null.");
+                // Q direct has 0 scaling samples (0 gain), Charcoal proc (1000/2000 = 50% of build) grows 14190/8950 - 1 = +58.547% -> build +29.274%!
+                double expectedPct = 0.5 * (14190.0 / 8950.0 - 1.0) * 100.0;
+                AssertNear(expectedPct, gRep.WholeBuildDpsPercent.Value, 0.05, "Global AP must penetrate into live GemEpochStats ScalingVector.");
+
+                // 3) Supersymmetry BonusHP > 0 preservation in SlotEpochStats.TryEvaluateMeanBase(lvl, stats, effectiveBonusHp)
+                SlotEpochStats ssSlot = new SlotEpochStats();
+                ssSlot.AddScaling(new ScalingVector { HasData = true, BaseCoeff = 100f, AddedHpCoeff = 0.5f, ExtraMultiplier = 1f });
+                FinalStats ssStats = new FinalStats { maxHealth = 1f, maxHealthWithoutBonus = 500f };
+                float hpNaive, hpExact;
+                AssertTrue(ssSlot.TryEvaluateMeanBase(1, ssStats, out hpNaive), "Naive Supersymmetry eval failed.");
+                AssertTrue(ssSlot.TryEvaluateMeanBase(1, ssStats, 300f, out hpExact), "Exact Supersymmetry eval failed.");
+                AssertNear(100.0, hpNaive, 1e-2, "Legacy naive overload yields 100 (BonusHP=0).");
+                AssertNear(250.0, hpExact, 1e-2, "S3 effectiveBonusHp overload must preserve 100 + 0.5*300 = 250 under Supersymmetry.");
+            });
+
+            Test("S4_UnbiasedVariableAmp_AndExactTalcPostArmorCounterfactual", delegate
+            {
+                // 1) Variable amp gem (e.g. Crucible/Omega) with theoretical CurModValue=0.5 -> NextModValue=1.0 (k=2.0),
+                //    but live hits occur at mixed multipliers: 10 hits of unamped=100 at m=1.1 (post=110) and 10 hits at m=1.5 (post=150).
+                //    True total affected damage = 1100 + 1500 = 2600; true unamped base = 1000 + 1000 = 2000;
+                //    Exact counterfactual when amp doubles (m_new = 1 + 2*(m-1) => 1.2 and 2.0):
+                //    new damage = 1200 + 2000 = 3200 => exact ΔD = +600 = (2 - 1) * (2600 - 2000) = +600 (ZERO Jensen bias!).
+                PlayerEpochSnapshot snap = MakeSingleSlotEpoch(SkillSlotIds.Q, 5000f, 10f, 50);
+                // Add 1000 ratio-chain damage so we also verify direct->RatioChain lift (+20% ratio-chain share)
+                snap.Slots[SkillSlotIds.Q].RatioChainDamage = 1000f;
+                snap.Slots[SkillSlotIds.Q].PostArmorRatioChain = 1000f;
+                snap.TotalBuildDamage = 6000f;
+                snap.TotalBuildPostArmorDamage = 6000f;
+
+                GemEpochStats gs = new GemEpochStats();
+                gs.GemKey = "Gem_R_Crucible@slot:0";
+                gs.GemTypeName = "Gem_R_Crucible";
+                gs.Slot = SkillSlotIds.Q;
+                gs.AffectedHits = 20;
+                gs.AffectedHitDamage = 2600f;
+                gs.PostArmorAffectedHitDamage = 2600f;
+                gs.PostArmorAffectedUnampedBase = 2000f;
+                gs.PostArmorAffectedDirectDamage = 2600f;
+                gs.PostArmorAffectedDirectUnampedBase = 2000f;
+                gs.LogMultiplierSum = 10 * Math.Log(1.1) + 10 * Math.Log(1.5);
+                snap.Gems[gs.GemKey] = gs;
+
+                GemUpgradeProfile prof = new GemUpgradeProfile();
+                prof.GemKey = "Gem_R_Crucible";
+                prof.CurModValue = 0.50f;
+                prof.NextModValue = 1.00f;
+
+                // Direct ΔD = +60 DPS (out of 500 direct DPS = +12%); RatioChain lift = 100 * 12% = +12 DPS; total = +72 / 600 = +12.0%!
+                ImpactReport ampRep = EmpiricalImpactSolver.SolveGemUpgradeCore(
+                    snap, "Gem_R_Crucible", SkillSlotIds.Q, default(ProjectedStats), false, 1f, 1f, prof, true, "Crucible");
+                AssertNotNull(ampRep, "Unbiased variable amp report was null.");
+                AssertNear(12.0, ampRep.WholeBuildDpsPercent.Value, 1e-2, "S4 unbiased amp + RatioChain lift must be exact +12.0%.");
+
+                // 2) Exact Talc post-armor counterfactual:
+                //    orig=100, Talc flat=+100 -> 200, then 2.0x amp -> 400 (preDefense=400), enemy armor 0.75x -> 300 post-armor.
+                //    Without Talc: 100 * 2.0 * 0.75 = 150 -> exact post-armor CF = 150 (1.5x larger than naive unamped 100!).
+                List<ProcessorStep> steps = new List<ProcessorStep>
+                {
+                    MakeStep("gem:Gem_C_Talc@slot:0", 1f, 100f, 1f, 1f),
+                    MakeStep("gem:Gem_E_Might@slot:0", 1f, 0f, 2f, 1f),
+                };
+                float cfPost = AttributionMath.ComputePostArmorStepCounterfactual(100f, 0f, 1f, 1f, 400f, 300f, steps, 0);
+                AssertNear(150.0, cfPost, 1e-3, "ComputePostArmorStepCounterfactual must preserve downstream 2x amp and 0.75x armor (= 150).");
+
+                PlayerEpochSnapshot talcSnap = MakeSingleSlotEpoch(SkillSlotIds.Q, 3000f, 10f, 10);
+                GemEpochStats tgs = new GemEpochStats();
+                tgs.GemKey = "Gem_C_Talc@slot:0";
+                tgs.GemTypeName = "Gem_C_Talc";
+                tgs.Slot = SkillSlotIds.Q;
+                tgs.AffectedHits = 10;
+                tgs.PostArmorFlatCounterfactualSum = 1500f; // 10 hits * 150 post-armor CF
+                talcSnap.Gems[tgs.GemKey] = tgs;
+
+                GemUpgradeProfile talcProf = new GemUpgradeProfile();
+                talcProf.GemKey = "Gem_C_Talc";
+                talcProf.InternalCooldownSeconds = 8f;
+                talcProf.CurFlatBonus = 100f;
+                talcProf.NextFlatBonus = 200f; // 2x flat -> +1500 / 3000 = +50.0% (naive unamped gave +33.3%!)
+
+                ImpactReport talcRep = EmpiricalImpactSolver.SolveGemUpgradeCore(
+                    talcSnap, "Gem_C_Talc", SkillSlotIds.Q, default(ProjectedStats), false, 1f, 1f, talcProf, true, "TalcExact");
+                AssertNotNull(talcRep, "Exact Talc report was null.");
+                AssertNear(50.0, talcRep.WholeBuildDpsPercent.Value, 1e-2, "S4 exact Talc must yield +50.0% (preserving 2x amp * 0.75x armor).");
+            });
+
+            Test("S5_UltraShortCdPhysicalFloor_AndFourBucketProcSeparation", delegate
+            {
+                // 1) Ultra-short CD 0.19s -> 0.18s bounded by Channel=0.25s + MinDelay=0.30s -> T_min = 0.55s for both -> ratio == 1.0!
+                AbilityTimingConstraints tight = new AbilityTimingConstraints
+                {
+                    HasData = true,
+                    ChannelDuration = 0.25f,
+                    MinimumDelay = 0.30f,
+                    PostDelay = 0.0f,
+                };
+                float rFloored = EmpiricalImpactSolver.ComputeEffectiveCadenceRatio(0.19f, 0.18f, tight, 50, 40f);
+                AssertNear(1.0, rFloored, 1e-5, "CD below MinimumDelay floor must yield cadence ratio == 1.000.");
+
+                // 2) Channel=0.25s, CD 0.50s -> 0.40s, ObservedCasts=80 over 100s (T_obs=1.25s, T_min0=0.75s => slack=0.50s)
+                //    T_eff0 = 1.25s, T_eff1 = 0.25 + 0.40 + 0.50 = 1.15s => ratio = 1.25 / 1.15 = 1.08696 (not naive 1.25!).
+                AbilityTimingConstraints chanOnly = new AbilityTimingConstraints { HasData = true, ChannelDuration = 0.25f };
+                float rSlack = EmpiricalImpactSolver.ComputeEffectiveCadenceRatio(0.50f, 0.40f, chanOnly, 80, 100f);
+                AssertNear(1.25 / 1.15, rSlack, 1e-4, "Physical channel + observed cast slack cadence mismatch.");
+
+                // 3) 4-bucket separation: Direct=500, UncappedProc=200, IcdProc=200, Burn=100 (total 1000 DPS over 10s).
+                //    Skill upgrade with dmgRatio=1.20 and pure CD 2.0s -> 1.6s (cdRatio=1.25):
+                //    Direct scales 1.20*1.25=1.50 (+250), Uncapped scales 1.25 (+50), ICD & Burn scale 1.00 (+0) -> exact +30.0%!
+                PlayerEpochSnapshot snap = MakeSingleSlotEpoch(SkillSlotIds.Q, 5000f, 10f, 50);
+                SlotEpochStats qs = snap.Slots[SkillSlotIds.Q];
+                qs.IndependentProcDamage = 2000f;
+                qs.PostArmorIndependent = 2000f;
+                qs.IcdProcDamage = 2000f;
+                qs.PostArmorIcdProc = 2000f;
+                qs.BurnDamage = 1000f;
+                qs.PostArmorBurn = 1000f;
+                snap.TotalBuildDamage = 10000f;
+                snap.TotalBuildPostArmorDamage = 10000f;
+
+                ImpactReport rep = EmpiricalImpactSolver.SolveSkillUpgradeWithStats(
+                    snap, SkillSlotIds.Q, 1, 2, default(FinalStats), 0f, 2.0f, 1.6f, true, default(AbilityTimingConstraints), 1.20f, "Q4Bucket");
+                AssertNotNull(rep, "4-bucket report was null.");
+                AssertNear(30.0, rep.WholeBuildDpsPercent.Value, 1e-2, "ICD procs and Burn must NOT scale with slot CDR (expected exact +30.0%).");
+            });
+
+            Test("S6_DustBudgetSolver_RemainderTrap_IntraSlotSynergy_AdditiveCrossSlot_AndOuterGlobal", delegate
+            {
+                // 1) Remainder trap: Budget 100, Slot Q cost 60 (+100 DPS = +10%), Slot W cost 50 (+80 DPS = +8%), Slot E cost 50 (+80 DPS = +8%)
+                //    Greedy takes Q (60 dust -> +10%, 40 left); Exact 2-layer DP takes W + E (100 dust -> +16.0%)!
+                DustBudgetProblem trap = new DustBudgetProblem { AvailableDust = 100, BaselineTotalBuildDps = 1000f };
+                DustBudgetOuterScenario sc1 = new DustBudgetOuterScenario { OuterDustCost = 0, NonSlotDps = 0f };
+                sc1.SlotGroups.Add(MakeSimpleSlotGroup(SkillSlotIds.Q, 500f, "St_Q", 60, 1.20f)); // +100 DPS
+                sc1.SlotGroups.Add(MakeSimpleSlotGroup(SkillSlotIds.W, 250f, "St_W", 50, 1.32f)); // +80 DPS
+                sc1.SlotGroups.Add(MakeSimpleSlotGroup(SkillSlotIds.E, 250f, "St_E", 50, 1.32f)); // +80 DPS
+                trap.Scenarios.Add(sc1);
+
+                DustBudgetPlan trapPlan = DustBudgetSolver.SolveExact2LayerDp(trap);
+                AssertEqual(100, trapPlan.TotalDustSpent, "Exact DP must spend full 100 dust on W+E.");
+                AssertEqual(0, trapPlan.RemainingDust, "Remaining dust should be 0.");
+                AssertNear(16.0, trapPlan.TotalBuildDpsPercent, 1e-2, "Exact DP must beat greedy remainder trap (+16.0% vs +10.0%).");
+
+                // 2) Intra-slot multiplicative synergy (1.30 * 1.25 - 1 = +62.5%) & Cross-slot additive law (NOT cumFactor multiply!)
+                DustBudgetProblem syn = new DustBudgetProblem { AvailableDust = 150, BaselineTotalBuildDps = 1000f };
+                DustBudgetOuterScenario sc2 = new DustBudgetOuterScenario { OuterDustCost = 0, NonSlotDps = 0f };
+                DustBudgetSlotGroup qGrp = MakeSimpleSlotGroup(SkillSlotIds.Q, 500f, "St_Q", 50, 1.30f);
+                DustBudgetItemCurve qGem = new DustBudgetItemCurve { IsSkill = false, Slot = SkillSlotIds.Q, TypeKey = "Gem_Amp", DisplayName = "Amp" };
+                qGem.States.Add(new DustBudgetItemState { Steps = 0, Value = 100, CumulativeCost = 0, DirectMult = 1f });
+                qGem.States.Add(new DustBudgetItemState { Steps = 1, Value = 200, CumulativeCost = 50, DirectMult = 1.25f });
+                qGrp.GemCurves.Add(qGem);
+                sc2.SlotGroups.Add(qGrp); // Q upgraded with both: 500 * 1.30 * 1.25 = 812.5 (+312.5 DPS)
+                sc2.SlotGroups.Add(MakeSimpleSlotGroup(SkillSlotIds.W, 500f, "St_W", 50, 1.20f)); // W upgraded: 500 * 1.20 = 600 (+100 DPS)
+                syn.Scenarios.Add(sc2);
+
+                DustBudgetPlan synPlan = DustBudgetSolver.SolveExact2LayerDp(syn);
+                // Exact total DPS = 812.5 + 600 = 1412.5 => exact +41.25% (captures +37.5 intra-slot synergy, and adds +100 cross-slot without cumFactor error!)
+                AssertEqual(150, synPlan.TotalDustSpent, "Must buy all 3 upgrades (150 dust).");
+                AssertNear(41.25, synPlan.TotalBuildDpsPercent, 1e-2, "Exact 2-layer DP must give +41.25% (multiplicative intra-slot, additive cross-slot).");
+
+                // 3) Outer global-stat scenario (e.g. Gem_L_Perfect boosting Q+W+BasicAttack) wins over local-only scenario!
+                DustBudgetProblem outerProb = new DustBudgetProblem { AvailableDust = 100, BaselineTotalBuildDps = 1000f };
+                DustBudgetOuterScenario sLocal = new DustBudgetOuterScenario { OuterDustCost = 0, NonSlotDps = 200f };
+                sLocal.SlotGroups.Add(MakeSimpleSlotGroup(SkillSlotIds.Q, 400f, "St_Q", 100, 1.25f)); // local best = +100 DPS (+10%)
+                sLocal.SlotGroups.Add(MakeSimpleSlotGroup(SkillSlotIds.W, 400f, "St_W", 100, 1.20f));
+                outerProb.Scenarios.Add(sLocal);
+
+                DustBudgetOuterScenario sGlobal = new DustBudgetOuterScenario { OuterDustCost = 100, NonSlotDps = 250f }; // BasicAttack +50
+                sGlobal.OuterSteps.Add(new DustBudgetStep { IsSkill = false, Slot = SkillSlotIds.Q, TypeKey = "Gem_L_Perfect", DisplayName = "Perfection", FromValue = 100, ToValue = 200, DustCost = 100 });
+                sGlobal.SlotGroups.Add(MakeSimpleSlotGroup(SkillSlotIds.Q, 480f, "St_Q", 100, 1.25f)); // Q +80 from global stats
+                sGlobal.SlotGroups.Add(MakeSimpleSlotGroup(SkillSlotIds.W, 480f, "St_W", 100, 1.20f)); // W +80 from global stats -> total 1210 (+21%)!
+                outerProb.Scenarios.Add(sGlobal);
+
+                DustBudgetPlan outerPlan = DustBudgetSolver.SolveExact2LayerDp(outerProb);
+                AssertEqual(1, outerPlan.Steps.Count, "Outer global-stat scenario should be chosen.");
+                AssertEqual("Gem_L_Perfect", outerPlan.Steps[0].TypeKey, "Must pick Gem_L_Perfect outer scenario.");
+                AssertNear(21.0, outerPlan.TotalBuildDpsPercent, 1e-2, "Outer global-stat scenario gain must be exact +21.0%.");
+            });
+
+            Test("S7_SocketOptimizer_PureWhite_BlossomDeconvolution_IcdCap_And3SlotCycle", delegate
+            {
+                // 1) Gem_L_PureWhite IL fix
+                GemDescriptor pw = GemRegistry.GetDescriptor("Gem_L_PureWhite");
+                AssertNotNull(pw, "Gem_L_PureWhite descriptor must exist.");
+                AssertTrue(pw.IsAmountChain, "Gem_L_PureWhite MUST have IsAmountChain == true.");
+
+                // 2) Bare-slot deconvolution: Q has Blossom (0.3x reduction -> ObservedBaseDps=300, bare=1000!), W has ObservedBaseDps=400 (bare=400).
+                //    Moving Blossom Q -> W changes total DPS from 300+400=700 to 1000+120=1120 (+420 / 700 = +60.0%)!
+                List<SocketSlotModel> blSlots = new List<SocketSlotModel>
+                {
+                    new SocketSlotModel { SlotId = SkillSlotIds.Q, SkillName = "MainQ", MaxCapacity = 2, ObservedBaseDps = 300f },
+                    new SocketSlotModel { SlotId = SkillSlotIds.W, SkillName = "UtilW", MaxCapacity = 2, ObservedBaseDps = 400f },
+                };
+                GemUpgradeProfile blossomProf = new GemUpgradeProfile { GemKey = "Gem_E_Blossom", CurModValue = 0.70f, IsReductionMod = true };
+                List<SocketGemModel> blGems = new List<SocketGemModel>
+                {
+                    new SocketGemModel { TypeKey = "Gem_E_Blossom", DisplayName = "Blossom", CurrentSlotIndex = 0, Profile = blossomProf },
+                };
+                List<SocketSwapRecommendation> blRecs = SocketOptimizer.SolveOptimalSocketsCore(blSlots, blGems, 700f);
+                AssertEqual(1, blRecs.Count, "Deconvolved Blossom must yield 1 move recommendation.");
+                AssertEqual(SkillSlotIds.Q, blRecs[0].FromSlot, "Blossom must move off Q.");
+                AssertEqual(SkillSlotIds.W, blRecs[0].ToSlot, "Blossom must move onto W.");
+                AssertNear(60.0, blRecs[0].BuildDpsGainPercent, 1e-1, "Deconvolved Blossom move must yield exact +60.0% DPS.");
+
+                // 3) Real ICD-capped proc frequency replaces fake 1.05x heuristic:
+                //    ICD=5s (max 0.2/s) on 1.0/s slot vs 5.0/s slot -> 0 gain -> 0 recommendations!
+                List<SocketSlotModel> icdSlots = new List<SocketSlotModel>
+                {
+                    new SocketSlotModel { SlotId = SkillSlotIds.Q, SkillName = "SlowQ", MaxCapacity = 2, ObservedBaseDps = 500f, ObservedHitRate = 1.0f, ObservedCastRate = 1.0f },
+                    new SocketSlotModel { SlotId = SkillSlotIds.W, SkillName = "FastW", MaxCapacity = 2, ObservedBaseDps = 500f, ObservedHitRate = 5.0f, ObservedCastRate = 5.0f },
+                };
+                GemUpgradeProfile icdProf = new GemUpgradeProfile { GemKey = "Gem_Test_IcdProc", CurProcValue = 500f, InternalCooldownSeconds = 5.0f };
+                List<SocketGemModel> icdGems = new List<SocketGemModel>
+                {
+                    new SocketGemModel { TypeKey = "Gem_Test_IcdProc", DisplayName = "IcdProc", CurrentSlotIndex = 0, Profile = icdProf, ObservedProcDps = 100f, TriggersOnHit = true },
+                };
+                List<SocketSwapRecommendation> icdRecs = SocketOptimizer.SolveOptimalSocketsCore(icdSlots, icdGems, 1100f);
+                AssertEqual(0, icdRecs.Count, "ICD-capped proc gem already saturated at 1/ICD must NOT produce fake swap.");
+
+                //    Uncapped proc gem (ICD=0) on 0.5/s slot (100 proc DPS) vs 3.0/s slot -> moves to W for +500 proc DPS (+45.45%)!
+                icdSlots[0].ObservedHitRate = 0.5f;
+                icdSlots[1].ObservedHitRate = 3.0f;
+                GemUpgradeProfile uncProf = new GemUpgradeProfile { GemKey = "Gem_Test_FastProc", CurProcValue = 200f, InternalCooldownSeconds = 0f };
+                List<SocketGemModel> uncGems = new List<SocketGemModel>
+                {
+                    new SocketGemModel { TypeKey = "Gem_Test_FastProc", DisplayName = "FastProc", CurrentSlotIndex = 0, Profile = uncProf, ObservedProcDps = 100f, TriggersOnHit = true },
+                };
+                List<SocketSwapRecommendation> uncRecs = SocketOptimizer.SolveOptimalSocketsCore(icdSlots, uncGems, 1100f);
+                AssertEqual(1, uncRecs.Count, "Uncapped proc gem must move to 6x faster slot.");
+                AssertEqual(SkillSlotIds.W, uncRecs[0].ToSlot, "Uncapped proc gem must target fast slot W.");
+                AssertNear(500.0 / 1100.0 * 100.0, uncRecs[0].BuildDpsGainPercent, 0.2, "Uncapped proc gain should match 6x cadence ratio.");
+
+                // 4) Exact 3-slot elemental rotation cycle (all 3 slots full with MaxCapacity=1):
+                //    Q(Cold) holds EternalFlame (Fire), W(Fire) holds Umbra (Dark), E(Dark) holds Bleak (Cold)
+                //    -> Optimal assignment is 3-slot cycle: Bleak->Q, EternalFlame->W, Umbra->E!
+                List<SocketSlotModel> cycSlots = new List<SocketSlotModel>
+                {
+                    new SocketSlotModel { SlotId = SkillSlotIds.Q, SkillName = "ColdQ", MaxCapacity = 1, BaseElement = GemRegistry.ElementCold, ObservedBaseDps = 1000f },
+                    new SocketSlotModel { SlotId = SkillSlotIds.W, SkillName = "FireW", MaxCapacity = 1, BaseElement = GemRegistry.ElementFire, ObservedBaseDps = 1000f },
+                    new SocketSlotModel { SlotId = SkillSlotIds.E, SkillName = "DarkE", MaxCapacity = 1, BaseElement = GemRegistry.ElementDark, ObservedBaseDps = 1000f },
+                };
+                List<SocketGemModel> cycGems = new List<SocketGemModel>
+                {
+                    new SocketGemModel
+                    {
+                        TypeKey = "Gem_U_EternalFlame", DisplayName = "EternalFlame", CurrentSlotIndex = 0, ObservedUptime = 1f,
+                        Profile = new GemUpgradeProfile { GemKey = "Gem_U_EternalFlame", CurModValue = 1.0f, SynergyElement = GemRegistry.ElementFire },
+                    },
+                    new SocketGemModel
+                    {
+                        TypeKey = "Gem_E_Umbra", DisplayName = "Umbra", CurrentSlotIndex = 1, ObservedUptime = 1f,
+                        Profile = new GemUpgradeProfile { GemKey = "Gem_E_Umbra", CurModValue = 1.0f, SynergyElement = GemRegistry.ElementDark },
+                    },
+                    new SocketGemModel
+                    {
+                        TypeKey = "Gem_R_Bleak", DisplayName = "Bleak", CurrentSlotIndex = 2, ObservedUptime = 0.25f,
+                        Profile = new GemUpgradeProfile { GemKey = "Gem_R_Bleak", CurModValue = 1.0f, IsConditionalMod = true, SynergyElement = GemRegistry.ElementCold },
+                    },
+                };
+                List<SocketSwapRecommendation> cycRecs = SocketOptimizer.SolveOptimalSocketsCore(cycSlots, cycGems, 3000f);
+                AssertEqual(1, cycRecs.Count, "Scrambled 3-slot elemental layout must produce 1 exact 3-slot cycle.");
+                AssertTrue(cycRecs[0].IsCycleSwap, "Recommendation must be marked IsCycleSwap == true.");
+                AssertEqual(3, cycRecs[0].CycleSteps.Count, "3-slot cycle must contain exactly 3 steps.");
+                AssertTrue(cycRecs[0].BuildDpsGainPercent > 40f, "3-slot elemental rotation should yield massive positive DPS gain.");
+            });
+
+            Test("A1_ElementalAmps_AndCoupledSiblingGems", delegate
+            {
+                // Build = 1000 DPS over 10s (Q direct = 8000, Burn = 2000; Dark-amped subset = 1300 post / 1000 base; Light-amped = 1300 / 1000).
+                PlayerEpochSnapshot snap = MakeSingleSlotEpoch(SkillSlotIds.Q, 8000f, 10f, 40);
+                snap.Slots[SkillSlotIds.Q].BurnDamage = 2000f;
+                snap.Slots[SkillSlotIds.Q].PostArmorBurn = 2000f;
+                snap.TotalBuildDamage = 10000f;
+                snap.TotalBuildPostArmorDamage = 10000f;
+                snap.PostArmorBurnTotal = 2000f;
+                snap.DarkAmpAffectedDamage = 1300f;
+                snap.DarkAmpUnampedBase = 1000f;
+                snap.LightAmpAffectedDamage = 1300f;
+                snap.LightAmpUnampedBase = 1000f;
+
+                // 1) Sulfur fireEffectAmp 0.0 -> 0.5 (+50% on 200 Burn DPS = +100 DPS = +10% build DPS!)
+                ProjectedStats fireProj = new ProjectedStats
+                {
+                    Current = new FinalStats { fireEffectAmp = 0.0f, attackSpeedMultiplier = 1f },
+                    Next = new FinalStats { fireEffectAmp = 0.5f, attackSpeedMultiplier = 1f },
+                    HasAnyStatChange = true,
+                };
+                ImpactReport fireRep = EmpiricalImpactSolver.SolveGlobalStatDelta(snap, fireProj, null, null, null, "FireAmp");
+                AssertNotNull(fireRep, "FireAmp report was null.");
+                AssertNear(10.0, fireRep.WholeBuildDpsPercent.Value, 1e-2, "Sulfur fireEffectAmp +0.5 on 20% Burn share must yield exact +10.0% build DPS.");
+
+                // 2) darkEffectAmp 0.0 -> 0.05 (0.05 -> 0.10, k=2.0): ΔD = (2-1)*(1300-1000)/10 = +30 DPS (+3.0% build DPS!)
+                ProjectedStats darkProj = new ProjectedStats
+                {
+                    Current = new FinalStats { darkEffectAmp = 0.0f, attackSpeedMultiplier = 1f },
+                    Next = new FinalStats { darkEffectAmp = 0.05f, attackSpeedMultiplier = 1f },
+                    HasAnyStatChange = true,
+                };
+                ImpactReport darkRep = EmpiricalImpactSolver.SolveGlobalStatDelta(snap, darkProj, null, null, null, "DarkAmp");
+                AssertNear(3.0, darkRep.WholeBuildDpsPercent.Value, 1e-2, "darkEffectAmp unbiased estimator must yield exact +3.0%.");
+
+                // 3) Coupled sibling gems (Might amp increase + Shock hit count jump)
+                GemEpochStats mightGs = new GemEpochStats
+                {
+                    GemKey = "Gem_E_Might@slot:0",
+                    GemTypeName = "Gem_E_Might",
+                    Slot = SkillSlotIds.Q,
+                    AffectedHits = 40,
+                    PostArmorAffectedHitDamage = 8000f,
+                    PostArmorAffectedUnampedBase = 6400f, // m = 1.25 (+25% amp)
+                    PostArmorAffectedDirectDamage = 8000f,
+                    PostArmorAffectedDirectUnampedBase = 6400f,
+                };
+                snap.Gems[mightGs.GemKey] = mightGs;
+
+                List<CoupledGemState> coupled = new List<CoupledGemState>
+                {
+                    new CoupledGemState
+                    {
+                        GemTypeName = "Gem_E_Might",
+                        BoundSlot = SkillSlotIds.Q,
+                        CurAmpValue = 0.25f,
+                        NextAmpValue = 0.50f, // k = 2.0 => ΔD = (2-1)*(8000-6400)/10 = +160 DPS (+16.0%!)
+                        ProcCountRatio = 1f,
+                        ExtraProcScaleRatio = 1f,
+                    }
+                };
+                ProjectedStats hpProj = new ProjectedStats
+                {
+                    Current = new FinalStats { maxHealth = 500f, attackSpeedMultiplier = 1f },
+                    Next = new FinalStats { maxHealth = 1000f, attackSpeedMultiplier = 1f },
+                    HasAnyStatChange = true,
+                };
+                ImpactReport coupledRep = EmpiricalImpactSolver.SolveGlobalStatDelta(snap, hpProj, null, null, coupled, "CoupledMight");
+                AssertNear(16.0, coupledRep.WholeBuildDpsPercent.Value, 1e-2, "Coupled Gem_E_Might must add exact +16.0% build DPS when MaxHP rises.");
+
+                // 4) IL-verified Shock hit count formula: Floor((crit + 0.1) / 0.25) + 3
+                AssertEqual(3, GemCatalogAnalyzer.EstimateShockHitCount(null, 0.0f), "Shock hits at 0% crit should be 3.");
+                AssertEqual(4, GemCatalogAnalyzer.EstimateShockHitCount(null, 0.20f), "Shock hits at 20% crit should be 4.");
+                AssertEqual(7, GemCatalogAnalyzer.EstimateShockHitCount(null, 1.00f), "Shock hits at 100% crit should be 7.");
+            });
+
+            Test("A2_ChaosAltarMapping_AndGlobalEssenceTooltipRendering", delegate
+            {
+                BonusStats ad = NativeStatProjector.MapChaosRewardToBonusStats(new ChaosReward { type = ChaosRewardType.AttackDamage, quantity = 18f });
+                AssertNear(18.0, ad.attackDamageFlat, 1e-4, "Chaos AttackDamage mapping mismatch.");
+
+                BonusStats aspd = NativeStatProjector.MapChaosRewardToBonusStats(new ChaosReward { type = ChaosRewardType.AttackSpeed, quantity = 20f });
+                AssertNear(20.0, aspd.attackSpeedPercentage, 1e-4, "Chaos AttackSpeed mapping mismatch.");
+
+                BonusStats ap = NativeStatProjector.MapChaosRewardToBonusStats(new ChaosReward { type = ChaosRewardType.AbilityPower, quantity = 25f });
+                AssertNear(25.0, ap.abilityPowerFlat, 1e-4, "Chaos AbilityPower mapping mismatch.");
+
+                BonusStats haste = NativeStatProjector.MapChaosRewardToBonusStats(new ChaosReward { type = ChaosRewardType.AbilityHaste, quantity = 15f });
+                AssertNear(15.0, haste.abilityHasteFlat, 1e-4, "Chaos AbilityHaste mapping mismatch.");
+
+                BonusStats hp = NativeStatProjector.MapChaosRewardToBonusStats(new ChaosReward { type = ChaosRewardType.MaxHealth, quantity = 150f });
+                AssertNear(150.0, hp.maxHealthFlat, 1e-4, "Chaos MaxHealth mapping mismatch.");
+
+                BonusStats armor = NativeStatProjector.MapChaosRewardToBonusStats(new ChaosReward { type = ChaosRewardType.Armor, quantity = 30f });
+                AssertNear(30.0, armor.armorFlat, 1e-4, "Chaos Armor mapping mismatch.");
+
+                // RenderChaosReward compact card text
+                ImpactReport chaosRep = new ImpactReport
+                {
+                    HeaderTitle = "Chaos Impact",
+                    Mode = PredictionMode.TelemetryCalibrated,
+                    WholeBuildDpsPercent = 14.5f,
+                };
+                chaosRep.PrimaryMetrics.Add(MetricChange.Create("Effective HP", MetricKind.Stat, 1000f, 1250f));
+                chaosRep.Notes.Add("Best target: [Q] Fireball");
+                string renderedChaos = TooltipRenderer.RenderChaosReward(chaosRep);
+                AssertNotNull(renderedChaos, "RenderChaosReward returned null.");
+                AssertTrue(renderedChaos.Contains("+14.5%"), "RenderChaosReward must show DPS %.");
+                AssertTrue(renderedChaos.Contains("+25%"), "RenderChaosReward must show EHP %.");
+                AssertTrue(renderedChaos.Contains("Fireball"), "RenderChaosReward must include best target note.");
+
+                // RenderGroundGemAdvice with A2 GlobalBuildDpsPercent + ShopGoldRoiPer100
+                GroundGemAdvice gAdv = new GroundGemAdvice
+                {
+                    GemDisplayName = "Perfection",
+                    IsGlobal = true,
+                    IsCalibrated = true,
+                    GlobalBuildDpsPercent = 18.2f,
+                    StatSummary = "+15 AD · +15 AP",
+                    ShopGoldCost = 200,
+                    ShopGoldRoiPer100 = 9.1f,
+                    DismantleDustAmount = 80,
+                };
+                string renderedGlobal = TooltipRenderer.RenderGroundGemAdvice(gAdv);
+                AssertNotNull(renderedGlobal, "RenderGroundGemAdvice for global gem returned null.");
+                AssertTrue(renderedGlobal.Contains("+18.2%"), "Global essence tooltip must render real % DPS.");
+                AssertTrue(renderedGlobal.Contains("+9.1"), "Global essence tooltip must render Shop Gold ROI.");
+            });
+
+            Test("A3_AutoCastTargetingRules_CleanseYieldAndFullHpTieBreaker", delegate
+            {
+                // 1) Self has debuff -> must NOT yield (-1 => cleanse self first)
+                int p1 = AutoCastTargetingRules.SelectCleanseCandidateIndex(
+                    true,
+                    new[] { true, true },
+                    new[] { true, false },
+                    new[] { 0.3f, 0.2f });
+                AssertEqual(-1, p1, "When self is debuffed, PreferSelfForCleanse must cleanse self first.");
+
+                // 2) Self is clean; Ally 0 has soft debuff (HP 0.4), Ally 1 has Hard CC (HP 0.9) -> rescue Hard CC Ally 1!
+                int p2 = AutoCastTargetingRules.SelectCleanseCandidateIndex(
+                    false,
+                    new[] { true, true },
+                    new[] { false, true },
+                    new[] { 0.4f, 0.9f });
+                AssertEqual(1, p2, "Clean owner must yield cleanse to Hard-CC'd ally over soft-debuffed ally.");
+
+                // 3) Both allies Hard-CC'd -> lower HP ally wins!
+                int p3 = AutoCastTargetingRules.SelectCleanseCandidateIndex(
+                    false,
+                    new[] { true, true },
+                    new[] { true, true },
+                    new[] { 0.8f, 0.35f });
+                AssertEqual(1, p3, "Among Hard-CC'd allies, lower HP ally must win.");
+
+                // 4) Nobody has debuff -> returns -1 (owner fallback)
+                int p4 = AutoCastTargetingRules.SelectCleanseCandidateIndex(
+                    false,
+                    new[] { false, false },
+                    new[] { false, false },
+                    new[] { 0.5f, 0.5f });
+                AssertEqual(-1, p4, "When nobody is debuffed, cleanse should fall back to self.");
+
+                // 5) Full-HP tie-breaker: unshielded ally beats shielded ally even if farther; equal shield breaks by closer distance; injured always beats full HP!
+                AssertTrue(AutoCastTargetingRules.CompareFriendlyCandidates(1.0f, 0.0f, 9f, 1.0f, 0.35f, 2f, true) < 0,
+                    "Full-HP tie must prefer unshielded ally over shielded ally.");
+                AssertTrue(AutoCastTargetingRules.CompareFriendlyCandidates(1.0f, 0.0f, 3f, 1.0f, 0.0f, 9f, true) < 0,
+                    "Full-HP + equal-shield tie must prefer closer ally.");
+                AssertTrue(AutoCastTargetingRules.CompareFriendlyCandidates(0.65f, 0.50f, 15f, 1.0f, 0.0f, 1f, true) < 0,
+                    "Injured ally must always beat full-HP ally when preferLowestHealth is true.");
+            });
+        }
+
+        private static DustBudgetSlotGroup MakeSimpleSlotGroup(int slotId, float baseDps, string skillKey, int stepCost, float stepMult)
+        {
+            DustBudgetSlotGroup g = new DustBudgetSlotGroup
+            {
+                Slot = slotId,
+                BaseDirectAndChainDps = baseDps,
+                CanReceiveCdr = true,
+            };
+            DustBudgetItemCurve c = new DustBudgetItemCurve
+            {
+                IsSkill = true,
+                Slot = slotId,
+                TypeKey = skillKey,
+                DisplayName = skillKey,
+            };
+            c.States.Add(new DustBudgetItemState { Steps = 0, Value = 1, CumulativeCost = 0, DirectMult = 1f });
+            c.States.Add(new DustBudgetItemState { Steps = 1, Value = 2, CumulativeCost = stepCost, DirectMult = stepMult });
+            g.SkillCurve = c;
+            return g;
         }
     }
 }

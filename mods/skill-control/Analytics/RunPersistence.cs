@@ -10,13 +10,13 @@ using UnityEngine;
 namespace ShapeOfDreamsSkillControl
 {
     /// <summary>
-    /// Thread-safe background persistence bound to GameManager.runId (Schema v4, backward-loads v3).
+    /// Thread-safe background persistence bound to GameManager.runId (Schema v5, backward-loads v3/v4).
     /// Main thread captures deep-cloned immutable snapshots; ThreadPool writes atomically under _writeGate
     /// with monotonic revision guards and .bak recovery.
     /// </summary>
     internal sealed class RunPersistence : IDisposable
     {
-        private const int SchemaVersion = 4;
+        private const int SchemaVersion = 5;
         private const int MinSupportedSchemaVersion = 3;
         private const int MaxRunFiles = 25;
         private const float SaveInterval = 4f;
