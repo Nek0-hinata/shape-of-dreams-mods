@@ -122,9 +122,6 @@ namespace ShapeOfDreamsSkillControl
         public string FromSkillName;
         public string ToSkillName;
         public float BuildDpsGainPercent;
-        // Kept for current SocketOptimizer.cs compile compatibility; Wave 2 cleanup target.
-        public float FromSlotImpactPercent;
-        public float ToSlotImpactPercent;
         public string Reason;
 
         public bool IsTwoWaySwap;

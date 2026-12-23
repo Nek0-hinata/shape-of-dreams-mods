@@ -254,6 +254,36 @@
     "pl-PL": "Silnik telemetrii i predykcji {0} gotowy.",
     "tr-TR": "{0} telemetri ve tahmin motoru hazır."
   },
+  "{0}金\u001f{0}g": {
+    "en-US": "{0}g",
+    "zh-CN": "{0}金",
+    "zh-TW": "{0}金",
+    "ja-JP": "{0}G",
+    "ko-KR": "{0}G",
+    "ru-RU": "{0}з",
+    "de-DE": "{0}G",
+    "fr-FR": "{0} or",
+    "es-MX": "{0} oro",
+    "it-IT": "{0} oro",
+    "pt-BR": "{0} ouro",
+    "pl-PL": "{0} zł",
+    "tr-TR": "{0}a"
+  },
+  "≈ {0}%（投给 {1}）\u001f≈ {0}% (into {1})": {
+    "en-US": "≈ {0}% (into {1})",
+    "zh-CN": "≈ {0}%（投给 {1}）",
+    "zh-TW": "≈ {0}%（投給 {1}）",
+    "ja-JP": "≈ {0}%（{1} へ投資）",
+    "ko-KR": "≈ {0}% ({1} 투자 시)",
+    "ru-RU": "≈ {0}% (в {1})",
+    "de-DE": "≈ {0}% (in {1})",
+    "fr-FR": "≈ {0}% (dans {1})",
+    "es-MX": "≈ {0}% (en {1})",
+    "it-IT": "≈ {0}% (su {1})",
+    "pt-BR": "≈ {0}% (em {1})",
+    "pl-PL": "≈ {0}% (w {1})",
+    "tr-TR": "≈ {0}% ({1} için)"
+  },
   "★ 全身 #1/{0}\u001f★ #1/{0} Best": {
     "en-US": "★ #1/{0} Best",
     "zh-CN": "★ 全身 #1/{0}",
@@ -434,6 +464,21 @@
     "pl-PL": "Błąd zapisu: ",
     "tr-TR": "Kaydetme hatası: "
   },
+  "元素联动收益更高\u001fStronger elemental synergy": {
+    "en-US": "Stronger elemental synergy",
+    "zh-CN": "元素联动收益更高",
+    "zh-TW": "元素聯動收益更高",
+    "ja-JP": "属性シナジーがより強力",
+    "ko-KR": "더 강한 원소 시너지",
+    "ru-RU": "Сильнее стихийная синергия",
+    "de-DE": "Stärkere Elementarsynergie",
+    "fr-FR": "Meilleure synergie élémentaire",
+    "es-MX": "Mayor sinergia elemental",
+    "it-IT": "Sinergia elementale più forte",
+    "pt-BR": "Maior sinergia elemental",
+    "pl-PL": "Silniejsza synergia żywiołów",
+    "tr-TR": "Daha güçlü element sinerjisi"
+  },
   "充能上限\u001fBurst Charge": {
     "en-US": "Burst Charge",
     "zh-CN": "充能上限",
@@ -448,6 +493,21 @@
     "pt-BR": "Cargas",
     "pl-PL": "Ładunki",
     "tr-TR": "Yük Sayısı"
+  },
+  "充能上限\u001fBurst cap": {
+    "en-US": "Burst cap",
+    "zh-CN": "充能上限",
+    "zh-TW": "充能上限",
+    "ja-JP": "チャージ上限",
+    "ko-KR": "충전 한도",
+    "ru-RU": "Лимит зарядов",
+    "de-DE": "Ladungslimit",
+    "fr-FR": "Max charges",
+    "es-MX": "Tope de cargas",
+    "it-IT": "Limite cariche",
+    "pt-BR": "Limite de cargas",
+    "pl-PL": "Limit ładunków",
+    "tr-TR": "Yük sınırı"
   },
   "光明\u001fLight": {
     "en-US": "Light",
@@ -704,6 +764,21 @@
     "pl-PL": "Oczyszczenie najpierw na siebie",
     "tr-TR": "Arındırmada önce kendine"
   },
+  "减伤词条移至低占比槽\u001fMoves damage penalty off main DPS slot": {
+    "en-US": "Moves damage penalty off main DPS slot",
+    "zh-CN": "减伤词条移至低占比槽",
+    "zh-TW": "減傷詞條移至低占比槽",
+    "ja-JP": "火力減少を主力枠から退避",
+    "ko-KR": "피해 감소 효과를 저비중 슬롯으로 이동",
+    "ru-RU": "Убирает штраф урона с главного слота",
+    "de-DE": "Verlegt Schadensmalus vom Haupt-DPS-Slot",
+    "fr-FR": "Éloigne le malus de dégâts du slot principal",
+    "es-MX": "Quita la penalización de daño de la ranura principal",
+    "it-IT": "Sposta la penalità danno dallo slot principale",
+    "pt-BR": "Remove a penalidade de dano do slot principal",
+    "pl-PL": "Przenosi karę obrażeń z głównego gniazda",
+    "tr-TR": "Hasar cezasını ana DPS yuvasından taşır"
+  },
   "出伤\u001fOut": {
     "en-US": "Out",
     "zh-CN": "出伤",
@@ -959,6 +1034,21 @@
     "pl-PL": "Wch",
     "tr-TR": "Gir"
   },
+  "合并升级预估\u001fMerge Upgrade": {
+    "en-US": "Merge Upgrade",
+    "zh-CN": "合并升级预估",
+    "zh-TW": "合併升級預估",
+    "ja-JP": "合成強化予測",
+    "ko-KR": "합성 업그레이드",
+    "ru-RU": "Слияние и усиление",
+    "de-DE": "Fusions-Upgrade",
+    "fr-FR": "Fusion améliorée",
+    "es-MX": "Mejora por fusión",
+    "it-IT": "Potenziamento fusione",
+    "pt-BR": "Melhoria por fusão",
+    "pl-PL": "Ulepszenie przez fuzję",
+    "tr-TR": "Birleştirme Geliştirmesi"
+  },
   "启用战斗数据收集\u001fEnable combat telemetry": {
     "en-US": "Enable combat telemetry",
     "zh-CN": "启用战斗数据收集",
@@ -1033,6 +1123,36 @@
     "pt-BR": "Mudança multiplicador",
     "pl-PL": "Zmiana mnożnika",
     "tr-TR": "Vuruş çarpan değişimi"
+  },
+  "商店 {0}金\u001fShop {0}g": {
+    "en-US": "Shop {0}g",
+    "zh-CN": "商店 {0}金",
+    "zh-TW": "商店 {0}金",
+    "ja-JP": "ショップ {0}G",
+    "ko-KR": "상점 {0}G",
+    "ru-RU": "Магазин {0}з",
+    "de-DE": "Shop {0}G",
+    "fr-FR": "Boutique {0} or",
+    "es-MX": "Tienda {0} oro",
+    "it-IT": "Negozio {0} oro",
+    "pt-BR": "Loja {0} ouro",
+    "pl-PL": "Sklep {0} zł",
+    "tr-TR": "Mağaza {0}a"
+  },
+  "商店 {0}金 · {1}%/100金\u001fShop {0}g · {1}%/100g": {
+    "en-US": "Shop {0}g · {1}%/100g",
+    "zh-CN": "商店 {0}金 · {1}%/100金",
+    "zh-TW": "商店 {0}金 · {1}%/100金",
+    "ja-JP": "ショップ {0}G · {1}%/100G",
+    "ko-KR": "상점 {0}G · {1}%/100G",
+    "ru-RU": "Магазин {0}з · {1}%/100з",
+    "de-DE": "Shop {0}G · {1}%/100G",
+    "fr-FR": "Boutique {0} or · {1}%/100 or",
+    "es-MX": "Tienda {0} oro · {1}%/100 oro",
+    "it-IT": "Negozio {0} oro · {1}%/100 oro",
+    "pt-BR": "Loja {0} ouro · {1}%/100 ouro",
+    "pl-PL": "Sklep {0} zł · {1}%/100 zł",
+    "tr-TR": "Mağaza {0}a · {1}%/100a"
   },
   "因果构成\u001fCausal": {
     "en-US": "Causal",
@@ -1184,6 +1304,21 @@
     "pl-PL": "Wzm.",
     "tr-TR": "Artış"
   },
+  "增加充能上限以提升爆发窗口，不提高持续冷却回复速率。\u001fIncreases max charges for burst windows; does not increase sustained cooldown recovery rate.": {
+    "en-US": "Increases max charges for burst windows; does not increase sustained cooldown recovery rate.",
+    "zh-CN": "增加充能上限以提升爆发窗口，不提高持续冷却回复速率。",
+    "zh-TW": "增加充能上限以提升爆發窗口，不提高持續冷卻回復速率。",
+    "ja-JP": "最大チャージ数を増やし瞬間火力を高めますが、継続的なCD回復速度は上がりません。",
+    "ko-KR": "최대 충전량을 늘려 폭딜 구간을 강화하지만 지속 재사용 대기시간 회복 속도는 높이지 않습니다.",
+    "ru-RU": "Увеличивает макс. зарядов для взрывного урона, но не ускоряет постоянную перезарядку.",
+    "de-DE": "Erhöht max. Ladungen für Burst-Fenster, aber nicht die dauerhafte Abklingzeit-Erholung.",
+    "fr-FR": "Augmente les charges max pour le burst, mais n'accélère pas la recharge continue.",
+    "es-MX": "Aumenta las cargas máx. para ráfagas; no acelera la recuperación continua de enfriamiento.",
+    "it-IT": "Aumenta le cariche max per le finestre di burst; non accelera la ricarica continua.",
+    "pt-BR": "Aumenta cargas máx. para janelas de explosão; não acelera a recarga contínua.",
+    "pl-PL": "Zwiększa maks. ładunki na wybuch obrażeń, lecz nie przyspiesza ciągłego odnowienia.",
+    "tr-TR": "Ani hasar pencereleri için maks. yükü artırır; sürekli bekleme süresi dolumunu hızlandırmaz."
+  },
   "复制失败：当前环境不支持剪贴板。\u001fCopy failed: clipboard unavailable.": {
     "en-US": "Copy failed: clipboard unavailable.",
     "zh-CN": "复制失败：当前环境不支持剪贴板。",
@@ -1213,6 +1348,21 @@
     "pt-BR": "Copiar rel.",
     "pl-PL": "Kopiuj raport",
     "tr-TR": "Rapor Kopyala"
+  },
+  "多人同步版本不匹配（本地 v{0} / 房主 v{1}），请更新 Mod。\u001fMultiplayer sync version mismatch (local v{0} / host v{1}); please update mod.": {
+    "en-US": "Multiplayer sync version mismatch (local v{0} / host v{1}); please update mod.",
+    "zh-CN": "多人同步版本不匹配（本地 v{0} / 房主 v{1}），请更新 Mod。",
+    "zh-TW": "多人同步版本不符（本地 v{0} / 房主 v{1}），請更新 Mod。",
+    "ja-JP": "マルチ同期バージョン不一致（ローカル v{0} / ホスト v{1}）。Modを更新してください。",
+    "ko-KR": "멀티플레이 동기화 버전 불일치 (로컬 v{0} / 호스트 v{1}). 모드를 업데이트하세요.",
+    "ru-RU": "Несовпадение версии синхронизации (лок. v{0} / хост v{1}); обновите мод.",
+    "de-DE": "Mehrspieler-Sync-Version weicht ab (Lokal v{0} / Host v{1}); bitte Mod aktualisieren.",
+    "fr-FR": "Version de synchro multijoueur incompatible (local v{0} / hôte v{1}) ; veuillez mettre à jour le mod.",
+    "es-MX": "Versión de sincr. multijugador incompatible (local v{0} / host v{1}); actualiza el mod.",
+    "it-IT": "Versione sincr. multigiocatore non compatibile (locale v{0} / host v{1}); aggiorna la mod.",
+    "pt-BR": "Versão de sincr. multijogador incompatível (local v{0} / host v{1}); atualize o mod.",
+    "pl-PL": "Niezgodność wersji synchronizacji (lok. v{0} / host v{1}); zaktualizuj moda.",
+    "tr-TR": "Çok oyunculu eşitleme sürümü uyumsuz (yerel v{0} / sunucu v{1}); lütfen modu güncelleyin."
   },
   "多人战斗统计已同步。\u001fMultiplayer combat ledger synced.": {
     "en-US": "Multiplayer combat ledger synced.",
@@ -1439,6 +1589,21 @@
     "pl-PL": "Sortuje pamięci (+1 poz.) i esencje.",
     "tr-TR": "Kuşanılan bellekleri (+1 Sv) ve özleri sıralar."
   },
+  "对调收益更高\u001fHigher net DPS via 2-way swap": {
+    "en-US": "Higher net DPS via 2-way swap",
+    "zh-CN": "对调收益更高",
+    "zh-TW": "對調收益更高",
+    "ja-JP": "2枠入替で全体DPS向上",
+    "ko-KR": "양방향 교체로 총 DPS 상승",
+    "ru-RU": "Выше чистый DPS при обмене",
+    "de-DE": "Höherer Gesamt-DPS per Tausch",
+    "fr-FR": "DPS net supérieur par échange",
+    "es-MX": "Mayor DPS neto con intercambio",
+    "it-IT": "DPS netto maggiore con scambio",
+    "pt-BR": "Maior DPS líquido com troca",
+    "pl-PL": "Wyższy DPS netto przez zamianę",
+    "tr-TR": "Çift yönlü takasla daha yüksek DPS"
+  },
   "尘\u001f dust": {
     "en-US": " dust",
     "zh-CN": "尘",
@@ -1663,6 +1828,21 @@
     "pt-BR": "Palavras-chave próprias (CSV)",
     "pl-PL": "Słowa na siebie (CSV)",
     "tr-TR": "Kendine hedef anahtarları (CSV)"
+  },
+  "当前无实战样本，按本槽理论倍率变化预估。\u001fNo live samples yet; shows theoretical slot multiplier shift.": {
+    "en-US": "No live samples yet; shows theoretical slot multiplier shift.",
+    "zh-CN": "当前无实战样本，按本槽理论倍率变化预估。",
+    "zh-TW": "當前無實戰樣本，按本槽理論倍率變化預估。",
+    "ja-JP": "実戦サンプルなしのため、本スロットの理論倍率変化を表示。",
+    "ko-KR": "실전 샘플 없음; 이 슬롯의 이론 배율 변화를 표시합니다.",
+    "ru-RU": "Нет данных боя; показан теор. сдвиг множителя слота.",
+    "de-DE": "Noch keine Kampfdaten; zeigt theor. Slot-Multiplikatoränderung.",
+    "fr-FR": "Pas encore de données ; affiche le changement théorique du multiplicateur.",
+    "es-MX": "Sin datos reales aún; muestra el cambio teórico del multiplicador de ranura.",
+    "it-IT": "Nessun dato reale ancora; mostra la variazione teorica del moltiplicatore.",
+    "pt-BR": "Sem dados reais ainda; mostra a mudança teórica do multiplicador do slot.",
+    "pl-PL": "Brak danych walki; pokazuje teor. zmianę mnożnika gniazda.",
+    "tr-TR": "Henüz savaş verisi yok; teorik yuva çarpanı değişimi gösterilir."
   },
   "当前无该槽实战样本，已使用原生公式与冷启动模型推演；战斗后将自动切换为实战校准。\u001fNo live samples yet; using native formulas + cold-start model. Automatically calibrates after combat.": {
     "en-US": "No live samples yet; using native formulas + cold-start model. Automatically calibrates after combat.",
@@ -2069,6 +2249,21 @@
     "pl-PL": "Tarcza",
     "tr-TR": "Kalkan"
   },
+  "拆解 +{0} 梦尘\u001fDismantle +{0} dust": {
+    "en-US": "Dismantle +{0} dust",
+    "zh-CN": "拆解 +{0} 梦尘",
+    "zh-TW": "拆解 +{0} 夢塵",
+    "ja-JP": "分解 +{0} ダスト",
+    "ko-KR": "분해 +{0} 꿈가루",
+    "ru-RU": "Разбор +{0} пыли",
+    "de-DE": "Zerlegen +{0} Staub",
+    "fr-FR": "Démanteler +{0} poussière",
+    "es-MX": "Desmantelar +{0} polvo",
+    "it-IT": "Smonta +{0} polvere",
+    "pt-BR": "Desmontar +{0} poeira",
+    "pl-PL": "Rozłóż +{0} pyłu",
+    "tr-TR": "Parçala +{0} toz"
+  },
   "拖\u001fD": {
     "en-US": "D",
     "zh-CN": "拖",
@@ -2083,6 +2278,21 @@
     "pt-BR": "A",
     "pl-PL": "P",
     "tr-TR": "S"
+  },
+  "按两项记忆理论循环输出对比（继承现有精粹槽）。\u001fCompares theoretical cycle DPS across both memories (keeps socketed essences).": {
+    "en-US": "Compares theoretical cycle DPS across both memories (keeps socketed essences).",
+    "zh-CN": "按两项记忆理论循环输出对比（继承现有精粹槽）。",
+    "zh-TW": "按兩項記憶理論循環輸出對比（繼承現有精粹槽）。",
+    "ja-JP": "両記憶の理論サイクルDPSを比較（装着エッセンスは継承）。",
+    "ko-KR": "두 기억의 이론 사이클 DPS를 비교합니다(장착 정수 유지).",
+    "ru-RU": "Сравнивает теор. цикличный DPS обеих памятей (эссенции сохраняются).",
+    "de-DE": "Vergleicht den theor. Zyklus-DPS beider Erinnerungen (Essenzen bleiben).",
+    "fr-FR": "Compare le DPS de cycle théorique des deux mémoires (essences conservées).",
+    "es-MX": "Compara el DPS de ciclo teórico entre ambas memorias (conserva esencias).",
+    "it-IT": "Confronta il DPS teorico di ciclo tra le due memorie (mantiene le essenze).",
+    "pt-BR": "Compara o DPS teórico de ciclo entre as duas memórias (mantém essências).",
+    "pl-PL": "Porównuje teor. DPS cyklu obu pamięci (zachowuje osadzone esencje).",
+    "tr-TR": "İki belleğin teorik döngü DPS'ini karşılaştırır (takılı özler korunur)."
   },
   "按住“显示详情”展开因果拆解\u001fHold Show Details for breakdown": {
     "en-US": "Hold Show Details for breakdown",
@@ -2234,20 +2444,20 @@
     "pl-PL": "AD",
     "tr-TR": "SG"
   },
-  "攻击力\u001fAttack Damage": {
-    "en-US": "Attack Damage",
-    "zh-CN": "攻击力",
-    "zh-TW": "攻擊力",
-    "ja-JP": "攻撃力",
-    "ko-KR": "공격력",
-    "ru-RU": "Сила атаки",
-    "de-DE": "Angriffsschaden",
-    "fr-FR": "Dégâts d'attaque",
-    "es-MX": "Daño de ataque",
-    "it-IT": "Attacco",
-    "pt-BR": "Dano de ataque",
-    "pl-PL": "Obrażenia ataku",
-    "tr-TR": "Saldırı Gücü"
+  "攻速\u001fAtk Spd": {
+    "en-US": "Atk Spd",
+    "zh-CN": "攻速",
+    "zh-TW": "攻速",
+    "ja-JP": "攻撃速度",
+    "ko-KR": "공격 속도",
+    "ru-RU": "Скор. атаки",
+    "de-DE": "Angr.-Tempo",
+    "fr-FR": "Vit. atq",
+    "es-MX": "Vel. atq",
+    "it-IT": "Vel. att",
+    "pt-BR": "Vel. atq",
+    "pl-PL": "Pręd. ataku",
+    "tr-TR": "Saldırı Hızı"
   },
   "数值\u001fValue": {
     "en-US": "Value",
@@ -2549,6 +2759,21 @@
     "pl-PL": "Kryty i traf.",
     "tr-TR": "Kritik ve Vuruş"
   },
+  "暴击增幅\u001fCrit Amp": {
+    "en-US": "Crit Amp",
+    "zh-CN": "暴击增幅",
+    "zh-TW": "暴擊增幅",
+    "ja-JP": "会心倍率",
+    "ko-KR": "치명타 증폭",
+    "ru-RU": "Усил. крита",
+    "de-DE": "Krit-Verst.",
+    "fr-FR": "Ampl. crit",
+    "es-MX": "Ampl. crít",
+    "it-IT": "Ampl. crit",
+    "pt-BR": "Ampl. crít",
+    "pl-PL": "Wzmoc. kryt",
+    "tr-TR": "Kritik Artış"
+  },
   "暴击率\u001fCrit": {
     "en-US": "Crit",
     "zh-CN": "暴击率",
@@ -2564,20 +2789,20 @@
     "pl-PL": "Szansa kryt",
     "tr-TR": "Kritik"
   },
-  "暴击率\u001fCrit Chance": {
-    "en-US": "Crit Chance",
-    "zh-CN": "暴击率",
-    "zh-TW": "暴擊率",
-    "ja-JP": "会心率",
-    "ko-KR": "치명타 확률",
-    "ru-RU": "Шанс крита",
-    "de-DE": "Krit. Chance",
-    "fr-FR": "Chance critique",
-    "es-MX": "Prob. crítico",
-    "it-IT": "Prob. critico",
-    "pt-BR": "Chance crítica",
-    "pl-PL": "Szansa krytyka",
-    "tr-TR": "Kritik Şans"
+  "替换后整套 DPS 预估变化。\u001fProjected build DPS shift from this socket change.": {
+    "en-US": "Projected build DPS shift from this socket change.",
+    "zh-CN": "替换后整套 DPS 预估变化。",
+    "zh-TW": "替換後整套 DPS 預估變化。",
+    "ja-JP": "このソケット変更による全体DPSの予測変化。",
+    "ko-KR": "이 슬롯 변경으로 예상되는 전체 DPS 변화입니다.",
+    "ru-RU": "Прогноз изменения DPS билда после замены в слоте.",
+    "de-DE": "Geschätzte Build-DPS-Änderung durch diesen Sockelwechsel.",
+    "fr-FR": "Variation estimée du DPS du build suite à ce changement de slot.",
+    "es-MX": "Cambio proyectado en el DPS del build por este cambio de ranura.",
+    "it-IT": "Variazione stimata del DPS della build da questo cambio di slot.",
+    "pt-BR": "Mudança prevista no DPS da build com esta troca de slot.",
+    "pl-PL": "Szacowana zmiana DPS buildu po zmianie gniazda.",
+    "tr-TR": "Bu yuva değişikliğinden beklenen yapı DPS değişimi."
   },
   "最佳镶嵌槽位\u001fBest Socket": {
     "en-US": "Best Socket",
@@ -2608,21 +2833,6 @@
     "pt-BR": "PV máx",
     "pl-PL": "Maks. PŻ",
     "tr-TR": "Maks. CP"
-  },
-  "最大生命\u001fMax Health": {
-    "en-US": "Max Health",
-    "zh-CN": "最大生命",
-    "zh-TW": "最大生命",
-    "ja-JP": "最大HP",
-    "ko-KR": "최대 생명력",
-    "ru-RU": "Макс. здоровье",
-    "de-DE": "Max. Leben",
-    "fr-FR": "Vie maximale",
-    "es-MX": "Salud máxima",
-    "it-IT": "Salute max",
-    "pt-BR": "Vida máxima",
-    "pl-PL": "Maks. zdrowie",
-    "tr-TR": "Maks. Can"
   },
   "最近\u001fLast": {
     "en-US": "Last",
@@ -2998,21 +3208,6 @@
     "pt-BR": "AP",
     "pl-PL": "AP",
     "tr-TR": "YG"
-  },
-  "法术强度\u001fAbility Power": {
-    "en-US": "Ability Power",
-    "zh-CN": "法术强度",
-    "zh-TW": "法術強度",
-    "ja-JP": "魔力",
-    "ko-KR": "주문력",
-    "ru-RU": "Сила умений",
-    "de-DE": "Fähigkeitsstärke",
-    "fr-FR": "Puissance",
-    "es-MX": "Poder habilidad",
-    "it-IT": "Potere abilità",
-    "pt-BR": "Poder habilidade",
-    "pl-PL": "Moc umiejętności",
-    "tr-TR": "Yetenek Gücü"
   },
   "活跃 DPS\u001fActive DPS": {
     "en-US": "Active DPS",
@@ -3524,6 +3719,21 @@
     "pl-PL": " Es.",
     "tr-TR": " Öz"
   },
+  "精粹价值参考\u001fEssence Value": {
+    "en-US": "Essence Value",
+    "zh-CN": "精粹价值参考",
+    "zh-TW": "精粹價值參考",
+    "ja-JP": "エッセンス価値参考",
+    "ko-KR": "정수 가치 참고",
+    "ru-RU": "Ценность эссенции",
+    "de-DE": "Essenzwert",
+    "fr-FR": "Valeur d'essence",
+    "es-MX": "Valor de esencia",
+    "it-IT": "Valore essenza",
+    "pt-BR": "Valor da essência",
+    "pl-PL": "Wartość esencji",
+    "tr-TR": "Öz Değeri"
+  },
   "精粹升级收益\u001fEssence Upgrade Impact": {
     "en-US": "Essence Upgrade Impact",
     "zh-CN": "精粹升级收益",
@@ -3553,6 +3763,21 @@
     "pt-BR": "Resultados essência",
     "pl-PL": "Wyniki esencji",
     "tr-TR": "Canlı Öz Sonuçları"
+  },
+  "精粹替换对比\u001fEssence Swap Preview": {
+    "en-US": "Essence Swap Preview",
+    "zh-CN": "精粹替换对比",
+    "zh-TW": "精粹替換對比",
+    "ja-JP": "エッセンス入替プレビュー",
+    "ko-KR": "정수 교체 비교",
+    "ru-RU": "Сравнение замены эссенции",
+    "de-DE": "Essenztausch-Vorschau",
+    "fr-FR": "Aperçu d'échange d'essence",
+    "es-MX": "Vista previa de cambio de esencia",
+    "it-IT": "Anteprima scambio essenza",
+    "pt-BR": "Prévia de troca de essência",
+    "pl-PL": "Podgląd zamiany esencji",
+    "tr-TR": "Öz Değişim Önizlemesi"
   },
   "精粹直伤触发变化\u001fEssence proc damage": {
     "en-US": "Essence proc damage",
@@ -3839,20 +4064,20 @@
     "pl-PL": "Śledź procesory",
     "tr-TR": "İşlemci atıflarını izle"
   },
-  "记忆急速\u001fAbility Haste": {
-    "en-US": "Ability Haste",
-    "zh-CN": "记忆急速",
-    "zh-TW": "記憶急速",
-    "ja-JP": "記憶ヘイスト",
-    "ko-KR": "기억 가속",
-    "ru-RU": "Ускорение памяти",
-    "de-DE": "Fähigkeitstempo",
-    "fr-FR": "Hâte mémoire",
-    "es-MX": "Acel. memoria",
-    "it-IT": "Celerità memoria",
-    "pt-BR": "Acel. memória",
-    "pl-PL": "Przysp. pamięci",
-    "tr-TR": "Bellek Hızı"
+  "记忆替换对比\u001fMemory Swap Preview": {
+    "en-US": "Memory Swap Preview",
+    "zh-CN": "记忆替换对比",
+    "zh-TW": "記憶替換對比",
+    "ja-JP": "記憶入替プレビュー",
+    "ko-KR": "기억 교체 비교",
+    "ru-RU": "Сравнение замены памяти",
+    "de-DE": "Erinnerungstausch-Vorschau",
+    "fr-FR": "Aperçu d'échange de mémoire",
+    "es-MX": "Vista previa de cambio de memoria",
+    "it-IT": "Anteprima scambio memoria",
+    "pt-BR": "Prévia de troca de memória",
+    "pl-PL": "Podgląd zamiany pamięci",
+    "tr-TR": "Bellek Değişim Önizlemesi"
   },
   "设置\u001fSettings": {
     "en-US": "Settings",
@@ -4423,6 +4648,21 @@
     "pt-BR": "Autocura",
     "pl-PL": "Samoleczenie",
     "tr-TR": "Kendi iyileş."
+  },
+  "额外充能上限\u001fBonus max charges": {
+    "en-US": "Bonus max charges",
+    "zh-CN": "额外充能上限",
+    "zh-TW": "額外充能上限",
+    "ja-JP": "追加最大チャージ",
+    "ko-KR": "추가 최대 충전",
+    "ru-RU": "Доп. макс. зарядов",
+    "de-DE": "Bonus-Max.-Ladungen",
+    "fr-FR": "Charges max bonus",
+    "es-MX": "Cargas máx. extra",
+    "it-IT": "Cariche max bonus",
+    "pt-BR": "Cargas máx. bônus",
+    "pl-PL": "Dod. maks. ładunki",
+    "tr-TR": "Ekstra maks. yük"
   },
   "额外生命\u001fBonusHP": {
     "en-US": "BonusHP",

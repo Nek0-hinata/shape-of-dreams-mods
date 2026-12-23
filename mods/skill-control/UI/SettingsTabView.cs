@@ -49,7 +49,7 @@ namespace ShapeOfDreamsSkillControl
             GameObject colR = UiFactory.Vertical("ColR", twoCols.transform, 6f, null, TextAnchor.UpperLeft);
             UiFactory.SetLayout(colR, -1f, -1f, 0.5f, 0f);
 
-            // Left card: Telemetry & Prediction (dead IncludeTrainingTargets toggle stripped)
+            // Left card: Telemetry & Prediction
             GameObject c1 = MakeCard(colL.transform, Loc.T("遥测与预测引擎", "Telemetry & Prediction"));
             AddToggle(c1.transform, Loc.T("启用战斗数据收集", "Enable combat telemetry"), delegate { return cfg.EnableCombatInsight; }, delegate(bool v) { cfg.EnableCombatInsight = v; _mod.Ui.NotifyConfigChanged(); });
             AddToggle(c1.transform, Loc.T("升级弹窗显示收益预测", "Show upgrade impact preview"), delegate { return cfg.ShowUpgradeImpactPreview; }, delegate(bool v) { cfg.ShowUpgradeImpactPreview = v; });

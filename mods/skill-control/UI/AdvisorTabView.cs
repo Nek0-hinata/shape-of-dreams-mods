@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Reflection;
 using System.Text;
 using TMPro;
 using UnityEngine;
@@ -40,8 +39,6 @@ namespace ShapeOfDreamsSkillControl
 
         // Cached computation keyed by (EpochVersion, Dust, Gold, Step, SortMode, Language)
         private string _lastRenderKey;
-        private static MethodInfo _planDustBudgetMethod;
-        private static bool _planDustBudgetSearched;
 
         private sealed class SwapCardView
         {
@@ -213,7 +210,7 @@ namespace ShapeOfDreamsSkillControl
             _lastRenderKey = key;
 
             List<SocketSwapRecommendation> swaps = _mod.Predictor.OptimizeSockets(player);
-            DustBudgetPlan budgetPlan = dust > 0 ? TryPlanDustBudget(_mod.Predictor, player, dust, _mod.Config.AdvisorGemQualityStep) : null;
+            DustBudgetPlan budgetPlan = dust > 0 ? _mod.Predictor.PlanDustBudget(player, dust, _mod.Config.AdvisorGemQualityStep) : null;
             List<UpgradeRecommendation> ranked = _mod.Predictor.RankBuildUpgrades(player, 1, _mod.Config.AdvisorGemQualityStep, _mod.Config.AdvisorSortMode);
 
             if ((swaps == null || swaps.Count == 0) && (ranked == null || ranked.Count == 0))
@@ -523,30 +520,6 @@ namespace ShapeOfDreamsSkillControl
                 }
             }
             return parts.Count > 0 ? string.Join("  ·  ", parts.ToArray()) : Loc.T("详见技能悬浮窗展开拆解", "Hover item tooltip for breakdown");
-        }
-
-        private static DustBudgetPlan TryPlanDustBudget(PredictionEngine engine, DewPlayer player, int dust, int gemStep)
-        {
-            if (engine == null || player == null || dust <= 0) return null;
-            try
-            {
-                if (!_planDustBudgetSearched)
-                {
-                    _planDustBudgetSearched = true;
-                    _planDustBudgetMethod = typeof(PredictionEngine).GetMethod(
-                        "PlanDustBudget",
-                        BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
-                        null,
-                        new[] { typeof(DewPlayer), typeof(int), typeof(int) },
-                        null);
-                }
-                if (_planDustBudgetMethod == null) return null;
-                return _planDustBudgetMethod.Invoke(engine, new object[] { player, dust, gemStep }) as DustBudgetPlan;
-            }
-            catch
-            {
-                return null;
-            }
         }
     }
 }

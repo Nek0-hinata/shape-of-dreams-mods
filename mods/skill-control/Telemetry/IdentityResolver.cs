@@ -443,10 +443,7 @@ namespace ShapeOfDreamsSkillControl
                 string attackName = LocalizeIncomingSource(skillKey, configIndex, secondaryKey, fallback);
                 if (isSelfDamage)
                 {
-                    // TODO-v2-loc: migrate self-damage prefix to catalog.json across all 13 languages
-                    string lang = Loc.CurrentLanguage();
-                    string prefix = lang == "zh-CN" ? "[自伤] " : (lang == "zh-TW" ? "[自傷] " : "[Self] ");
-                    return prefix + attackName;
+                    return Loc.T("[自伤] ", "[Self] ") + attackName;
                 }
                 return attackName;
             }

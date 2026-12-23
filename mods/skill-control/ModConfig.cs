@@ -30,8 +30,6 @@ namespace ShapeOfDreamsSkillControl
         public bool IncludeFriendlyDamage;
         public bool IncludeEnvironmentDamage;
         public bool IncludePropDamage;
-        // TODO-v2-ui-strip: still referenced by UI/CombatInsightWindow.cs:1736
-        public bool IncludeTrainingTargets = true;
         public bool ShowTechnicalSourceNames;
         public bool IncludePlayerName = true;
 
