@@ -112,6 +112,41 @@ namespace ShapeOfDreamsSkillControl
         }
     }
 
+    [HarmonyPatch(typeof(Actor), "ApplyElemental", new[]
+    {
+        typeof(ElementalType),
+        typeof(Entity),
+        typeof(int),
+    })]
+    internal static class ApplyElementalPatch
+    {
+        private static void Prefix(Actor __instance, ElementalType __0, Entity __1, int __2)
+        {
+            TelemetryRuntime.RecordElementalApplication(__instance, __0, __1, __2);
+        }
+    }
+
+    [HarmonyPatch(typeof(Se_HeroKnockedOut), "RpcInvokeKnockedOut", new[] { typeof(EventInfoKill) })]
+    internal static class HeroKnockedOutPatch
+    {
+        private static void Prefix(EventInfoKill __0)
+        {
+            TelemetryRuntime.RecordHeroDowned(__0);
+        }
+    }
+
+    [HarmonyPatch(typeof(Entity), "NotifyEntityDeathToClients", new[] { typeof(EventInfoKill) })]
+    internal static class HeroDeathPatch
+    {
+        private static void Prefix(Entity __instance, EventInfoKill __0)
+        {
+            if (__instance is Hero)
+            {
+                TelemetryRuntime.RecordHeroDowned(__0);
+            }
+        }
+    }
+
     [HarmonyPatch]
     internal static class DamageProcessorGroupPatch
     {

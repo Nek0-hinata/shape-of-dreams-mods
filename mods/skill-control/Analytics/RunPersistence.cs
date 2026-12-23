@@ -10,12 +10,14 @@ using UnityEngine;
 namespace ShapeOfDreamsSkillControl
 {
     /// <summary>
-    /// Thread-safe background persistence bound to GameManager.runId (Schema v3).
-    /// Main thread strictly captures deep-cloned immutable snapshots; ThreadPool handles JSON &amp; atomic write.
+    /// Thread-safe background persistence bound to GameManager.runId (Schema v4, backward-loads v3).
+    /// Main thread captures deep-cloned immutable snapshots; ThreadPool writes atomically under _writeGate
+    /// with monotonic revision guards and .bak recovery.
     /// </summary>
     internal sealed class RunPersistence : IDisposable
     {
-        private const int SchemaVersion = 3;
+        private const int SchemaVersion = 4;
+        private const int MinSupportedSchemaVersion = 3;
         private const int MaxRunFiles = 25;
         private const float SaveInterval = 4f;
 
@@ -25,6 +27,9 @@ namespace ShapeOfDreamsSkillControl
         private readonly object _writeGate = new object();
 
         private string _boundRunId = string.Empty;
+        private string _lastWrittenPath = string.Empty;
+        private long _lastWrittenRevision = -1;
+        private long _sessionToken;
         private long _savedRevision = -1;
         private long _queuedRevision = -1;
         private float _nextSaveAt;
@@ -49,7 +54,13 @@ namespace ShapeOfDreamsSkillControl
                 if (_wasAuthoritative)
                 {
                     SaveSync();
-                    _boundRunId = string.Empty;
+                    lock (_writeGate)
+                    {
+                        _sessionToken++;
+                        _boundRunId = string.Empty;
+                        _lastWrittenPath = string.Empty;
+                        _lastWrittenRevision = -1;
+                    }
                     _ledger.ResetAll();
                     long rev = _ledger.Revision;
                     Interlocked.Exchange(ref _savedRevision, rev);
@@ -89,7 +100,7 @@ namespace ShapeOfDreamsSkillControl
             if (rev == Interlocked.Read(ref _savedRevision)) return;
             CombatRunFile file = BuildFile(_boundRunId);
             string path = GetRunPath(_boundRunId);
-            WriteFileAtomic(path, file);
+            WriteFileAtomic(path, file, rev, 0, true);
             Interlocked.Exchange(ref _savedRevision, rev);
             Interlocked.Exchange(ref _queuedRevision, rev);
             _nextSaveAt = Time.unscaledTime + SaveInterval;
@@ -100,12 +111,21 @@ namespace ShapeOfDreamsSkillControl
             if (_disposed) return;
             _disposed = true;
             SaveSync();
+            lock (_writeGate)
+            {
+                _sessionToken++;
+            }
         }
 
         private void QueueAsyncSave(long rev)
         {
             string runId = _boundRunId;
             string path = GetRunPath(runId);
+            long token;
+            lock (_writeGate)
+            {
+                token = _sessionToken;
+            }
             CombatRunFile file;
             try
             {
@@ -123,8 +143,10 @@ namespace ShapeOfDreamsSkillControl
             {
                 try
                 {
-                    WriteFileAtomic(path, file);
-                    Interlocked.Exchange(ref _savedRevision, rev);
+                    if (WriteFileAtomic(path, file, rev, token, false))
+                    {
+                        AdvanceSavedRevision(rev);
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -137,40 +159,41 @@ namespace ShapeOfDreamsSkillControl
             });
         }
 
+        private void AdvanceSavedRevision(long rev)
+        {
+            while (true)
+            {
+                long cur = Interlocked.Read(ref _savedRevision);
+                if (rev <= cur) return;
+                if (Interlocked.CompareExchange(ref _savedRevision, rev, cur) == cur) return;
+            }
+        }
+
         private void BindCurrentRun()
         {
             string runId = GetCurrentRunId();
             if (string.IsNullOrEmpty(runId) || string.Equals(runId, _boundRunId, StringComparison.Ordinal)) return;
 
             SaveSync();
-            _boundRunId = runId;
+            lock (_writeGate)
+            {
+                _sessionToken++;
+                _boundRunId = runId;
+                _lastWrittenPath = GetRunPath(runId);
+                _lastWrittenRevision = -1;
+            }
             _ledger.ResetAll();
 
             bool restored = false;
             string path = GetRunPath(runId);
-            if (File.Exists(path))
+            CombatRunFile loaded = TryLoadRunFileWithBackup(path, runId);
+            if (loaded != null)
             {
-                try
-                {
-                    CombatRunFile file = JsonConvert.DeserializeObject<CombatRunFile>(File.ReadAllText(path, Encoding.UTF8));
-                    if (file == null || (file.SchemaVersion != 2 && file.SchemaVersion != SchemaVersion)
-                        || !string.Equals(file.RunId, runId, StringComparison.Ordinal) || file.Run == null)
-                    {
-                        throw new InvalidDataException("Schema version or run id mismatch.");
-                    }
-                    _ledger.RestoreRunSnapshot(file.Run);
-                    if (file.SchemaVersion >= 3)
-                    {
-                        if (file.Epochs != null) _ledger.Epochs.RestoreSnapshots(file.Epochs, Time.time);
-                        if (file.Encounters != null) _ledger.LoadEncounters(file.Encounters);
-                    }
-                    restored = true;
-                }
-                catch (Exception ex)
-                {
-                    Debug.LogWarning("[ShapeOfDreamsSkillControl] Run restore skipped: " + ex.Message);
-                    _setStatus(Loc.T("此局旧版或损坏统计已跳过，从空白开始。", "Previous/invalid run ledger skipped; started fresh."));
-                }
+                _ledger.RestoreRunSnapshot(loaded.Run);
+                if (loaded.Epochs != null) _ledger.Epochs.RestoreSnapshots(loaded.Epochs, Time.time);
+                if (loaded.Encounters != null) _ledger.LoadEncounters(loaded.Encounters);
+                if (loaded.SchemaVersion >= 4 && loaded.DeathRecaps != null) _ledger.LoadDeathRecaps(loaded.DeathRecaps);
+                restored = true;
             }
 
             long rev = _ledger.Revision;
@@ -178,6 +201,68 @@ namespace ShapeOfDreamsSkillControl
             Interlocked.Exchange(ref _queuedRevision, rev);
             _nextSaveAt = Time.unscaledTime + SaveInterval;
             if (restored) _setStatus(Loc.T("已恢复当前对局统计。", "Restored statistics for this run."));
+        }
+
+        private CombatRunFile TryLoadRunFileWithBackup(string path, string expectedRunId)
+        {
+            string bakPath = path + ".bak";
+            bool primaryExisted = false;
+            bool bakExisted = false;
+            Exception primaryErr = null;
+            Exception bakErr = null;
+
+            lock (_writeGate)
+            {
+                primaryExisted = File.Exists(path);
+                if (primaryExisted)
+                {
+                    CombatRunFile primary = TryReadValidatedFile(path, expectedRunId, out primaryErr);
+                    if (primary != null) return primary;
+                }
+
+                bakExisted = File.Exists(bakPath);
+                if (bakExisted)
+                {
+                    CombatRunFile bak = TryReadValidatedFile(bakPath, expectedRunId, out bakErr);
+                    if (bak != null)
+                    {
+                        Debug.LogWarning("[ShapeOfDreamsSkillControl] Primary run ledger corrupted; restored from .bak.");
+                        return bak;
+                    }
+                }
+            }
+
+            if (primaryExisted || bakExisted)
+            {
+                string msg = primaryErr != null ? primaryErr.Message : (bakErr != null ? bakErr.Message : "Invalid run file.");
+                Debug.LogWarning("[ShapeOfDreamsSkillControl] Run restore skipped: " + msg);
+                _setStatus(Loc.T("此局旧版或损坏统计已跳过，从空白开始。", "Previous/invalid run ledger skipped; started fresh."));
+            }
+            return null;
+        }
+
+        private static CombatRunFile TryReadValidatedFile(string filePath, string expectedRunId, out Exception error)
+        {
+            error = null;
+            try
+            {
+                CombatRunFile file = JsonConvert.DeserializeObject<CombatRunFile>(File.ReadAllText(filePath, Encoding.UTF8));
+                if (file == null
+                    || file.SchemaVersion < MinSupportedSchemaVersion
+                    || file.SchemaVersion > SchemaVersion
+                    || !string.Equals(file.RunId, expectedRunId, StringComparison.Ordinal)
+                    || file.Run == null)
+                {
+                    error = new InvalidDataException("Schema version or run id mismatch.");
+                    return null;
+                }
+                return file;
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+                return null;
+            }
         }
 
         private CombatRunFile BuildFile(string runId)
@@ -189,13 +274,24 @@ namespace ShapeOfDreamsSkillControl
             file.Run = _ledger.CreateSnapshot(ScopeKeys.Run);
             file.Epochs = _ledger.Epochs.ExportAllSnapshots();
             file.Encounters = _ledger.GetEncounters();
+            file.DeathRecaps = _ledger.GetDeathRecaps();
             return file;
         }
 
-        private void WriteFileAtomic(string path, CombatRunFile file)
+        private bool WriteFileAtomic(string path, CombatRunFile file, long rev, long token, bool isSync)
         {
             lock (_writeGate)
             {
+                // Monotonic session & revision guard: prevent delayed ThreadPool writes from overwriting newer saves.
+                if (!isSync && token != _sessionToken)
+                {
+                    return false;
+                }
+                if (!isSync && string.Equals(path, _lastWrittenPath, StringComparison.Ordinal) && rev <= _lastWrittenRevision)
+                {
+                    return false;
+                }
+
                 Directory.CreateDirectory(_runsDir);
                 string tmp = path + ".tmp";
                 string json = JsonConvert.SerializeObject(file, Formatting.None);
@@ -208,7 +304,10 @@ namespace ShapeOfDreamsSkillControl
                 {
                     File.Move(tmp, path);
                 }
+                _lastWrittenPath = path;
+                _lastWrittenRevision = rev;
                 PruneOldRunFiles(_runsDir);
+                return true;
             }
         }
 
@@ -216,6 +315,17 @@ namespace ShapeOfDreamsSkillControl
         {
             try
             {
+                string[] tmps = Directory.GetFiles(dir, "*.tmp");
+                DateTime cutoff = DateTime.UtcNow.AddMinutes(-5);
+                for (int i = 0; i < tmps.Length; i++)
+                {
+                    try
+                    {
+                        if (File.GetLastWriteTimeUtc(tmps[i]) < cutoff) File.Delete(tmps[i]);
+                    }
+                    catch { }
+                }
+
                 string[] files = Directory.GetFiles(dir, "*.json");
                 if (files.Length <= MaxRunFiles) return;
                 Array.Sort(files, delegate(string a, string b)

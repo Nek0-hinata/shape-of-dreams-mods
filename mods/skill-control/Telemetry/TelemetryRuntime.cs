@@ -17,9 +17,13 @@ namespace ShapeOfDreamsSkillControl
         public Entity Victim;
         public TracePhase Phase;
         public DamageData EntryData;
+        public DamageData PostProcessData;
         public ReactionChain Chain;
         public bool HasAmountOrigin;
         public float EntryOriginalAmount;
+        public float EntryFlat;
+        public float EntryAmp;
+        public float EntryRed;
         public float PreDefenseDamage;
         public float PostArmorDamage;
         public float ArmorPrevented;
@@ -35,9 +39,13 @@ namespace ShapeOfDreamsSkillControl
             Victim = null;
             Phase = TracePhase.Entry;
             EntryData = default(DamageData);
+            PostProcessData = default(DamageData);
             Chain = default(ReactionChain);
             HasAmountOrigin = false;
             EntryOriginalAmount = 0f;
+            EntryFlat = 0f;
+            EntryAmp = 1f;
+            EntryRed = 1f;
             PreDefenseDamage = 0f;
             PostArmorDamage = 0f;
             ArmorPrevented = 0f;
@@ -56,6 +64,7 @@ namespace ShapeOfDreamsSkillControl
             public Actor Actor;
             public int Frame;
             public ScalingVector Scaling;
+            public bool Used;
         }
 
         private struct OriginMarkEntry
@@ -66,15 +75,31 @@ namespace ShapeOfDreamsSkillControl
             public bool Used;
         }
 
+        private struct ElementalApplicatorEntry
+        {
+            public string PlayerKey;
+            public string RootSkillKey;
+            public string RootSkillName;
+            public int RootSkillConfigIndex;
+            public int RootSkillSlot;
+            public float GameTime;
+        }
+
         private const int ScalingRingSize = 16;
-        private const int OriginRingSize = 8;
+        private const int OriginRingSize = 12;
         private const int MaxPooledFrames = 16;
+        private const int MaxPooledEvents = 8;
+        private const float ElementalApplicatorExpirySeconds = 15f;
+        private const int MaxElementalApplicators = 256;
 
         [ThreadStatic]
         private static Stack<DamageTraceFrame> _frames;
 
         [ThreadStatic]
         private static Stack<DamageTraceFrame> _framePool;
+
+        [ThreadStatic]
+        private static Stack<TelemetryDamageEvent> _eventPool;
 
         [ThreadStatic]
         private static Stack<ScalingCapture> _scalingCaptures;
@@ -91,22 +116,26 @@ namespace ShapeOfDreamsSkillControl
         [ThreadStatic]
         private static int _originRingCursor;
 
+        private static readonly Dictionary<long, ElementalApplicatorEntry> _elementalApplicators =
+            new Dictionary<long, ElementalApplicatorEntry>();
+
         private static CombatLedger _ledger;
         private static Func<ModConfig> _config;
-        private static long _nextEventId;
 
         public static void Initialize(CombatLedger ledger, Func<ModConfig> config)
         {
             _ledger = ledger;
             _config = config;
-            _nextEventId = 0;
             _frames = null;
             _framePool = null;
+            _eventPool = null;
             _scalingCaptures = null;
             _scalingRing = null;
             _scalingRingCursor = 0;
             _originRing = null;
             _originRingCursor = 0;
+            _elementalApplicators.Clear();
+            IdentityResolver.ClearCaches();
         }
 
         public static void Shutdown()
@@ -115,9 +144,174 @@ namespace ShapeOfDreamsSkillControl
             _config = null;
             _frames = null;
             _framePool = null;
+            _eventPool = null;
             _scalingCaptures = null;
             _scalingRing = null;
             _originRing = null;
+            _elementalApplicators.Clear();
+            IdentityResolver.ClearCaches();
+        }
+
+        public static void ClearTransientCaches()
+        {
+            _elementalApplicators.Clear();
+        }
+
+        public static void RecordElementalApplication(Actor actor, ElementalType type, Entity victim, int appliedStacks)
+        {
+            if (GetEnabledConfig() == null || !NetworkServer.active || actor == null || victim == null) return;
+            if (actor is ElementalStatusEffect) return;
+
+            DewPlayer player = IdentityResolver.ResolvePlayer(actor);
+            if (player == null) return;
+
+            SkillTrigger skill = IdentityResolver.FindActor<SkillTrigger>(actor);
+            if (skill == null)
+            {
+                AbilityInstance ai = IdentityResolver.FindActor<AbilityInstance>(actor);
+                if (ai != null)
+                {
+                    try { if (ai.gem != null) skill = ai.gem.skill; } catch { }
+                }
+            }
+            if (skill == null)
+            {
+                Gem gem = IdentityResolver.FindActor<Gem>(actor);
+                if (gem != null)
+                {
+                    try { skill = gem.skill; } catch { }
+                }
+            }
+
+            string rootKey;
+            string rootName;
+            int rootConfigIndex = 0;
+            int rootSlot;
+            if (skill != null)
+            {
+                rootKey = skill.GetType().FullName ?? skill.GetType().Name;
+                try { rootConfigIndex = skill.currentConfigIndex; } catch { rootConfigIndex = 0; }
+                rootName = IdentityResolver.LocalizeSkill(skill, rootConfigIndex);
+                try { rootSlot = (int)skill.skillType; } catch { rootSlot = SkillSlotIds.Unknown; }
+            }
+            else if (IdentityResolver.IsBasicAttackActor(actor))
+            {
+                rootKey = "builtin:basic_attack";
+                rootName = Loc.T("普通攻击", "Basic attack");
+                rootSlot = SkillSlotIds.BasicAttack;
+            }
+            else
+            {
+                return;
+            }
+
+            if (rootSlot == SkillSlotIds.Unknown) return;
+
+            uint netId;
+            try { netId = victim.persistentNetId; } catch { return; }
+            if (netId == 0) return;
+
+            float now = Time.time;
+            if (_elementalApplicators.Count >= MaxElementalApplicators)
+            {
+                PruneElementalApplicators(now);
+            }
+
+            long mapKey = ((long)netId << 8) | ((uint)type & 0xFFu);
+            ElementalApplicatorEntry entry = new ElementalApplicatorEntry();
+            entry.PlayerKey = IdentityResolver.PlayerKey(player);
+            entry.RootSkillKey = rootKey;
+            entry.RootSkillName = rootName;
+            entry.RootSkillConfigIndex = rootConfigIndex;
+            entry.RootSkillSlot = rootSlot;
+            entry.GameTime = now;
+            _elementalApplicators[mapKey] = entry;
+        }
+
+        internal static bool TryGetElementalApplicator(
+            Entity victim,
+            StatusEffect status,
+            out string playerKey,
+            out string rootSkillKey,
+            out string rootSkillName,
+            out int rootSkillConfigIndex,
+            out int rootSkillSlot)
+        {
+            playerKey = null;
+            rootSkillKey = null;
+            rootSkillName = null;
+            rootSkillConfigIndex = 0;
+            rootSkillSlot = SkillSlotIds.Unknown;
+            if (victim == null || status == null || _elementalApplicators.Count == 0) return false;
+
+            int elemCode = -1;
+            string name = status.GetType().Name;
+            if (name == "Se_Elm_Fire") elemCode = (int)ElementalType.Fire;
+            else if (name == "Se_Elm_Cold") elemCode = (int)ElementalType.Cold;
+            else if (name == "Se_Elm_Light") elemCode = (int)ElementalType.Light;
+            else if (name == "Se_Elm_Dark") elemCode = (int)ElementalType.Dark;
+            if (elemCode < 0) return false;
+
+            uint netId;
+            try { netId = victim.persistentNetId; } catch { return false; }
+            if (netId == 0) return false;
+
+            long mapKey = ((long)netId << 8) | ((uint)elemCode & 0xFFu);
+            ElementalApplicatorEntry entry;
+            if (!_elementalApplicators.TryGetValue(mapKey, out entry)) return false;
+            if (Time.time - entry.GameTime > ElementalApplicatorExpirySeconds)
+            {
+                _elementalApplicators.Remove(mapKey);
+                return false;
+            }
+
+            playerKey = entry.PlayerKey;
+            rootSkillKey = entry.RootSkillKey;
+            rootSkillName = entry.RootSkillName;
+            rootSkillConfigIndex = entry.RootSkillConfigIndex;
+            rootSkillSlot = entry.RootSkillSlot;
+            return true;
+        }
+
+        private static void PruneElementalApplicators(float now)
+        {
+            List<long> expired = new List<long>();
+            foreach (KeyValuePair<long, ElementalApplicatorEntry> kv in _elementalApplicators)
+            {
+                if (now - kv.Value.GameTime > ElementalApplicatorExpirySeconds)
+                {
+                    expired.Add(kv.Key);
+                }
+            }
+            for (int i = 0; i < expired.Count; i++)
+            {
+                _elementalApplicators.Remove(expired[i]);
+            }
+            if (_elementalApplicators.Count >= MaxElementalApplicators)
+            {
+                _elementalApplicators.Clear();
+            }
+        }
+
+        public static void RecordHeroDowned(EventInfoKill info)
+        {
+            if (GetEnabledConfig() == null || !NetworkServer.active) return;
+            Hero victimHero = info.victim as Hero;
+            if (victimHero == null) return;
+            DewPlayer victimPlayer = IdentityResolver.AsHumanPlayer(victimHero.owner);
+            if (victimPlayer == null) return;
+
+            string killerName = string.Empty;
+            if (info.actor != null)
+            {
+                SourceIdentity src = IdentityResolver.Resolve(info.actor, default(ReactionChain), false, victimHero);
+                killerName = src.DisplayName(false, false);
+            }
+            _ledger.RecordHeroDowned(
+                IdentityResolver.PlayerKey(victimPlayer),
+                IdentityResolver.SafePlayerName(victimPlayer),
+                killerName,
+                Time.time);
         }
 
         public static void MarkAmountOrigin(Actor actor, float originalAmount)
@@ -159,19 +353,12 @@ namespace ShapeOfDreamsSkillControl
             ScalingVector vec = ScalingVector.FromScalingValue(sv, statEntity, level, 1f);
             ScalingRingEntry[] ring = ScalingRing;
             int frame = Time.frameCount;
-            for (int i = 0; i < ScalingRingSize; i++)
-            {
-                if (ReferenceEquals(ring[i].Actor, actor) && ring[i].Frame == frame)
-                {
-                    ring[i].Scaling = vec;
-                    return;
-                }
-            }
             int idx = _scalingRingCursor;
             _scalingRingCursor = (idx + 1) % ScalingRingSize;
             ring[idx].Actor = actor;
             ring[idx].Frame = frame;
             ring[idx].Scaling = vec;
+            ring[idx].Used = false;
         }
 
         public static ScalingCapture BeginScalingCapture(Actor owner, ScalingValue sv, Entity statEntity, int level, float extraMultiplier)
@@ -204,8 +391,12 @@ namespace ShapeOfDreamsSkillControl
             frame.Victim = victim;
             frame.Phase = TracePhase.Entry;
             frame.EntryData = damage;
+            frame.PostProcessData = damage;
             frame.Chain = chain;
             frame.EntryOriginalAmount = Math.Max(0f, damage.originalAmount);
+            frame.EntryFlat = damage.flatModifier;
+            frame.EntryAmp = damage.amplificationMultiplier;
+            frame.EntryRed = damage.reductionMultiplier;
             frame.HasAmountOrigin = ConsumeAmountOrigin(dealer, damage.originalAmount)
                 || (IdentityResolver.HasChainActors(chain) && IdentityResolver.HasModifyFlags(damage));
 
@@ -286,32 +477,32 @@ namespace ShapeOfDreamsSkillControl
             string techName;
             int gemInstanceId;
             string gemTypeName;
+            bool isGlobal;
             IdentityResolver.ResolveProcessorSource(
                 processor.Target,
+                from,
                 out sourceKey,
                 out sourceName,
                 out techName,
                 out gemInstanceId,
-                out gemTypeName);
+                out gemTypeName,
+                out isGlobal);
 
             ProcessorStep step = new ProcessorStep();
             step.SourceKey = sourceKey;
             step.SourceName = sourceName;
             step.TechnicalName = techName;
             step.Stage = frame.Phase == TracePhase.Incoming ? TracePhase.Incoming : TracePhase.Outgoing;
-            step.RawFactor = orig0 > 0.00001f ? orig1 / orig0 : (orig1 > 0.00001f ? 1f : 0f);
+            // P1-18: when orig0 <= 0.00001f, processor did not zero originalAmount; preserve neutral 1f.
+            step.RawFactor = orig0 > 0.00001f ? (orig1 / orig0) : 1f;
             step.FlatDelta = flat1 - flat0;
-            step.AmpFactor = amp0 > 0.00001f ? amp1 / amp0 : 1f;
-            step.RedFactor = red0 > 0.00001f ? red1 / red0 : 1f;
+            step.AmpFactor = amp0 > 0.00001f ? (amp1 / amp0) : 1f;
+            step.RedFactor = red0 > 0.00001f ? (red1 / red0) : 1f;
             step.BeforeAmount = amt0;
             step.AfterAmount = amt1;
-            step.ChangedElement = elem1.HasValue != elem0.HasValue
-                || (elem1.HasValue && elem0.HasValue && elem1.Value != elem0.Value);
-            step.AddedCrit = (attr0 & DamageAttribute.IsCrit) == 0
-                && (attr1 & DamageAttribute.IsCrit) != 0;
-            step.BlockedByImmunity = !imm0 && imm1;
             step.GemInstanceId = gemInstanceId;
             step.GemTypeName = gemTypeName;
+            step.IsGlobal = isGlobal;
             frame.Steps.Add(step);
         }
 
@@ -320,6 +511,7 @@ namespace ShapeOfDreamsSkillControl
             DamageTraceFrame frame = CurrentFrame;
             if (frame == null || frame.Resolved || !ReferenceEquals(frame.Victim, victim)) return;
             frame.Phase = TracePhase.Defense;
+            frame.PostProcessData = data;
             frame.PreDefenseDamage = Math.Max(0f, data.currentAmount);
             frame.PostArmorDamage = Math.Max(0f, finalDamage.amount + finalDamage.discardedAmount);
             frame.ArmorPrevented = Math.Max(0f, frame.PreDefenseDamage - frame.PostArmorDamage);
@@ -335,45 +527,71 @@ namespace ShapeOfDreamsSkillControl
             float effective = Math.Max(0f, info.damage.amount);
             float shield = Math.Min(effective, Math.Max(0f, info.negatedAmountByShield));
             float health = Math.Max(0f, effective - shield);
-            float overkill = Math.Max(0f, info.damage.discardedAmount);
+            bool shieldOnly = (info.damage.attributes & DamageAttribute.DamageShieldOnly) == DamageAttribute.DamageShieldOnly;
+            float overkill = shieldOnly ? 0f : Math.Max(0f, info.damage.discardedAmount);
             float preDefense = frame != null && frame.DefenseCaptured ? frame.PreDefenseDamage : effective + overkill;
             float postArmor = frame != null && frame.DefenseCaptured ? frame.PostArmorDamage : effective + overkill;
 
-            TelemetryDamageEvent ev = new TelemetryDamageEvent();
-            ev.EventId = ++_nextEventId;
-            ev.GameTime = Time.time;
-            ev.Source = IdentityResolver.Resolve(
-                info.actor,
-                info.chain,
-                frame != null && frame.HasAmountOrigin);
-            ev.DamageType = info.damage.type.ToString();
-            ev.Element = info.damage.elemental.HasValue ? info.damage.elemental.Value.ToString() : "None";
-            ev.Attributes = info.damage.attributes;
-            ev.EntryOriginalAmount = frame == null ? preDefense : frame.EntryOriginalAmount;
-            ev.PreDefenseDamage = preDefense;
-            ev.PostArmorDamage = postArmor;
-            ev.EffectiveDamage = effective;
-            ev.HealthDamage = health;
-            ev.ShieldDamage = shield;
-            ev.OverkillDamage = overkill;
-            ev.ArmorPrevented = frame == null ? 0f : frame.ArmorPrevented;
-            if (frame != null)
+            TelemetryDamageEvent ev = AcquireEvent();
+            try
             {
-                ev.Scaling = frame.Scaling;
-                ev.Steps.AddRange(frame.Steps);
-                frame.Resolved = true;
+                ev.GameTime = Time.time;
+                ev.Source = IdentityResolver.Resolve(
+                    info.actor,
+                    info.chain,
+                    frame != null && frame.HasAmountOrigin,
+                    info.victim);
+                ev.DamageType = DamageTypeName(info.damage.type);
+                ev.Element = ElementName(info.damage.elemental);
+                ev.Attributes = info.damage.attributes;
+                ev.EntryOriginalAmount = frame == null ? preDefense : frame.EntryOriginalAmount;
+                ev.EntryFlat = frame == null ? 0f : frame.EntryFlat;
+                ev.EntryAmp = frame == null ? 1f : frame.EntryAmp;
+                ev.EntryRed = frame == null ? 1f : frame.EntryRed;
+                ev.PreDefenseDamage = preDefense;
+                ev.PostArmorDamage = postArmor;
+                ev.EffectiveDamage = effective;
+                ev.HealthDamage = health;
+                ev.ShieldDamage = shield;
+                ev.OverkillDamage = overkill;
+                ev.ArmorPrevented = frame == null ? 0f : frame.ArmorPrevented;
+                try
+                {
+                    if (info.victim != null && info.victim.Status != null)
+                    {
+                        ev.VictimHpAfter = Math.Max(0f, info.victim.Status.currentHealth);
+                    }
+                }
+                catch { }
+                if (frame != null)
+                {
+                    ev.Scaling = frame.Scaling;
+                    ev.Steps.AddRange(frame.Steps);
+                    frame.Resolved = true;
+                }
+                PopulateClassification(ev, info.actor, info.victim);
+                _ledger.RecordDamage(ev);
             }
-            PopulateClassification(ev, info.actor, info.victim);
-            _ledger.RecordDamage(ev);
+            finally
+            {
+                ReleaseEvent(ev);
+            }
         }
 
         public static void EndDeal(DamageTraceFrame frame, bool completed)
         {
             if (frame == null) return;
 
-            if (completed && !frame.Resolved && frame.DefenseCaptured && frame.BlockedByImmunity)
+            if (completed && !frame.Resolved && frame.DefenseCaptured)
             {
-                RecordImmune(frame);
+                if (frame.BlockedByImmunity)
+                {
+                    RecordImmune(frame);
+                }
+                else if (frame.Steps.Count > 0 && frame.PostArmorDamage <= 0.0001f)
+                {
+                    RecordZeroed(frame);
+                }
             }
 
             Stack<DamageTraceFrame> stack = Frames;
@@ -387,12 +605,12 @@ namespace ShapeOfDreamsSkillControl
         {
             if (GetEnabledConfig() == null || !NetworkServer.active) return;
             DewPlayer healerPlayer = IdentityResolver.ResolvePlayer(info.actor);
-            DewPlayer targetPlayer = info.target == null ? null : IdentityResolver.AsHumanPlayer(info.target.owner);
+            DewPlayer targetPlayer = (info.target is Hero) ? IdentityResolver.AsHumanPlayer(info.target.owner) : null;
             if (healerPlayer == null && targetPlayer == null) return;
 
             TelemetryHealEvent ev = new TelemetryHealEvent();
             ev.GameTime = Time.time;
-            ev.Source = IdentityResolver.Resolve(info.actor, info.chain, false);
+            ev.Source = IdentityResolver.Resolve(info.actor, info.chain, false, info.target);
             ev.HealerIsPlayer = healerPlayer != null;
             ev.TargetIsPlayer = targetPlayer != null;
             ev.TargetPlayerKey = targetPlayer == null ? string.Empty : IdentityResolver.PlayerKey(targetPlayer);
@@ -408,42 +626,85 @@ namespace ShapeOfDreamsSkillControl
         {
             if (GetEnabledConfig() == null || !NetworkServer.active) return;
             DewPlayer casterPlayer = IdentityResolver.ResolvePlayer(info.statusEffect);
-            DewPlayer targetPlayer = info.target == null ? null : IdentityResolver.AsHumanPlayer(info.target.owner);
+            DewPlayer targetPlayer = (info.target is Hero) ? IdentityResolver.AsHumanPlayer(info.target.owner) : null;
             if (casterPlayer == null && targetPlayer == null) return;
+
+            float granted = Math.Max(0f, info.finalAmount);
+            if (granted <= 0f) return;
 
             TelemetryShieldEvent ev = new TelemetryShieldEvent();
             ev.GameTime = Time.time;
-            ev.Source = IdentityResolver.Resolve(info.statusEffect, info.chain, false);
+            ev.Source = IdentityResolver.Resolve(info.statusEffect, info.chain, false, info.target);
             ev.CasterIsPlayer = casterPlayer != null;
             ev.TargetIsPlayer = targetPlayer != null;
             ev.TargetPlayerKey = targetPlayer == null ? string.Empty : IdentityResolver.PlayerKey(targetPlayer);
             ev.TargetPlayerName = targetPlayer == null ? string.Empty : IdentityResolver.SafePlayerName(targetPlayer);
-            ev.GrantedAmount = Math.Max(0f, info.finalAmount);
-            ev.DiscardedAmount = Math.Max(0f, info.discardedAmount);
+            ev.GrantedAmount = granted;
             _ledger.RecordShield(ev);
         }
 
         private static void RecordImmune(DamageTraceFrame frame)
         {
             float prevented = frame.DefenseCaptured ? frame.PostArmorDamage : frame.EntryOriginalAmount;
-            TelemetryDamageEvent ev = new TelemetryDamageEvent();
-            ev.EventId = ++_nextEventId;
-            ev.GameTime = Time.time;
-            ev.Source = IdentityResolver.Resolve(frame.Dealer, frame.Chain, frame.HasAmountOrigin);
-            ev.DamageType = frame.EntryData.source.ToString();
-            ev.Element = frame.EntryData.elemental.HasValue ? frame.EntryData.elemental.Value.ToString() : "None";
-            ev.Attributes = frame.EntryData.attributes;
-            ev.EntryOriginalAmount = frame.EntryOriginalAmount;
-            ev.PreDefenseDamage = frame.DefenseCaptured ? frame.PreDefenseDamage : prevented;
-            ev.PostArmorDamage = frame.DefenseCaptured ? frame.PostArmorDamage : prevented;
-            ev.ArmorPrevented = frame.ArmorPrevented;
-            ev.ImmunityPrevented = prevented;
-            ev.WasImmune = true;
-            ev.Scaling = frame.Scaling;
-            ev.Steps.AddRange(frame.Steps);
-            PopulateClassification(ev, frame.Dealer, frame.Victim);
-            frame.Resolved = true;
-            _ledger.RecordDamage(ev);
+            DamageData post = frame.DefenseCaptured ? frame.PostProcessData : frame.EntryData;
+            TelemetryDamageEvent ev = AcquireEvent();
+            try
+            {
+                ev.GameTime = Time.time;
+                ev.Source = IdentityResolver.Resolve(frame.Dealer, frame.Chain, frame.HasAmountOrigin, frame.Victim);
+                ev.DamageType = DamageTypeName(post.source);
+                ev.Element = ElementName(post.elemental);
+                ev.Attributes = post.attributes;
+                ev.EntryOriginalAmount = frame.EntryOriginalAmount;
+                ev.EntryFlat = frame.EntryFlat;
+                ev.EntryAmp = frame.EntryAmp;
+                ev.EntryRed = frame.EntryRed;
+                ev.PreDefenseDamage = frame.DefenseCaptured ? frame.PreDefenseDamage : prevented;
+                ev.PostArmorDamage = frame.DefenseCaptured ? frame.PostArmorDamage : prevented;
+                ev.ArmorPrevented = frame.ArmorPrevented;
+                ev.ImmunityPrevented = prevented;
+                ev.WasImmune = true;
+                ev.Scaling = frame.Scaling;
+                ev.Steps.AddRange(frame.Steps);
+                PopulateClassification(ev, frame.Dealer, frame.Victim);
+                frame.Resolved = true;
+                _ledger.RecordDamage(ev);
+            }
+            finally
+            {
+                ReleaseEvent(ev);
+            }
+        }
+
+        private static void RecordZeroed(DamageTraceFrame frame)
+        {
+            DamageData post = frame.DefenseCaptured ? frame.PostProcessData : frame.EntryData;
+            TelemetryDamageEvent ev = AcquireEvent();
+            try
+            {
+                ev.GameTime = Time.time;
+                ev.Source = IdentityResolver.Resolve(frame.Dealer, frame.Chain, frame.HasAmountOrigin, frame.Victim);
+                ev.DamageType = DamageTypeName(post.source);
+                ev.Element = ElementName(post.elemental);
+                ev.Attributes = post.attributes;
+                ev.EntryOriginalAmount = frame.EntryOriginalAmount;
+                ev.EntryFlat = frame.EntryFlat;
+                ev.EntryAmp = frame.EntryAmp;
+                ev.EntryRed = frame.EntryRed;
+                ev.PreDefenseDamage = frame.PreDefenseDamage;
+                ev.PostArmorDamage = frame.PostArmorDamage;
+                ev.ArmorPrevented = frame.ArmorPrevented;
+                ev.IsZeroed = true;
+                ev.Scaling = frame.Scaling;
+                ev.Steps.AddRange(frame.Steps);
+                PopulateClassification(ev, frame.Dealer, frame.Victim);
+                frame.Resolved = true;
+                _ledger.RecordDamage(ev);
+            }
+            finally
+            {
+                ReleaseEvent(ev);
+            }
         }
 
         private static ScalingVector ResolveEntryScaling(Actor dealer, float entryOriginalAmount)
@@ -462,13 +723,16 @@ namespace ShapeOfDreamsSkillControl
             if (!result.HasData && dealer != null && _scalingRing != null)
             {
                 int frame = Time.frameCount;
-                for (int i = 0; i < ScalingRingSize; i++)
+                for (int offset = 1; offset <= ScalingRingSize; offset++)
                 {
-                    if (_scalingRing[i].Frame == frame
-                        && ReferenceEquals(_scalingRing[i].Actor, dealer)
-                        && _scalingRing[i].Scaling.HasData)
+                    int idx = (_scalingRingCursor - offset + ScalingRingSize) % ScalingRingSize;
+                    if (!_scalingRing[idx].Used
+                        && _scalingRing[idx].Frame == frame
+                        && ReferenceEquals(_scalingRing[idx].Actor, dealer)
+                        && _scalingRing[idx].Scaling.HasData)
                     {
-                        result = _scalingRing[i].Scaling;
+                        _scalingRing[idx].Used = true;
+                        result = _scalingRing[idx].Scaling;
                         break;
                     }
                 }
@@ -489,28 +753,27 @@ namespace ShapeOfDreamsSkillControl
             DewPlayer dealerPlayer = IdentityResolver.ResolvePlayer(actor);
             ev.IsEnvironment = dealerPlayer == null;
             ev.IsProp = victim is PropEntity;
-            string victimType = victim == null ? string.Empty : victim.GetType().Name;
-            ev.IsTrainingTarget = victimType.IndexOf("Training", StringComparison.OrdinalIgnoreCase) >= 0
-                || victimType.IndexOf("Dummy", StringComparison.OrdinalIgnoreCase) >= 0;
 
             try
             {
                 ev.VictimIsBoss = victim != null && EntityCheck.IsAnyBoss(victim);
                 if (ev.VictimIsBoss)
                 {
-                    ev.VictimName = victim.GetActorReadableName() ?? victimType;
+                    ev.VictimName = IdentityResolver.LocalizeEntityName(victim);
                 }
             }
             catch
             {
             }
 
-            DewPlayer victimPlayer = victim == null ? null : IdentityResolver.AsHumanPlayer(victim.owner);
-            if (victimPlayer != null && victim is Hero)
+            DewPlayer victimPlayer = (victim is Hero) ? IdentityResolver.AsHumanPlayer(victim.owner) : null;
+            if (victimPlayer != null)
             {
                 ev.VictimIsPlayer = true;
                 ev.VictimPlayerKey = IdentityResolver.PlayerKey(victimPlayer);
                 ev.VictimPlayerName = IdentityResolver.SafePlayerName(victimPlayer);
+                ev.IsSelfDamage = dealerPlayer != null
+                    && string.Equals(ev.Source.PlayerKey, ev.VictimPlayerKey, StringComparison.Ordinal);
             }
 
             try
@@ -545,6 +808,26 @@ namespace ShapeOfDreamsSkillControl
             }
         }
 
+        private static string DamageTypeName(DamageData.SourceType type)
+        {
+            if (type == DamageData.SourceType.Physical) return "Physical";
+            if (type == DamageData.SourceType.Magic) return "Magic";
+            if (type == DamageData.SourceType.Pure) return "Pure";
+            if (type == DamageData.SourceType.Default) return "Default";
+            return type.ToString();
+        }
+
+        private static string ElementName(ElementalType? elem)
+        {
+            if (!elem.HasValue) return "None";
+            ElementalType v = elem.Value;
+            if (v == ElementalType.Fire) return "Fire";
+            if (v == ElementalType.Cold) return "Cold";
+            if (v == ElementalType.Light) return "Light";
+            if (v == ElementalType.Dark) return "Dark";
+            return v.ToString();
+        }
+
         private static DamageTraceFrame AcquireFrame()
         {
             Stack<DamageTraceFrame> pool = _framePool;
@@ -563,6 +846,26 @@ namespace ShapeOfDreamsSkillControl
             frame.Reset();
             if (_framePool == null) _framePool = new Stack<DamageTraceFrame>(MaxPooledFrames);
             if (_framePool.Count < MaxPooledFrames) _framePool.Push(frame);
+        }
+
+        private static TelemetryDamageEvent AcquireEvent()
+        {
+            Stack<TelemetryDamageEvent> pool = _eventPool;
+            if (pool != null && pool.Count > 0)
+            {
+                TelemetryDamageEvent ev = pool.Pop();
+                ev.Reset();
+                return ev;
+            }
+            return new TelemetryDamageEvent();
+        }
+
+        private static void ReleaseEvent(TelemetryDamageEvent ev)
+        {
+            if (ev == null) return;
+            ev.Reset();
+            if (_eventPool == null) _eventPool = new Stack<TelemetryDamageEvent>(MaxPooledEvents);
+            if (_eventPool.Count < MaxPooledEvents) _eventPool.Push(ev);
         }
 
         private static DamageTraceFrame FindFrame(Actor actor, Entity victim)

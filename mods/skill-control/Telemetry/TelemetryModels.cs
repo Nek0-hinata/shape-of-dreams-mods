@@ -48,7 +48,6 @@ namespace ShapeOfDreamsSkillControl
         public float CritChance;
         public float ScalingMultiplier;
         public float ExtraMultiplier;
-        public float RawTotal;
         public float ScaledTotal;
 
         public float BaseCoeff;
@@ -131,8 +130,7 @@ namespace ShapeOfDreamsSkillControl
                 + sv.armorFactor * armor
                 + sv.addedHpFactor * bonusHp
                 + sv.critPercentageFactor * crit * 100f;
-            vec.RawTotal = sumUnscaled * mult;
-            vec.ScaledTotal = vec.RawTotal * extraMultiplier;
+            vec.ScaledTotal = sumUnscaled * combined;
             return vec;
         }
 
@@ -153,21 +151,6 @@ namespace ShapeOfDreamsSkillControl
             copy.CritChance *= factor;
             copy.ScaledTotal *= factor;
             return copy;
-        }
-
-        public float EvaluateAt(int targetLevel, FinalStats stats)
-        {
-            targetLevel = Math.Max(1, targetLevel);
-            float bonusHp = Math.Max(0f, stats.maxHealth - stats.maxHealthWithoutBonus);
-            float mult = LevelingMode == 0 ? 1f : 1f + AddedMultPerLevel * Math.Max(0, targetLevel - 1);
-            float sum = BaseCoeff
-                + LvlCoeff * targetLevel
-                + AdCoeff * stats.attackDamage
-                + ApCoeff * stats.abilityPower
-                + ArmorCoeff * stats.armor
-                + AddedHpCoeff * bonusHp
-                + CritPctCoeff * stats.critChance * 100f;
-            return sum * mult * ExtraMultiplier;
         }
 
         public float EvaluatePreviousLevel()
@@ -201,16 +184,9 @@ namespace ShapeOfDreamsSkillControl
         public float RedFactor;
         public float BeforeAmount;
         public float AfterAmount;
-        public bool ChangedElement;
-        public bool AddedCrit;
-        public bool BlockedByImmunity;
         public int GemInstanceId;
         public string GemTypeName;
-
-        public float TotalMultiplier
-        {
-            get { return RawFactor * AmpFactor * RedFactor; }
-        }
+        public bool IsGlobal;
     }
 
     public sealed class SourceIdentity
@@ -232,10 +208,12 @@ namespace ShapeOfDreamsSkillControl
         public string RootSkillName;
         public int RootSkillConfigIndex;
         public int RootSkillSlot;
-        public int RootSkillInstanceId;
 
         public bool IsAmountDerived;
         public bool IsReactionProc;
+
+        private string _cachedRowKey;
+        private string _cachedRootRowKey;
 
         public SourceIdentity()
         {
@@ -254,12 +232,26 @@ namespace ShapeOfDreamsSkillControl
 
         public string RowKey
         {
-            get { return PlayerKey + "\u001f" + SkillKey + "\u001f" + SecondaryKey; }
+            get
+            {
+                if (_cachedRowKey == null)
+                {
+                    _cachedRowKey = PlayerKey + "\u001f" + SkillKey + "\u001f" + SecondaryKey;
+                }
+                return _cachedRowKey;
+            }
         }
 
         public string RootRowKey
         {
-            get { return PlayerKey + "\u001f" + RootSkillKey; }
+            get
+            {
+                if (_cachedRootRowKey == null)
+                {
+                    _cachedRootRowKey = PlayerKey + "\u001f" + RootSkillKey;
+                }
+                return _cachedRootRowKey;
+            }
         }
 
         public string DisplayName(bool includePlayer, bool showTechnical)
@@ -284,7 +276,6 @@ namespace ShapeOfDreamsSkillControl
 
     public sealed class TelemetryDamageEvent
     {
-        public long EventId;
         public float GameTime;
         public SourceIdentity Source;
         public string VictimPlayerKey;
@@ -293,6 +284,9 @@ namespace ShapeOfDreamsSkillControl
         public string Element;
         public DamageAttribute Attributes;
         public float EntryOriginalAmount;
+        public float EntryFlat;
+        public float EntryAmp;
+        public float EntryRed;
         public float PreDefenseDamage;
         public float PostArmorDamage;
         public float EffectiveDamage;
@@ -301,11 +295,13 @@ namespace ShapeOfDreamsSkillControl
         public float OverkillDamage;
         public float ArmorPrevented;
         public float ImmunityPrevented;
+        public float VictimHpAfter;
         public bool WasImmune;
+        public bool IsZeroed;
         public bool IsFriendly;
         public bool IsEnvironment;
         public bool IsProp;
-        public bool IsTrainingTarget;
+        public bool IsSelfDamage;
         public bool VictimIsPlayer;
         public bool VictimIsBoss;
         public string VictimName;
@@ -314,12 +310,43 @@ namespace ShapeOfDreamsSkillControl
 
         public TelemetryDamageEvent()
         {
+            Steps = new List<ProcessorStep>();
+            Reset();
+        }
+
+        public void Reset()
+        {
+            GameTime = 0f;
+            Source = null;
             VictimPlayerKey = string.Empty;
             VictimPlayerName = string.Empty;
             VictimName = string.Empty;
             DamageType = "Default";
             Element = "None";
-            Steps = new List<ProcessorStep>();
+            Attributes = DamageAttribute.None;
+            EntryOriginalAmount = 0f;
+            EntryFlat = 0f;
+            EntryAmp = 1f;
+            EntryRed = 1f;
+            PreDefenseDamage = 0f;
+            PostArmorDamage = 0f;
+            EffectiveDamage = 0f;
+            HealthDamage = 0f;
+            ShieldDamage = 0f;
+            OverkillDamage = 0f;
+            ArmorPrevented = 0f;
+            ImmunityPrevented = 0f;
+            VictimHpAfter = 0f;
+            WasImmune = false;
+            IsZeroed = false;
+            IsFriendly = false;
+            IsEnvironment = false;
+            IsProp = false;
+            IsSelfDamage = false;
+            VictimIsPlayer = false;
+            VictimIsBoss = false;
+            Scaling = default(ScalingVector);
+            Steps.Clear();
         }
 
         public bool IsCrit
@@ -372,7 +399,6 @@ namespace ShapeOfDreamsSkillControl
         public bool CasterIsPlayer;
         public bool TargetIsPlayer;
         public float GrantedAmount;
-        public float DiscardedAmount;
 
         public TelemetryShieldEvent()
         {

@@ -25,8 +25,6 @@ namespace ShapeOfDreamsSkillControl
         private int _remoteClients;
         private bool _disposed;
 
-        public string LogPath { get; private set; }
-
         public ModDiagnostics(string dataFolder)
         {
             try
@@ -34,11 +32,11 @@ namespace ShapeOfDreamsSkillControl
                 string logFolder = Path.Combine(dataFolder, "logs");
                 Directory.CreateDirectory(logFolder);
                 PruneOldLogs(logFolder);
-                LogPath = Path.Combine(
+                string logPath = Path.Combine(
                     logFolder,
                     "session-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".log");
                 FileStream stream = new FileStream(
-                    LogPath,
+                    logPath,
                     FileMode.Create,
                     FileAccess.Write,
                     FileShare.ReadWrite);
@@ -67,7 +65,7 @@ namespace ShapeOfDreamsSkillControl
         {
             lock (_gate)
             {
-                if (_remoteClients == count)
+                if (_disposed || _remoteClients == count)
                 {
                     return;
                 }
@@ -85,6 +83,7 @@ namespace ShapeOfDreamsSkillControl
         {
             lock (_gate)
             {
+                if (_disposed) return;
                 _sentMessages++;
                 _sentCharacters += Math.Max(0, payloadCharacters);
                 _sentRows += Math.Max(0, rows);
@@ -112,6 +111,7 @@ namespace ShapeOfDreamsSkillControl
         {
             lock (_gate)
             {
+                if (_disposed) return;
                 _receivedMessages++;
                 _receivedCharacters += Math.Max(0, payloadCharacters);
                 _receivedRows += Math.Max(0, rows);
@@ -131,25 +131,28 @@ namespace ShapeOfDreamsSkillControl
 
         public void Dispose()
         {
-            if (_disposed)
-            {
-                return;
-            }
-            _disposed = true;
             Application.logMessageReceivedThreaded -= OnUnityLog;
-            WriteNetworkSummary();
-            Enqueue("INFO", "Session diagnostics stopped.");
-            FlushPending();
-            if (_writer != null)
+            lock (_gate)
             {
-                try
+                if (_disposed)
                 {
-                    _writer.Dispose();
+                    return;
                 }
-                catch
+                WriteNetworkSummaryLocked();
+                EnqueueLocked("INFO", "Session diagnostics stopped.");
+                FlushPendingLocked();
+                _disposed = true;
+                if (_writer != null)
                 {
+                    try
+                    {
+                        _writer.Dispose();
+                    }
+                    catch
+                    {
+                    }
+                    _writer = null;
                 }
-                _writer = null;
             }
         }
 
@@ -181,46 +184,53 @@ namespace ShapeOfDreamsSkillControl
         {
             lock (_gate)
             {
-                if (_sentMessages == 0 && _receivedMessages == 0)
-                {
-                    return;
-                }
-                float averageSend = _sentMessages == 0
-                    ? 0f
-                    : _sentMilliseconds / _sentMessages;
-                float averageReceive = _receivedMessages == 0
-                    ? 0f
-                    : _receivedMilliseconds / _receivedMessages;
-                EnqueueLocked("NET", string.Format(
-                    "Sync summary: clients={0}; sent={1}, chars={2}, rows={3}, avgMs={4:0.00}, maxMs={5:0.00}; received={6}, chars={7}, rows={8}, avgMs={9:0.00}, maxMs={10:0.00}",
-                    _remoteClients,
-                    _sentMessages,
-                    _sentCharacters,
-                    _sentRows,
-                    averageSend,
-                    _maxSendMilliseconds,
-                    _receivedMessages,
-                    _receivedCharacters,
-                    _receivedRows,
-                    averageReceive,
-                    _maxReceiveMilliseconds));
-                _sentMessages = 0;
-                _sentCharacters = 0;
-                _sentRows = 0;
-                _sentMilliseconds = 0f;
-                _maxSendMilliseconds = 0f;
-                _receivedMessages = 0;
-                _receivedCharacters = 0;
-                _receivedRows = 0;
-                _receivedMilliseconds = 0f;
-                _maxReceiveMilliseconds = 0f;
+                if (_disposed) return;
+                WriteNetworkSummaryLocked();
             }
+        }
+
+        private void WriteNetworkSummaryLocked()
+        {
+            if (_sentMessages == 0 && _receivedMessages == 0)
+            {
+                return;
+            }
+            float averageSend = _sentMessages == 0
+                ? 0f
+                : _sentMilliseconds / _sentMessages;
+            float averageReceive = _receivedMessages == 0
+                ? 0f
+                : _receivedMilliseconds / _receivedMessages;
+            EnqueueLocked("NET", string.Format(
+                "Sync summary: clients={0}; sent={1}, chars={2}, rows={3}, avgMs={4:0.00}, maxMs={5:0.00}; received={6}, chars={7}, rows={8}, avgMs={9:0.00}, maxMs={10:0.00}",
+                _remoteClients,
+                _sentMessages,
+                _sentCharacters,
+                _sentRows,
+                averageSend,
+                _maxSendMilliseconds,
+                _receivedMessages,
+                _receivedCharacters,
+                _receivedRows,
+                averageReceive,
+                _maxReceiveMilliseconds));
+            _sentMessages = 0;
+            _sentCharacters = 0;
+            _sentRows = 0;
+            _sentMilliseconds = 0f;
+            _maxSendMilliseconds = 0f;
+            _receivedMessages = 0;
+            _receivedCharacters = 0;
+            _receivedRows = 0;
+            _receivedMilliseconds = 0f;
+            _maxReceiveMilliseconds = 0f;
         }
 
         private void Enqueue(string category, string message)
         {
             lock (_gate)
             {
+                if (_disposed) return;
                 EnqueueLocked(category, message);
             }
         }
@@ -240,27 +250,30 @@ namespace ShapeOfDreamsSkillControl
 
         private void FlushPending()
         {
-            if (_writer == null)
+            lock (_gate)
+            {
+                if (_disposed) return;
+                FlushPendingLocked();
+            }
+        }
+
+        private void FlushPendingLocked()
+        {
+            if (_writer == null || _pending.Count == 0)
             {
                 return;
             }
-
-            string[] lines;
-            lock (_gate)
-            {
-                lines = _pending.ToArray();
-                _pending.Clear();
-            }
             try
             {
-                for (int i = 0; i < lines.Length; i++)
+                while (_pending.Count > 0)
                 {
-                    _writer.WriteLine(lines[i]);
+                    _writer.WriteLine(_pending.Dequeue());
                 }
                 _writer.Flush();
             }
             catch
             {
+                _pending.Clear();
                 try
                 {
                     _writer.Dispose();

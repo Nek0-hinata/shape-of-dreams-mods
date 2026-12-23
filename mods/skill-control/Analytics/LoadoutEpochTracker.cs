@@ -12,6 +12,7 @@ namespace ShapeOfDreamsSkillControl
         public int Slot;
         public string SkillKey;
         public int SkillLevel;
+        public float SlotActiveSeconds;
 
         // Effective damage (displayed to players)
         public float DirectDamage;
@@ -23,6 +24,7 @@ namespace ShapeOfDreamsSkillControl
         public float PostArmorRatioChain;
         public float PostArmorIndependent;
 
+        // TODO-v2-wire-strip: still serialized by Network/CombatSyncProtocol.cs
         public float PreDefenseDirect;
         public float EffectiveHealing;
         public float Overhealing;
@@ -76,6 +78,31 @@ namespace ShapeOfDreamsSkillControl
         public float CalibrationIndependent
         {
             get { return PostArmorIndependent > 0.001f ? PostArmorIndependent : IndependentProcDamage; }
+        }
+
+        public float EffectiveSlotSeconds(float epochSeconds)
+        {
+            return SlotActiveSeconds > 0.01f ? SlotActiveSeconds : Math.Max(1f, epochSeconds);
+        }
+
+        public float CalibrationDirectDps(float epochSeconds)
+        {
+            return CalibrationDirect / EffectiveSlotSeconds(epochSeconds);
+        }
+
+        public float CalibrationRatioChainDps(float epochSeconds)
+        {
+            return CalibrationRatioChain / EffectiveSlotSeconds(epochSeconds);
+        }
+
+        public float CalibrationIndependentDps(float epochSeconds)
+        {
+            return CalibrationIndependent / EffectiveSlotSeconds(epochSeconds);
+        }
+
+        public float CalibrationTotalDps(float epochSeconds)
+        {
+            return TotalPostArmorDamage / EffectiveSlotSeconds(epochSeconds);
         }
 
         public float AverageDirectHit
@@ -143,6 +170,7 @@ namespace ShapeOfDreamsSkillControl
         public string GemKey;
         public string GemTypeName;
         public int Slot;
+        // TODO-v2-wire-strip: still serialized by Network/CombatSyncProtocol.cs
         public int GemInstanceId;
         public float DirectProcDamage;
         public float DirectProcChainDamage;
@@ -198,9 +226,11 @@ namespace ShapeOfDreamsSkillControl
         public float TotalBuildPostArmorDamage;
         public float TotalBuildHealing;
         public float TotalBuildShield;
+        // TODO-v2-wire-strip: still serialized by Network/CombatSyncProtocol.cs
         public float MaxHealthBeforeOverride;
         public Dictionary<int, SlotEpochStats> Slots = new Dictionary<int, SlotEpochStats>();
         public Dictionary<string, GemEpochStats> Gems = new Dictionary<string, GemEpochStats>();
+        // TODO-v2-wire-strip: still serialized by Network/CombatSyncProtocol.cs
         public Dictionary<string, float> ServerCooldownFactors = new Dictionary<string, float>();
         public Dictionary<string, float> ServerRuntimeValues = new Dictionary<string, float>();
         public Dictionary<int, bool> SlotCanReceiveCdr = new Dictionary<int, bool>();
@@ -208,6 +238,26 @@ namespace ShapeOfDreamsSkillControl
         public float CalibrationTotalBuildDamage
         {
             get { return TotalBuildPostArmorDamage > 0.001f ? TotalBuildPostArmorDamage : TotalBuildDamage; }
+        }
+
+        public float CalibrationTotalBuildDps
+        {
+            get
+            {
+                float sum = 0f;
+                if (Slots != null && Slots.Count > 0)
+                {
+                    foreach (KeyValuePair<int, SlotEpochStats> kv in Slots)
+                    {
+                        if (kv.Value != null)
+                        {
+                            sum += kv.Value.CalibrationTotalDps(ActiveCombatSeconds);
+                        }
+                    }
+                }
+                if (sum > 0.001f) return sum;
+                return CalibrationTotalBuildDamage / Math.Max(1f, ActiveCombatSeconds);
+            }
         }
 
         public bool GetSlotCanReceiveCdr(int slot, bool fallback)
@@ -236,6 +286,7 @@ namespace ShapeOfDreamsSkillControl
         public string Fingerprint = string.Empty;
         public string GlobalGemSignature = string.Empty;
         public int HeroInstanceId;
+        public bool NeedsAdoption;
         public int EpochVersion;
         public float ActiveCombatSeconds;
         public float LastEventTime = -1000f;
@@ -256,6 +307,7 @@ namespace ShapeOfDreamsSkillControl
         public void ResetAll(string fingerprint, float now)
         {
             Fingerprint = fingerprint ?? string.Empty;
+            NeedsAdoption = false;
             EpochVersion++;
             ActiveCombatSeconds = 0f;
             LastEventTime = -1000f;
@@ -315,14 +367,18 @@ namespace ShapeOfDreamsSkillControl
         {
             if (snap == null) return;
             Fingerprint = snap.Fingerprint ?? string.Empty;
+            HeroInstanceId = 0;
+            NeedsAdoption = true;
             EpochVersion = snap.EpochVersion;
-            ActiveCombatSeconds = snap.ActiveCombatSeconds;
+            ActiveCombatSeconds = Math.Max(0f, snap.ActiveCombatSeconds);
             LastTickTime = now;
-            TotalBuildDamage = snap.TotalBuildDamage;
-            TotalBuildPostArmorDamage = snap.TotalBuildPostArmorDamage;
-            TotalBuildHealing = snap.TotalBuildHealing;
-            TotalBuildShield = snap.TotalBuildShield;
+            LastEventTime = -1000f;
+            TotalBuildDamage = Math.Max(0f, snap.TotalBuildDamage);
+            TotalBuildPostArmorDamage = Math.Max(0f, snap.TotalBuildPostArmorDamage);
+            TotalBuildHealing = Math.Max(0f, snap.TotalBuildHealing);
+            TotalBuildShield = Math.Max(0f, snap.TotalBuildShield);
             MaxHealthBeforeOverride = snap.MaxHealthBeforeOverride;
+            SlotFingerprints.Clear();
             Slots.Clear();
             Gems.Clear();
             ServerCooldownFactors.Clear();
@@ -330,11 +386,27 @@ namespace ShapeOfDreamsSkillControl
             SlotCanReceiveCdr.Clear();
             if (snap.Slots != null)
             {
-                foreach (KeyValuePair<int, SlotEpochStats> kv in snap.Slots) Slots[kv.Key] = kv.Value.Clone();
+                foreach (KeyValuePair<int, SlotEpochStats> kv in snap.Slots)
+                {
+                    if (kv.Value == null) continue;
+                    SlotEpochStats clone = kv.Value.Clone();
+                    if (clone.SlotActiveSeconds <= 0.01f && ActiveCombatSeconds > 0.01f && clone.TotalPostArmorDamage > 0.001f)
+                    {
+                        clone.SlotActiveSeconds = ActiveCombatSeconds;
+                    }
+                    else if (clone.SlotActiveSeconds < 0f)
+                    {
+                        clone.SlotActiveSeconds = 0f;
+                    }
+                    Slots[kv.Key] = clone;
+                }
             }
             if (snap.Gems != null)
             {
-                foreach (KeyValuePair<string, GemEpochStats> kv in snap.Gems) Gems[kv.Key] = kv.Value.Clone();
+                foreach (KeyValuePair<string, GemEpochStats> kv in snap.Gems)
+                {
+                    if (kv.Value != null) Gems[kv.Key] = kv.Value.Clone();
+                }
             }
             if (snap.ServerCooldownFactors != null)
             {
@@ -354,6 +426,16 @@ namespace ShapeOfDreamsSkillControl
 
     public sealed class LoadoutEpochTracker
     {
+        private static readonly HeroSkillLocation[] AllLocations =
+        {
+            HeroSkillLocation.Q,
+            HeroSkillLocation.W,
+            HeroSkillLocation.E,
+            HeroSkillLocation.R,
+            HeroSkillLocation.Identity,
+            HeroSkillLocation.Movement,
+        };
+
         private static readonly HashSet<string> GlobalGems = new HashSet<string>(StringComparer.Ordinal)
         {
             "Gem_E_Apathy",
@@ -364,7 +446,13 @@ namespace ShapeOfDreamsSkillControl
             "Gem_C_Sulfur",
             "Gem_E_Domination",
             "Gem_L_DivineFaith",
+            "Gem_E_Might",
+            "Gem_R_Crucible",
+            "Gem_E_Flexibility",
         };
+
+        private static readonly Dictionary<string, FieldInfo> FieldCache =
+            new Dictionary<string, FieldInfo>(StringComparer.Ordinal);
 
         private readonly Dictionary<string, PlayerEpochState> _states =
             new Dictionary<string, PlayerEpochState>(StringComparer.Ordinal);
@@ -378,14 +466,12 @@ namespace ShapeOfDreamsSkillControl
             _remoteCache.Clear();
         }
 
-        public void ResetPlayer(string playerKey, string newFingerprint, float now)
+        public void Update(float gameTime)
         {
-            if (string.IsNullOrEmpty(playerKey)) return;
-            PlayerEpochState state = GetOrCreate(playerKey);
-            state.ResetAll(newFingerprint, now);
+            Update(gameTime, false);
         }
 
-        public void Update(float gameTime)
+        public void Update(float gameTime, bool paused)
         {
             if (!NetworkServer.active || gameTime < _nextFingerprintCheck) return;
             _nextFingerprintCheck = gameTime + 0.25f;
@@ -399,7 +485,7 @@ namespace ShapeOfDreamsSkillControl
                     if (p == null || p.hero == null) continue;
                     SyncHeroLoadout(p.hero, gameTime);
                     PlayerEpochState state = GetOrCreate(IdentityResolver.PlayerKey(p));
-                    TickState(state, gameTime, p.hero.isInCombat);
+                    TickState(state, gameTime, p.hero.isInCombat, paused);
                 }
             }
             catch
@@ -419,49 +505,57 @@ namespace ShapeOfDreamsSkillControl
             string key = IdentityResolver.PlayerKey(hero.owner);
             PlayerEpochState state = GetOrCreate(key);
             int heroId = hero.GetInstanceID();
-            string fullFp = ComputeFingerprint(hero);
+            string stableFp = ComputeFingerprint(hero);
             string globalSig = ComputeGlobalGemSignature(hero);
 
             if (state.HeroInstanceId != heroId)
             {
-                state.ResetAll(fullFp, gameTime);
+                if (state.NeedsAdoption && CanAdoptRestoredHero(state, hero, stableFp))
+                {
+                    state.HeroInstanceId = heroId;
+                    state.NeedsAdoption = false;
+                    state.GlobalGemSignature = globalSig;
+
+                    if (string.Equals(state.Fingerprint, stableFp, StringComparison.Ordinal))
+                    {
+                        CaptureSlotFingerprints(state, hero);
+                    }
+                    else
+                    {
+                        AdoptCompatibleSlots(state, hero);
+                        state.Fingerprint = stableFp;
+                    }
+                    UpdateSlotCdrAndLevels(state, hero);
+                    RefreshServerRuntime(state, hero);
+                    state.Dirty = true;
+                    return;
+                }
+
+                state.ResetAll(stableFp, gameTime);
                 state.HeroInstanceId = heroId;
                 state.GlobalGemSignature = globalSig;
                 CaptureSlotFingerprints(state, hero);
+                UpdateSlotCdrAndLevels(state, hero);
                 RefreshServerRuntime(state, hero);
                 return;
             }
 
-            if (state.GlobalGemSignature != globalSig)
+            if (!string.Equals(state.GlobalGemSignature, globalSig, StringComparison.Ordinal))
             {
-                // Only bump epoch version without throwing away unrelated slots if just quality changed
-                bool structuralGlobal = StripNumbers(state.GlobalGemSignature) != StripNumbers(globalSig);
                 state.GlobalGemSignature = globalSig;
-                if (structuralGlobal)
-                {
-                    state.EpochVersion++;
-                    state.Dirty = true;
-                }
+                state.EpochVersion++;
+                state.Dirty = true;
             }
 
-            // Granular per-slot check: skill level / gem quality upgrades keep calibration intact!
-            HeroSkillLocation[] locs =
+            // Granular per-slot check: skill level / gem quality / stance configIndex upgrades keep calibration intact!
+            for (int i = 0; i < AllLocations.Length; i++)
             {
-                HeroSkillLocation.Q,
-                HeroSkillLocation.W,
-                HeroSkillLocation.E,
-                HeroSkillLocation.R,
-                HeroSkillLocation.Identity,
-                HeroSkillLocation.Movement,
-            };
-            for (int i = 0; i < locs.Length; i++)
-            {
-                int slot = (int)locs[i];
-                string slotFp = ComputeSlotStructuralFingerprint(hero, locs[i]);
+                int slot = (int)AllLocations[i];
+                string slotFp = ComputeSlotStructuralFingerprint(hero, AllLocations[i]);
                 string prevFp;
                 if (state.SlotFingerprints.TryGetValue(slot, out prevFp))
                 {
-                    if (prevFp != slotFp)
+                    if (!string.Equals(prevFp, slotFp, StringComparison.Ordinal))
                     {
                         state.ResetSlot(slot);
                         state.SlotFingerprints[slot] = slotFp;
@@ -471,8 +565,68 @@ namespace ShapeOfDreamsSkillControl
                 {
                     state.SlotFingerprints[slot] = slotFp;
                 }
+            }
 
-                SkillTrigger st = hero.Skill.GetSkill(locs[i]);
+            UpdateSlotCdrAndLevels(state, hero);
+            state.Fingerprint = stableFp;
+            RefreshServerRuntime(state, hero);
+        }
+
+        private static bool CanAdoptRestoredHero(PlayerEpochState state, Hero hero, string stableFp)
+        {
+            if (string.Equals(state.Fingerprint, stableFp, StringComparison.Ordinal)) return true;
+            string heroPrefix = hero.GetType().Name + "|";
+            if (!string.IsNullOrEmpty(state.Fingerprint)
+                && state.Fingerprint.StartsWith(heroPrefix, StringComparison.Ordinal))
+            {
+                return true;
+            }
+            // Schema v3 restored snapshots had integer InstanceID prefix; check if any equipped skill type matches.
+            if (state.Slots.Count > 0)
+            {
+                for (int i = 0; i < AllLocations.Length; i++)
+                {
+                    SkillTrigger st = hero.Skill.GetSkill(AllLocations[i]);
+                    SlotEpochStats ss;
+                    if (st != null && state.Slots.TryGetValue((int)AllLocations[i], out ss) && ss != null)
+                    {
+                        string liveType = st.GetType().FullName ?? st.GetType().Name;
+                        if (string.Equals(ss.SkillKey, liveType, StringComparison.Ordinal))
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+
+        private static void AdoptCompatibleSlots(PlayerEpochState state, Hero hero)
+        {
+            for (int i = 0; i < AllLocations.Length; i++)
+            {
+                int slot = (int)AllLocations[i];
+                string slotFp = ComputeSlotStructuralFingerprint(hero, AllLocations[i]);
+                SkillTrigger st = hero.Skill.GetSkill(AllLocations[i]);
+                SlotEpochStats ss;
+                if (state.Slots.TryGetValue(slot, out ss) && ss != null)
+                {
+                    string liveType = st == null ? string.Empty : (st.GetType().FullName ?? st.GetType().Name);
+                    if (!string.Equals(ss.SkillKey, liveType, StringComparison.Ordinal))
+                    {
+                        state.ResetSlot(slot);
+                    }
+                }
+                state.SlotFingerprints[slot] = slotFp;
+            }
+        }
+
+        private static void UpdateSlotCdrAndLevels(PlayerEpochState state, Hero hero)
+        {
+            for (int i = 0; i < AllLocations.Length; i++)
+            {
+                int slot = (int)AllLocations[i];
+                SkillTrigger st = hero.Skill.GetSkill(AllLocations[i]);
                 if (st != null)
                 {
                     bool canCdr = false;
@@ -490,14 +644,11 @@ namespace ShapeOfDreamsSkillControl
                     }
                 }
             }
-
-            state.Fingerprint = fullFp;
-            RefreshServerRuntime(state, hero);
         }
 
         public void RecordDamage(TelemetryDamageEvent e, StepAttribution[] attributions)
         {
-            if (e == null || e.Source == null || e.IsEnvironment || e.IsFriendly || e.IsProp || e.IsNoTracking) return;
+            if (e == null || e.Source == null || e.IsEnvironment || e.IsFriendly || e.IsProp || e.IsNoTracking || e.WasImmune || e.IsZeroed) return;
             string pk = e.Source.PlayerKey;
             if (string.IsNullOrEmpty(pk) || pk == "environment") return;
 
@@ -515,8 +666,11 @@ namespace ShapeOfDreamsSkillControl
             {
                 SlotEpochStats slot = GetOrCreateSlot(state, rootSlot, e.Source.RootSkillKey);
                 if (e.Source.SkillLevel > slot.SkillLevel) slot.SkillLevel = e.Source.SkillLevel;
-                if (eff > 0f) slot.TotalHits++;
-                if (e.IsCrit) slot.Crits++;
+                if (eff > 0f)
+                {
+                    slot.TotalHits++;
+                    if (e.IsCrit) slot.Crits++;
+                }
 
                 if (!e.Source.IsReactionProc)
                 {
@@ -563,7 +717,7 @@ namespace ShapeOfDreamsSkillControl
                 {
                     ProcessorStep step = e.Steps[i];
                     if (string.IsNullOrEmpty(step.GemTypeName)) continue;
-                    int slotId = ExtractSlotFromSourceKey(step.SourceKey);
+                    int slotId = step.IsGlobal ? SkillSlotIds.Unknown : ExtractSlotFromSourceKey(step.SourceKey);
                     GemEpochStats gs = GetOrCreateGem(state, step.GemTypeName, slotId, step.GemInstanceId);
                     float m = attributions[i].EffectiveMultiplier;
                     if (m > 0.00001f && !float.IsNaN(m) && !float.IsInfinity(m))
@@ -600,7 +754,7 @@ namespace ShapeOfDreamsSkillControl
 
         public void RecordShield(TelemetryShieldEvent e)
         {
-            if (e == null || e.Source == null || !e.CasterIsPlayer) return;
+            if (e == null || e.Source == null || !e.CasterIsPlayer || e.GrantedAmount <= 0f) return;
             PlayerEpochState state = GetOrCreate(e.Source.PlayerKey);
             state.TotalBuildShield += e.GrantedAmount;
             state.Dirty = true;
@@ -675,21 +829,12 @@ namespace ShapeOfDreamsSkillControl
         {
             if (hero == null || hero.Skill == null) return string.Empty;
             StringBuilder b = new StringBuilder(128);
-            b.Append(hero.GetInstanceID());
-            HeroSkillLocation[] locs =
+            b.Append(hero.GetType().Name);
+            for (int i = 0; i < AllLocations.Length; i++)
             {
-                HeroSkillLocation.Q,
-                HeroSkillLocation.W,
-                HeroSkillLocation.E,
-                HeroSkillLocation.R,
-                HeroSkillLocation.Identity,
-                HeroSkillLocation.Movement,
-            };
-            for (int i = 0; i < locs.Length; i++)
-            {
-                SkillTrigger st = hero.Skill.GetSkill(locs[i]);
-                b.Append('|').Append((int)locs[i]).Append(':');
-                if (st != null) b.Append(st.GetInstanceID()).Append(':').Append(st.level).Append(':').Append(st.currentConfigIndex);
+                SkillTrigger st = hero.Skill.GetSkill(AllLocations[i]);
+                b.Append('|').Append((int)AllLocations[i]).Append(':');
+                if (st != null) b.Append(st.GetType().Name);
             }
             if (hero.Skill.gems != null)
             {
@@ -697,7 +842,7 @@ namespace ShapeOfDreamsSkillControl
                 foreach (KeyValuePair<GemLocation, Gem> pair in hero.Skill.gems)
                 {
                     if (pair.Value == null) continue;
-                    gemTokens.Add(((int)pair.Key.skill) + ":" + pair.Key.index + ":" + pair.Value.GetInstanceID() + ":" + pair.Value.quality);
+                    gemTokens.Add(((int)pair.Key.skill) + ":" + pair.Value.GetType().Name);
                 }
                 gemTokens.Sort(StringComparer.Ordinal);
                 for (int i = 0; i < gemTokens.Count; i++) b.Append('|').Append(gemTokens[i]);
@@ -709,14 +854,14 @@ namespace ShapeOfDreamsSkillControl
         {
             StringBuilder b = new StringBuilder(64);
             SkillTrigger st = hero.Skill.GetSkill(loc);
-            if (st != null) b.Append(st.GetInstanceID()).Append(':').Append(st.currentConfigIndex);
+            if (st != null) b.Append(st.GetType().Name);
             if (hero.Skill.gems != null)
             {
                 List<string> tokens = new List<string>();
                 foreach (KeyValuePair<GemLocation, Gem> pair in hero.Skill.gems)
                 {
                     if (pair.Value == null || pair.Key.skill != loc) continue;
-                    tokens.Add(pair.Key.index + ":" + pair.Value.GetInstanceID());
+                    tokens.Add(pair.Value.GetType().Name);
                 }
                 tokens.Sort(StringComparer.Ordinal);
                 for (int i = 0; i < tokens.Count; i++) b.Append('|').Append(tokens[i]);
@@ -732,45 +877,25 @@ namespace ShapeOfDreamsSkillControl
             {
                 if (pair.Value == null) continue;
                 string gName = pair.Value.GetType().Name;
-                if (GlobalGems.Contains(gName))
+                bool isGlobal = GlobalGems.Contains(gName);
+                if (!isGlobal)
                 {
-                    tokens.Add(gName + ":" + pair.Value.GetInstanceID() + ":" + pair.Value.quality);
+                    try { isGlobal = pair.Value.enableStatBonus; } catch { }
+                }
+                if (isGlobal)
+                {
+                    tokens.Add(gName);
                 }
             }
             tokens.Sort(StringComparer.Ordinal);
             return string.Join("|", tokens.ToArray());
         }
 
-        private static string StripNumbers(string sig)
-        {
-            if (string.IsNullOrEmpty(sig)) return string.Empty;
-            StringBuilder sb = new StringBuilder(sig.Length);
-            bool skip = false;
-            int colons = 0;
-            for (int i = 0; i < sig.Length; i++)
-            {
-                char c = sig[i];
-                if (c == '|') { colons = 0; skip = false; sb.Append(c); continue; }
-                if (c == ':') { colons++; if (colons >= 2) skip = true; sb.Append(c); continue; }
-                if (!skip) sb.Append(c);
-            }
-            return sb.ToString();
-        }
-
         private static void CaptureSlotFingerprints(PlayerEpochState state, Hero hero)
         {
-            HeroSkillLocation[] locs =
+            for (int i = 0; i < AllLocations.Length; i++)
             {
-                HeroSkillLocation.Q,
-                HeroSkillLocation.W,
-                HeroSkillLocation.E,
-                HeroSkillLocation.R,
-                HeroSkillLocation.Identity,
-                HeroSkillLocation.Movement,
-            };
-            for (int i = 0; i < locs.Length; i++)
-            {
-                state.SlotFingerprints[(int)locs[i]] = ComputeSlotStructuralFingerprint(hero, locs[i]);
+                state.SlotFingerprints[(int)AllLocations[i]] = ComputeSlotStructuralFingerprint(hero, AllLocations[i]);
             }
         }
 
@@ -788,7 +913,7 @@ namespace ShapeOfDreamsSkillControl
                 if (gem == null) continue;
                 string gName = gem.GetType().Name;
                 string slotKey = gName + "@slot:" + ((int)pair.Key.skill);
-                object bonusObj = ReadField(gem, "_bonus");
+                object bonusObj = ReadFieldCached(gem, "_bonus");
                 SkillBonus sb = bonusObj as SkillBonus;
                 if (sb != null)
                 {
@@ -796,49 +921,53 @@ namespace ShapeOfDreamsSkillControl
                 }
                 if (gName == "Gem_L_DivineFaith")
                 {
-                    object stacks = ReadField(gem, "currentStack");
+                    object stacks = ReadFieldCached(gem, "currentStack");
                     if (stacks is int) state.ServerRuntimeValues[slotKey + ":stack"] = (int)stacks;
                 }
                 else if (gName == "Gem_R_Crucible")
                 {
-                    object stacks = ReadField(gem, "_stacks");
+                    object stacks = ReadFieldCached(gem, "_stacks");
                     if (stacks is int) state.ServerRuntimeValues[slotKey + ":stack"] = (int)stacks;
                 }
                 else if (gName == "Gem_C_Vengeance")
                 {
-                    object active = ReadField(gem, "_isAmpActive");
+                    object active = ReadFieldCached(gem, "_isAmpActive");
                     if (active is bool) state.ServerRuntimeValues[slotKey + ":active"] = ((bool)active) ? 1f : 0f;
                 }
                 else if (gName == "Gem_L_Embertail")
                 {
-                    object burning = ReadField(gem, "_burningEnemies");
+                    object burning = ReadFieldCached(gem, "_burningEnemies");
                     if (burning is int) state.ServerRuntimeValues[slotKey + ":burning"] = (int)burning;
                 }
                 else if (gName == "Gem_L_Supersymmetry")
                 {
-                    object baseHp = ReadField(gem, "_baseMaxHealth");
+                    object baseHp = ReadFieldCached(gem, "_baseMaxHealth");
                     if (baseHp is float && (float)baseHp > 0f) state.ServerRuntimeValues[slotKey + ":baseMaxHp"] = (float)baseHp;
                 }
             }
         }
 
-        private static object ReadField(object target, string fieldName)
+        private static object ReadFieldCached(object target, string fieldName)
         {
             if (target == null) return null;
-            Type t = target.GetType();
-            while (t != null)
+            Type type = target.GetType();
+            string cacheKey = type.FullName + "::" + fieldName;
+            FieldInfo f;
+            if (!FieldCache.TryGetValue(cacheKey, out f))
             {
-                FieldInfo f = t.GetField(fieldName, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
-                if (f != null)
+                Type walk = type;
+                while (walk != null && f == null)
                 {
-                    try { return f.GetValue(target); } catch { return null; }
+                    f = walk.GetField(fieldName, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+                    walk = walk.BaseType;
                 }
-                t = t.BaseType;
+                FieldCache[cacheKey] = f;
             }
-            return null;
+            if (f == null) return null;
+            try { return f.GetValue(target); } catch { return null; }
         }
 
-        private static void TickState(PlayerEpochState state, float now, bool inCombat)
+        private static void TickState(PlayerEpochState state, float now, bool inCombat, bool paused)
         {
             if (state.LastTickTime < 0f || now < state.LastTickTime)
             {
@@ -847,9 +976,16 @@ namespace ShapeOfDreamsSkillControl
             }
             float dt = Math.Min(1f, now - state.LastTickTime);
             state.LastTickTime = now;
-            if (dt > 0f && (inCombat || (now - state.LastEventTime) <= CombatClock.CombatTailSeconds))
+            if (!paused && dt > 0f && (inCombat || (now - state.LastEventTime) <= CombatClock.CombatTailSeconds))
             {
                 state.ActiveCombatSeconds += dt;
+                foreach (KeyValuePair<int, SlotEpochStats> kv in state.Slots)
+                {
+                    if (kv.Value != null)
+                    {
+                        kv.Value.SlotActiveSeconds = Math.Max(0f, kv.Value.SlotActiveSeconds + dt);
+                    }
+                }
             }
         }
 
@@ -873,6 +1009,7 @@ namespace ShapeOfDreamsSkillControl
                 s = new SlotEpochStats();
                 s.Slot = slot;
                 s.SkillKey = skillKey;
+                s.SlotActiveSeconds = 0f;
                 state.Slots[slot] = s;
             }
             else if (!string.IsNullOrEmpty(skillKey))
@@ -884,7 +1021,7 @@ namespace ShapeOfDreamsSkillControl
 
         private static GemEpochStats GetOrCreateGem(PlayerEpochState state, string gemTypeName, int slot, int instanceId)
         {
-            string key = gemTypeName + "@slot:" + slot;
+            string key = slot == SkillSlotIds.Unknown ? (gemTypeName + "@global") : (gemTypeName + "@slot:" + slot);
             GemEpochStats g;
             if (!state.Gems.TryGetValue(key, out g))
             {

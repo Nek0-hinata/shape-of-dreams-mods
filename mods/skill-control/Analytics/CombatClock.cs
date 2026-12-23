@@ -4,13 +4,13 @@ namespace ShapeOfDreamsSkillControl
 {
     /// <summary>
     /// Dual-clock tracker using unpaused game time (Time.time).
-    /// - ActiveCombatSeconds only advances while combat is active or within 5s of the last hit.
+    /// - ActiveCombatSeconds advances while combat is active (or within CombatTailSeconds after last hit) and not paused.
     /// - ScopeSeconds tracks total unpaused elapsed time.
-    /// - 10-second ring buffer provides instantaneous rolling window DPS.
+    /// - 30-second ring buffer provides fractional rolling window DPS and sparkline timeline buckets.
     /// </summary>
     public sealed class CombatClock
     {
-        public const float CombatTailSeconds = 5f;
+        public const float CombatTailSeconds = 1.5f;
         private const int BucketCount = 30;
 
         private readonly float[] _buckets = new float[BucketCount];
@@ -44,6 +44,11 @@ namespace ShapeOfDreamsSkillControl
             }
         }
 
+        public void ClearTail()
+        {
+            _lastEventTime = -1000f;
+        }
+
         public void Restore(float now, float activeCombatSeconds, float scopeSeconds)
         {
             Reset(now);
@@ -52,6 +57,11 @@ namespace ShapeOfDreamsSkillControl
         }
 
         public void Tick(float now, bool inCombat)
+        {
+            Tick(now, inCombat, false);
+        }
+
+        public void Tick(float now, bool inCombat, bool paused)
         {
             if (float.IsNaN(now) || float.IsInfinity(now))
             {
@@ -64,7 +74,7 @@ namespace ShapeOfDreamsSkillControl
             }
             float dt = now - _lastTickTime;
             _lastTickTime = now;
-            if (dt <= 0f)
+            if (paused || dt <= 0f)
             {
                 return;
             }
@@ -109,6 +119,10 @@ namespace ShapeOfDreamsSkillControl
             if (float.IsNaN(now) || float.IsInfinity(now)) return 0f;
 
             int currentSec = (int)Math.Floor(now);
+            float frac = now - currentSec;
+            if (frac < 0f) frac = 0f;
+            if (frac > 1f) frac = 1f;
+
             float sum = 0f;
             for (int offset = 0; offset < windowSeconds; offset++)
             {
@@ -119,7 +133,9 @@ namespace ShapeOfDreamsSkillControl
                     sum += _buckets[idx];
                 }
             }
-            return sum / windowSeconds;
+            float effectiveWindow = (windowSeconds - 1f) + frac;
+            if (effectiveWindow < 0.25f) effectiveWindow = 0.25f;
+            return sum / effectiveWindow;
         }
 
         public void CopyRecentBuckets(float now, float[] dest)
@@ -144,11 +160,6 @@ namespace ShapeOfDreamsSkillControl
                 int idx = ModPositive(targetSec, BucketCount);
                 dest[i] = _bucketSeconds[idx] == targetSec ? _buckets[idx] : 0f;
             }
-        }
-
-        public float GetActiveDps(float totalDamage)
-        {
-            return totalDamage / Math.Max(1f, _activeCombatSeconds);
         }
 
         private static int ModPositive(int value, int modulus)

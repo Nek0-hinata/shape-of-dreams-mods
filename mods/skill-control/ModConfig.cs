@@ -14,8 +14,9 @@ namespace ShapeOfDreamsSkillControl
         public bool PreferSelfForCleanse = true;
         public bool PreferLowestHealthAlly = true;
         public bool ShowRewriteNotifications;
-        public string FriendlySkillKeywords = "MassCleanse,Cleanse,Purify,MassProtection,Protection,Purgatory_Heal,Heal,Shield,Sanctuary,HarmlessWhispers,RepulsiveShield,Baptism,OrbOfLight";
-        public string SelfSkillKeywords = "MassCleanse,Cleanse,Purify";
+        public float HybridAllyHealThreshold = 0.70f;
+        public string FriendlySkillKeywords = "MassCleanse,Cleanse,MassProtection,Protection,Heal,Shield,Sanctuary,Baptism";
+        public string SelfSkillKeywords = "MassCleanse,Cleanse";
         public string NeverRewriteKeywords = "Damage,Strike,Aftershock,StaticDischarge,Tranquility_Damage,VileStrike,Atk";
 
         public bool EnableCombatInsight = true;
@@ -29,16 +30,21 @@ namespace ShapeOfDreamsSkillControl
         public bool IncludeFriendlyDamage;
         public bool IncludeEnvironmentDamage;
         public bool IncludePropDamage;
+        // TODO-v2-ui-strip: still referenced by UI/CombatInsightWindow.cs:1736
         public bool IncludeTrainingTargets = true;
         public bool ShowTechnicalSourceNames;
         public bool IncludePlayerName = true;
 
         public bool ShowPinnedPanel = true;
         public string PinnedScope = ScopeKeys.Room;
-        public string PinnedDisplayMode = PinnedViewModes.CausalSlots;
         public string HudMode = HudModes.Standard;
         public string HudBarColorMode = HudBarColorModes.Causal;
         public bool HudLocked;
+        public bool HudLockedClickThrough = true;
+        public bool HudOutOfCombatFade;
+        public float HudOutOfCombatOpacity = 0.35f;
+        public bool PinTopUpgradeOnMiniHud = true;
+        public bool ConfirmF6Reset = true;
         public bool HasHudPosition;
         public float HudPositionX;
         public float HudPositionY;
@@ -49,9 +55,7 @@ namespace ShapeOfDreamsSkillControl
         public string DetailScope = ScopeKeys.Run;
 
         public float PanelWidth = 440f;
-        public float PanelHeight = 440f;
         public float PanelTop = 260f;
-        public float PanelBottom = 24f;
         public float PanelRight = 12f;
         public float PanelOpacity = 0.90f;
         public float PanelTitleFontSize = 15f;
@@ -74,11 +78,14 @@ namespace ShapeOfDreamsSkillControl
         public KeyCode ToggleWindowKey = KeyCode.F7;
         public KeyCode ResetStatsKey = KeyCode.F6;
 
+        private const string OldDefaultFriendlyKeywords =
+            "MassCleanse,Cleanse,Purify,MassProtection,Protection,Purgatory_Heal,Heal,Shield,Sanctuary,HarmlessWhispers,RepulsiveShield,Baptism,OrbOfLight";
+        private const string OldDefaultSelfKeywords = "MassCleanse,Cleanse,Purify";
+
         public void Normalize()
         {
             if (ConfigVersion < 7)
             {
-                if (!PinnedViewModes.IsValid(PinnedDisplayMode)) PinnedDisplayMode = PinnedViewModes.CausalSlots;
                 if (!HudModes.IsValid(HudMode)) HudMode = HudModes.Standard;
                 if (!HudBarColorModes.IsValid(HudBarColorMode)) HudBarColorMode = HudBarColorModes.Causal;
                 if (DetailWindowWidth < 1100f) DetailWindowWidth = 1140f;
@@ -95,6 +102,24 @@ namespace ShapeOfDreamsSkillControl
                 if (DetailWindowHeight < 740f) DetailWindowHeight = 760f;
                 ConfigVersion = 8;
             }
+            if (ConfigVersion < 9)
+            {
+                HybridAllyHealThreshold = 0.70f;
+                HudLockedClickThrough = true;
+                HudOutOfCombatFade = false;
+                HudOutOfCombatOpacity = 0.35f;
+                PinTopUpgradeOnMiniHud = true;
+                ConfirmF6Reset = true;
+                if (string.Equals(FriendlySkillKeywords, OldDefaultFriendlyKeywords, System.StringComparison.Ordinal))
+                {
+                    FriendlySkillKeywords = "MassCleanse,Cleanse,MassProtection,Protection,Heal,Shield,Sanctuary,Baptism";
+                }
+                if (string.Equals(SelfSkillKeywords, OldDefaultSelfKeywords, System.StringComparison.Ordinal))
+                {
+                    SelfSkillKeywords = "MassCleanse,Cleanse";
+                }
+                ConfigVersion = 9;
+            }
 
             if (string.IsNullOrWhiteSpace(LanguageOverride)
                 || (!string.Equals(LanguageOverride, "auto", System.StringComparison.OrdinalIgnoreCase)
@@ -103,10 +128,11 @@ namespace ShapeOfDreamsSkillControl
                 LanguageOverride = "auto";
             }
 
+            HybridAllyHealThreshold = Mathf.Clamp(HybridAllyHealThreshold, 0.10f, 0.95f);
+            HudOutOfCombatOpacity = Mathf.Clamp(HudOutOfCombatOpacity, 0.10f, 0.90f);
+
             PanelWidth = Mathf.Clamp(PanelWidth, 340f, 900f);
-            PanelHeight = Mathf.Clamp(PanelHeight, 200f, 1200f);
             PanelTop = Mathf.Clamp(PanelTop, 0f, 1200f);
-            PanelBottom = Mathf.Clamp(PanelBottom, 0f, 600f);
             PanelRight = Mathf.Clamp(PanelRight, 0f, 600f);
             PanelOpacity = Mathf.Clamp(PanelOpacity, 0.25f, 0.98f);
             PanelTitleFontSize = Mathf.Clamp(PanelTitleFontSize, 11f, 30f);
@@ -123,7 +149,6 @@ namespace ShapeOfDreamsSkillControl
 
             if (!ScopeKeys.IsValid(PinnedScope)) PinnedScope = ScopeKeys.Room;
             if (!ScopeKeys.IsValid(DetailScope)) DetailScope = ScopeKeys.Run;
-            if (!PinnedViewModes.IsValid(PinnedDisplayMode)) PinnedDisplayMode = PinnedViewModes.CausalSlots;
             if (!HudModes.IsValid(HudMode)) HudMode = HudModes.Standard;
             if (!HudBarColorModes.IsValid(HudBarColorMode)) HudBarColorMode = HudBarColorModes.Causal;
             if (!AdvisorSortModes.IsValid(AdvisorSortMode)) AdvisorSortMode = AdvisorSortModes.BuildDps;
@@ -177,49 +202,6 @@ namespace ShapeOfDreamsSkillControl
         public static bool IsValid(string v)
         {
             return v == Causal || v == DamageType;
-        }
-
-        public static string Label(string v)
-        {
-            if (v == DamageType) return Loc.T("伤害类型", "Dmg Type");
-            return Loc.T("因果构成", "Causal");
-        }
-    }
-
-    public static class PinnedViewModes
-    {
-        public const string CausalSlots = "CausalSlots";
-        public const string DirectSources = "DirectSources";
-        public const string Players = "Players";
-        public const string Support = "Support";
-
-        public static bool IsValid(string v)
-        {
-            return v == CausalSlots || v == DirectSources || v == Players || v == Support;
-        }
-
-        public static string FromIndex(int i)
-        {
-            if (i == 1) return DirectSources;
-            if (i == 2) return Players;
-            if (i == 3) return Support;
-            return CausalSlots;
-        }
-
-        public static int ToIndex(string v)
-        {
-            if (v == DirectSources) return 1;
-            if (v == Players) return 2;
-            if (v == Support) return 3;
-            return 0;
-        }
-
-        public static string Label(string v)
-        {
-            if (v == DirectSources) return Loc.T("直接来源", "Direct");
-            if (v == Players) return Loc.T("玩家排行", "Players");
-            if (v == Support) return Loc.T("治疗护盾", "Support");
-            return Loc.T("槽位归因", "Slots");
         }
     }
 
