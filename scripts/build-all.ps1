@@ -50,6 +50,18 @@ if ($Targets.Count -eq 0) {
 $Summary = @()
 foreach ($t in $Targets) {
     Write-Host "=== Building $($t.Name) ==="
+    if ($t.Name -eq "skill-control") {
+        $locScript = Join-Path $t.Dir "scripts\check-localization.ps1"
+        if (-not (Test-Path -LiteralPath $locScript)) {
+            throw "Localization check script not found for mod '$($t.Name)': $locScript"
+        }
+        Write-Host "--- Checking localization ($($t.Name)) ---"
+        $global:LASTEXITCODE = 0
+        & $locScript
+        if ($LASTEXITCODE -ne 0) {
+            throw "Localization check failed for mod '$($t.Name)' with exit code $LASTEXITCODE"
+        }
+    }
     $cmdInfo = Get-Command $t.Script
     $invokeParams = @{}
     if (-not [string]::IsNullOrWhiteSpace($GameDir) -and $cmdInfo.Parameters.ContainsKey("GameDir")) {

@@ -59,7 +59,6 @@ if (Test-Path -LiteralPath $CatalogPath) {
     /reference:"$Managed\System.dll" `
     /reference:"$Managed\System.Core.dll" `
     /reference:"$Managed\System.IO.Compression.dll" `
-    /reference:"$Managed\Assembly-CSharp.dll" `
     /reference:"$Managed\Dew.Core.dll" `
     /reference:"$Managed\Dew.Contents.dll" `
     /reference:"$Managed\Dew.UI.dll" `
@@ -69,7 +68,6 @@ if (Test-Path -LiteralPath $CatalogPath) {
     /reference:"$Managed\com.rlabrecque.steamworks.net.dll" `
     /reference:"$Managed\Sirenix.Serialization.dll" `
     /reference:"$Managed\UnityEngine.CoreModule.dll" `
-    /reference:"$Managed\UnityEngine.AssetBundleModule.dll" `
     /reference:"$Managed\UnityEngine.InputLegacyModule.dll" `
     /reference:"$Managed\UnityEngine.TextRenderingModule.dll" `
     /reference:"$Managed\UnityEngine.UIModule.dll" `

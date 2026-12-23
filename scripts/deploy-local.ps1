@@ -16,6 +16,39 @@ $FolderMap = @{
     "save-manager"  = "ShapeOfDreamsSaveManager"
 }
 
+$AllowedAboutFiles = @(
+    "metadata.json",
+    "description.txt",
+    "changelog.txt",
+    "icon.png",
+    "preview.png",
+    "publishedfileid.txt"
+)
+
+function Normalize-Version4 {
+    param([string]$VersionText)
+    if ([string]::IsNullOrWhiteSpace($VersionText)) {
+        return $null
+    }
+    $clean = ($VersionText.Trim() -split '[-+]')[0]
+    $parts = $clean -split '\.'
+    if ($parts.Count -lt 2 -or $parts.Count -gt 4) {
+        return $null
+    }
+    $nums = @()
+    foreach ($part in $parts) {
+        $n = 0
+        if (-not [int]::TryParse($part, [ref]$n) -or $n -lt 0) {
+            return $null
+        }
+        $nums += $n
+    }
+    while ($nums.Count -lt 4) {
+        $nums += 0
+    }
+    return ($nums -join '.')
+}
+
 if (-not $SkipBuild) {
     $buildParams = @{
         Mod     = $Mod
@@ -48,6 +81,37 @@ foreach ($name in $Selected) {
         throw "Missing metadata.json for '$name': $metaPath"
     }
     $meta = Get-Content -LiteralPath $metaPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $expectedVer = Normalize-Version4 -VersionText ([string]$meta.modVer)
+    if ([string]::IsNullOrWhiteSpace($expectedVer)) {
+        throw "Invalid modVer '$($meta.modVer)' in $metaPath"
+    }
+
+    $dlls = @(Get-ChildItem -LiteralPath $releaseDir -Filter "*.dll" -File -ErrorAction SilentlyContinue)
+    if ($dlls.Count -eq 0) {
+        throw "No release DLL found for '$name' in $releaseDir"
+    }
+
+    $dllsToValidate = @()
+    if ($null -ne $meta.assemblies -and @($meta.assemblies).Count -gt 0) {
+        foreach ($relAsm in @($meta.assemblies)) {
+            $asmPath = Join-Path $srcDir ([string]$relAsm)
+            if (-not (Test-Path -LiteralPath $asmPath -PathType Leaf)) {
+                throw "Assembly listed in metadata.json not found for '$name': $asmPath"
+            }
+            $dllsToValidate += Get-Item -LiteralPath $asmPath
+        }
+    } else {
+        $dllsToValidate = $dlls
+    }
+
+    foreach ($dll in $dllsToValidate) {
+        $fvi = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($dll.FullName)
+        $rawDllVer = if (-not [string]::IsNullOrWhiteSpace($fvi.FileVersion)) { $fvi.FileVersion } else { $fvi.ProductVersion }
+        $actualVer = Normalize-Version4 -VersionText $rawDllVer
+        if ($actualVer -ne $expectedVer) {
+            throw "Version mismatch for '$name': about/metadata.json modVer='$($meta.modVer)' ($expectedVer) != $($dll.Name) FileVersion='$rawDllVer' ($actualVer). Sync versions and rebuild before deploying."
+        }
+    }
 
     $destDir = Join-Path $GameModsDir $FolderMap[$name]
     $destBin = Join-Path $destDir "bin\Release"
@@ -55,18 +119,39 @@ foreach ($name in $Selected) {
 
     New-Item -ItemType Directory -Force -Path $destBin, $destAbout | Out-Null
 
-    $dlls = @(Get-ChildItem -LiteralPath $releaseDir -Filter "*.dll" -File)
-    if ($dlls.Count -eq 0) {
-        throw "No release DLL found for '$name' in $releaseDir"
-    }
     foreach ($dll in $dlls) {
         Copy-Item -LiteralPath $dll.FullName -Destination (Join-Path $destBin $dll.Name) -Force
     }
 
     if (Test-Path -LiteralPath $aboutDir) {
-        Copy-Item -Path (Join-Path $aboutDir "*") -Destination $destAbout -Recurse -Force
+        foreach ($aboutFile in $AllowedAboutFiles) {
+            $srcAboutFile = Join-Path $aboutDir $aboutFile
+            if (Test-Path -LiteralPath $srcAboutFile -PathType Leaf) {
+                Copy-Item -LiteralPath $srcAboutFile -Destination (Join-Path $destAbout $aboutFile) -Force
+            }
+        }
     }
-    Copy-Item -LiteralPath $metaPath -Destination (Join-Path $destDir "metadata.json") -Force
+
+    if ($name -eq "skill-control") {
+        $stalePaths = @(
+            (Join-Path $destDir "about\screenshots"),
+            (Join-Path $destDir "docs"),
+            (Join-Path $destDir "assets"),
+            (Join-Path $destDir "metadata.json"),
+            (Join-Path $destDir "README.md")
+        )
+        foreach ($stalePath in $stalePaths) {
+            if (Test-Path -LiteralPath $stalePath) {
+                Remove-Item -LiteralPath $stalePath -Recurse -Force
+                Write-Host "Pruned stale path: $stalePath"
+            }
+        }
+        $stalePreviews = @(Get-ChildItem -LiteralPath $destAbout -Filter "ui-preview*.png" -File -ErrorAction SilentlyContinue)
+        foreach ($stalePreview in $stalePreviews) {
+            Remove-Item -LiteralPath $stalePreview.FullName -Force
+            Write-Host "Pruned stale file: $($stalePreview.FullName)"
+        }
+    }
 
     Write-Host "Deployed $name v$($meta.modVer) -> $destDir"
 }
