@@ -34,6 +34,12 @@ namespace ShapeOfDreamsSaveManager.Tests
             Run("SnapshotValidator_RosterAndVerifyPlayers", TestSnapshotValidatorRosterAndVerify);
             Run("LobbyRejoinTracker_AllReadyAndWaiting", TestLobbyRejoinReadyAndWaiting);
             Run("LobbyRejoinTracker_TimeoutsAndEdgeCases", TestLobbyRejoinTimeoutsAndEdgeCases);
+            Run("WipeVoteSession_ThresholdsAndClamping", TestWipeThresholdsAndClamping);
+            Run("WipeVoteSession_EarlyPassFailAndIdempotence", TestWipeEarlyPassFailAndIdempotence);
+            Run("WipeVoteSession_AdvanceTimeoutAndAutoRollback", TestWipeAdvanceTimeoutAndAutoRollback);
+            Run("WipeVoteSession_ChatVoteParser", TestWipeChatVoteParser);
+            Run("WipeVoteSession_SelectTargetSlot", TestWipeSelectTargetSlot);
+            Run("ManagerConfig_WipeDefaultsNormalizeCloneAndCompat", TestManagerConfigWipeSettings);
 
             Console.WriteLine("Passed: " + _passed + ", Failed: " + _failures.Count);
             if (_failures.Count > 0)
@@ -627,6 +633,317 @@ namespace ShapeOfDreamsSaveManager.Tests
             AssertEqual(RejoinDecision.AllReady, empty.Evaluate(new string[0], 0f).Decision, "Empty expected roster should be AllReady immediately.");
 
             AssertEqual(SessionRecoveryState.Idle, (SessionRecoveryState)0, "SessionRecoveryState.Idle should be default 0.");
+        }
+
+        private static List<WipeVoteParticipant> MakeParticipants(params string[] guids)
+        {
+            List<WipeVoteParticipant> list = new List<WipeVoteParticipant>();
+            for (int i = 0; i < guids.Length; i++)
+            {
+                WipeVoteParticipant p = new WipeVoteParticipant();
+                p.Guid = guids[i];
+                p.Name = "Player_" + guids[i];
+                p.HeroType = "Hero_Lacerta";
+                list.Add(p);
+            }
+            return list;
+        }
+
+        private static SlotRecord MakeSlot(
+            string id,
+            string runId,
+            string profileGuid,
+            SlotKind kind,
+            bool isBackup,
+            string createdUtc,
+            int nodeIndex,
+            bool hasCurrentRoomData)
+        {
+            SlotRecord s = new SlotRecord();
+            s.Id = id;
+            s.Name = "Slot_" + id;
+            s.FileName = id + ".dtz";
+            s.RunId = runId;
+            s.ProfileGuid = profileGuid;
+            s.Kind = kind;
+            s.IsBackup = isBackup;
+            s.CreatedUtc = createdUtc;
+            s.NodeIndex = nodeIndex;
+            s.HasCurrentRoomData = hasCurrentRoomData;
+            return s;
+        }
+
+        private static void TestWipeThresholdsAndClamping()
+        {
+            // Any-1 (0%) always requires 1 vote regardless of party size.
+            AssertEqual(1, WipeVoteSession.ComputeRequiredVotes(1, 0), "Any-1 for 1 player.");
+            AssertEqual(1, WipeVoteSession.ComputeRequiredVotes(2, 0), "Any-1 for 2 players.");
+            AssertEqual(1, WipeVoteSession.ComputeRequiredVotes(3, 0), "Any-1 for 3 players.");
+            AssertEqual(1, WipeVoteSession.ComputeRequiredVotes(4, 0), "Any-1 for 4 players.");
+
+            // 50% threshold
+            AssertEqual(1, WipeVoteSession.ComputeRequiredVotes(1, 50), "50% for 1 player.");
+            AssertEqual(1, WipeVoteSession.ComputeRequiredVotes(2, 50), "50% for 2 players.");
+            AssertEqual(2, WipeVoteSession.ComputeRequiredVotes(3, 50), "50% for 3 players.");
+            AssertEqual(2, WipeVoteSession.ComputeRequiredVotes(4, 50), "50% for 4 players.");
+
+            // 67% threshold (Ceiling)
+            AssertEqual(1, WipeVoteSession.ComputeRequiredVotes(1, 67), "67% for 1 player.");
+            AssertEqual(2, WipeVoteSession.ComputeRequiredVotes(2, 67), "67% for 2 players.");
+            AssertEqual(3, WipeVoteSession.ComputeRequiredVotes(3, 67), "67% for 3 players.");
+            AssertEqual(3, WipeVoteSession.ComputeRequiredVotes(4, 67), "67% for 4 players.");
+
+            // 100% threshold
+            AssertEqual(1, WipeVoteSession.ComputeRequiredVotes(1, 100), "100% for 1 player.");
+            AssertEqual(2, WipeVoteSession.ComputeRequiredVotes(2, 100), "100% for 2 players.");
+            AssertEqual(3, WipeVoteSession.ComputeRequiredVotes(3, 100), "100% for 3 players.");
+            AssertEqual(4, WipeVoteSession.ComputeRequiredVotes(4, 100), "100% for 4 players.");
+
+            // Clamping & deduplication
+            WipeVoteSession session = new WipeVoteSession();
+            session.StartVote(MakeParticipants("p1", "p2", "p1", ""), 1, -20);
+            AssertEqual(5f, session.TotalSeconds, "Countdown below min must clamp to 5.");
+            AssertEqual(0, session.ThresholdPercent, "Negative threshold must clamp to 0.");
+            AssertEqual(2, session.ParticipantCount, "Duplicate and empty GUIDs must be ignored.");
+            AssertEqual(1, session.RequiredVotes, "Clamped 0% threshold requires 1 vote.");
+
+            session.StartVote(MakeParticipants("p1", "p2", "p3"), 99, 150);
+            AssertEqual(30f, session.TotalSeconds, "Countdown above max must clamp to 30.");
+            AssertEqual(100, session.ThresholdPercent, "Threshold above 100 must clamp to 100.");
+            AssertEqual(3, session.RequiredVotes, "100% threshold of 3 players requires 3 votes.");
+        }
+
+        private static void TestWipeEarlyPassFailAndIdempotence()
+        {
+            // 4 players, 50% (required = 2) -> early pass
+            WipeVoteSession passSession = new WipeVoteSession();
+            passSession.StartVote(MakeParticipants("p1", "p2", "p3", "p4"), 10, 50);
+            AssertEqual(WipeSessionPhase.Voting, passSession.Phase, "Initial phase must be Voting.");
+            AssertEqual(2, passSession.RequiredVotes, "Required votes for 4p @ 50% must be 2.");
+
+            AssertTrue(!passSession.CastVote("unknown", WipeVoteChoice.Continue), "Unknown player must be rejected.");
+            AssertTrue(!passSession.CastVote("p1", WipeVoteChoice.Pending), "Pending vote must be rejected.");
+            AssertTrue(passSession.CastVote("p1", WipeVoteChoice.Continue), "First vote must change state.");
+            AssertTrue(!passSession.CastVote("p1", WipeVoteChoice.Continue), "Duplicate identical vote must be idempotent.");
+            AssertEqual(WipeSessionPhase.Voting, passSession.Phase, "1/2 must stay Voting.");
+            AssertEqual(1, passSession.ContinueCount, "ContinueCount must be 1.");
+            AssertEqual(3, passSession.PendingCount, "PendingCount must be 3.");
+
+            AssertTrue(passSession.CastVote("p2", WipeVoteChoice.Continue), "Second continue vote must change state.");
+            AssertEqual(WipeSessionPhase.Passing, passSession.Phase, "2/2 must immediately transition to Passing.");
+            AssertTrue(!passSession.CastVote("p3", WipeVoteChoice.GiveUp), "Votes after Passing must be ignored.");
+
+            // 4 players, 50% (required = 2) -> early fail when Continue + Pending < Required
+            WipeVoteSession failSession = new WipeVoteSession();
+            failSession.StartVote(MakeParticipants("p1", "p2", "p3", "p4"), 10, 50);
+            AssertTrue(failSession.CastVote("p1", WipeVoteChoice.GiveUp), "p1 GiveUp.");
+            AssertTrue(failSession.CastVote("p2", WipeVoteChoice.GiveUp), "p2 GiveUp.");
+            AssertEqual(WipeSessionPhase.Voting, failSession.Phase, "0 continue + 2 pending >= 2 must stay Voting.");
+            AssertTrue(failSession.CastVote("p3", WipeVoteChoice.GiveUp), "p3 GiveUp.");
+            AssertEqual(WipeSessionPhase.Failed, failSession.Phase, "0 continue + 1 pending < 2 must immediately early-fail.");
+
+            // Any-1 (0%): 3 players GiveUp leaves 1 pending -> stays Voting until last player votes Continue!
+            WipeVoteSession anyOne = new WipeVoteSession();
+            anyOne.StartVote(MakeParticipants("p1", "p2", "p3", "p4"), 10, 0);
+            AssertTrue(anyOne.CastVote("p1", WipeVoteChoice.GiveUp), "p1 GiveUp.");
+            AssertTrue(anyOne.CastVote("p2", WipeVoteChoice.GiveUp), "p2 GiveUp.");
+            AssertTrue(anyOne.CastVote("p3", WipeVoteChoice.GiveUp), "p3 GiveUp.");
+            AssertEqual(WipeSessionPhase.Voting, anyOne.Phase, "Any-1 with 1 pending must still allow that player to Continue.");
+            AssertTrue(anyOne.CastVote("p4", WipeVoteChoice.Continue), "p4 Continue.");
+            AssertEqual(WipeSessionPhase.Passing, anyOne.Phase, "Any-1 must pass immediately when 1 player votes Continue.");
+
+            // Changing vote from GiveUp to Continue while still Voting
+            WipeVoteSession flip = new WipeVoteSession();
+            flip.StartVote(MakeParticipants("p1", "p2"), 10, 100);
+            AssertTrue(flip.CastVote("p1", WipeVoteChoice.Continue), "p1 Continue.");
+            AssertEqual(WipeSessionPhase.Voting, flip.Phase, "1/2 at 100% stays Voting.");
+            AssertTrue(flip.CastVote("p1", WipeVoteChoice.GiveUp), "p1 switches to GiveUp.");
+            AssertEqual(WipeSessionPhase.Failed, flip.Phase, "0 continue + 1 pending < 2 fails immediately.");
+        }
+
+        private static void TestWipeAdvanceTimeoutAndAutoRollback()
+        {
+            WipeVoteSession vote = new WipeVoteSession();
+            vote.StartVote(MakeParticipants("p1", "p2"), 10, 100);
+            AssertEqual(10, vote.LastWholeSecond, "Initial whole second should be 10.");
+
+            AssertTrue(!vote.Advance(0.4f), "9.6s should not trigger whole-second tick.");
+            AssertEqual(10, vote.DisplaySeconds, "9.6s displays as 10.");
+
+            AssertTrue(vote.Advance(0.6f), "Reaching 9.0s should trigger whole-second tick.");
+            AssertEqual(9, vote.LastWholeSecond, "Whole second should step to 9.");
+
+            int tickCount = 0;
+            for (int i = 0; i < 8; i++)
+            {
+                if (vote.Advance(1.0f)) tickCount++;
+            }
+            AssertEqual(8, tickCount, "Advancing 8 full seconds (8..1) should produce 8 ticks.");
+            AssertEqual(1, vote.LastWholeSecond, "Remaining whole second should be 1.");
+            AssertEqual(WipeSessionPhase.Voting, vote.Phase, "Should still be Voting at 1.0s.");
+
+            AssertTrue(!vote.Advance(1.0f), "Final timeout step returns false (timeout transitions to Failed).");
+            AssertEqual(WipeSessionPhase.Failed, vote.Phase, "Vote timeout must transition to Failed.");
+            AssertEqual(0f, vote.RemainingSeconds, "RemainingSeconds must clamp to 0.");
+
+            // AutoRollback with 3s delay
+            WipeVoteSession auto3 = new WipeVoteSession();
+            auto3.StartAutoRollback(MakeParticipants("p1"), 3);
+            AssertEqual(WipeSessionPhase.AutoCountdown, auto3.Phase, "3s AutoRollback starts in AutoCountdown.");
+            AssertTrue(auto3.Advance(1.0f), "3 -> 2 tick.");
+            AssertEqual(2, auto3.LastWholeSecond, "Whole second 2.");
+            AssertTrue(auto3.Advance(1.0f), "2 -> 1 tick.");
+            AssertEqual(1, auto3.LastWholeSecond, "Whole second 1.");
+            AssertTrue(!auto3.Advance(1.0f), "1 -> 0 passes.");
+            AssertEqual(WipeSessionPhase.Passing, auto3.Phase, "AutoCountdown at 0 must transition to Passing.");
+
+            // AutoRollback with 0s delay passes immediately
+            WipeVoteSession auto0 = new WipeVoteSession();
+            auto0.StartAutoRollback(MakeParticipants("p1"), 0);
+            AssertEqual(WipeSessionPhase.Passing, auto0.Phase, "0s AutoRollback must transition to Passing immediately.");
+
+            // Remote sync helper
+            WipeVoteSession remote = new WipeVoteSession();
+            remote.SyncFromRemote(WipeSessionPhase.Voting, 10f, 7.2f, 2, 50, MakeParticipants("p1", "p2", "p3"));
+            AssertEqual(WipeSessionPhase.Voting, remote.Phase, "Remote sync phase.");
+            AssertEqual(8, remote.LastWholeSecond, "Remote sync whole second ceiling.");
+            AssertEqual(2, remote.RequiredVotes, "Remote sync required votes.");
+            AssertEqual(3, remote.ParticipantCount, "Remote sync participant count.");
+        }
+
+        private static void TestWipeChatVoteParser()
+        {
+            string[] continueInputs = new string[]
+            {
+                "1", "r", "R", "y", "yes", "YES", "retry", "Continue",
+                "\u91cd\u6765", "\u7ee7\u7eed", "\u518d\u6765", "\u590d\u6d3b", "+1",
+                "<noparse>1</noparse>", "<noparse>retry!</noparse>", "  \u91cd\u6765\uff01  "
+            };
+            for (int i = 0; i < continueInputs.Length; i++)
+            {
+                WipeVoteChoice c;
+                AssertTrue(
+                    WipeVoteSession.TryParseChatVote(continueInputs[i], out c) && c == WipeVoteChoice.Continue,
+                    "Expected Continue for chat input: '" + continueInputs[i] + "'");
+            }
+
+            string[] giveUpInputs = new string[]
+            {
+                "0", "n", "N", "no", "NO", "giveup", "QUIT",
+                "\u653e\u5f03", "\u7b97\u4e86", "\u7ed3\u7b97",
+                "<noparse>0</noparse>", "<noparse>\u653e\u5f03\uff01</noparse>", "  no.  "
+            };
+            for (int i = 0; i < giveUpInputs.Length; i++)
+            {
+                WipeVoteChoice c;
+                AssertTrue(
+                    WipeVoteSession.TryParseChatVote(giveUpInputs[i], out c) && c == WipeVoteChoice.GiveUp,
+                    "Expected GiveUp for chat input: '" + giveUpInputs[i] + "'");
+            }
+
+            string[] ignoredInputs = new string[]
+            {
+                null, "", "   ", "wait 1 second", "let's retry later", "no problem",
+                "yes please", "hello", "gg", "\u7ee7\u7eed\u6253\u5427", "123", "00", "don't giveup", "<noparse>gg</noparse>"
+            };
+            for (int i = 0; i < ignoredInputs.Length; i++)
+            {
+                WipeVoteChoice c;
+                AssertTrue(
+                    !WipeVoteSession.TryParseChatVote(ignoredInputs[i], out c),
+                    "Normal chat must be ignored: '" + (ignoredInputs[i] ?? "<null>") + "'");
+            }
+        }
+
+        private static void TestWipeSelectTargetSlot()
+        {
+            List<SlotRecord> slots = new List<SlotRecord>
+            {
+                // Ignored: backup, other run, other profile, invalid MidRun without room data
+                MakeSlot("bak1", "run-1", "prof-A", SlotKind.Backup, true, "2026-12-24T12:00:00Z", 5, true),
+                MakeSlot("other-run", "run-2", "prof-A", SlotKind.MidRun, false, "2026-12-24T12:00:00Z", 5, true),
+                MakeSlot("other-prof", "run-1", "prof-B", SlotKind.MidRun, false, "2026-12-24T12:00:00Z", 5, true),
+                MakeSlot("broken-mid", "run-1", "prof-A", SlotKind.MidRun, false, "2026-12-24T11:59:00Z", 4, false),
+                // Valid current run slots
+                MakeSlot("stage-old", "run-1", "prof-A", SlotKind.StageEntry, false, "2026-12-24T10:00:00Z", 1, false),
+                MakeSlot("stage-new", "run-1", "prof-A", SlotKind.StageEntry, false, "2026-12-24T11:00:00Z", 3, false),
+                MakeSlot("mid-newest", "run-1", "prof-A", SlotKind.MidRun, false, "2026-12-24T11:30:00Z", 3, true)
+            };
+
+            SlotRecord latestAny = WipeVoteSession.SelectTargetSlot(slots, "run-1", "prof-A", WipeSavePreference.LatestAny);
+            AssertTrue(latestAny != null, "LatestAny should find a valid slot.");
+            AssertEqual("mid-newest", latestAny.Id, "LatestAny should pick newest valid non-backup slot.");
+
+            SlotRecord preferStage = WipeVoteSession.SelectTargetSlot(slots, "run-1", "prof-A", WipeSavePreference.PreferStageEntry);
+            AssertTrue(preferStage != null, "PreferStageEntry should find a valid slot.");
+            AssertEqual("stage-new", preferStage.Id, "PreferStageEntry should prefer newest StageEntry over newer MidRun.");
+
+            // Fallback to MidRun when PreferStageEntry has no StageEntry in current run
+            List<SlotRecord> midOnly = new List<SlotRecord>
+            {
+                MakeSlot("other-stage", "run-2", "prof-A", SlotKind.StageEntry, false, "2026-12-24T12:00:00Z", 5, false),
+                MakeSlot("mid-1", "run-1", "prof-A", SlotKind.MidRun, false, "2026-12-24T11:00:00Z", 2, true)
+            };
+            SlotRecord fallback = WipeVoteSession.SelectTargetSlot(midOnly, "run-1", "prof-A", WipeSavePreference.PreferStageEntry);
+            AssertTrue(fallback != null, "PreferStageEntry should fall back to valid MidRun in same run.");
+            AssertEqual("mid-1", fallback.Id, "PreferStageEntry fallback mismatch.");
+
+            // None when only backups / other runs exist
+            List<SlotRecord> noneList = new List<SlotRecord>
+            {
+                MakeSlot("bak-only", "run-1", "prof-A", SlotKind.Backup, true, "2026-12-24T12:00:00Z", 3, true),
+                MakeSlot("other-run", "run-2", "prof-A", SlotKind.StageEntry, false, "2026-12-24T12:00:00Z", 3, false)
+            };
+            AssertTrue(
+                WipeVoteSession.SelectTargetSlot(noneList, "run-1", "prof-A", WipeSavePreference.LatestAny) == null,
+                "Must return null when no non-backup current-run slot exists.");
+        }
+
+        private static void TestManagerConfigWipeSettings()
+        {
+            ManagerConfig def = new ManagerConfig();
+            AssertEqual(WipeRecoveryMode.Off, def.WipeMode, "Default WipeMode must be Off.");
+            AssertEqual(10, def.WipeCountdownSeconds, "Default WipeCountdownSeconds must be 10.");
+            AssertEqual(3, def.WipeAutoDelaySeconds, "Default WipeAutoDelaySeconds must be 3.");
+            AssertEqual(50, def.WipeVoteThresholdPercent, "Default WipeVoteThresholdPercent must be 50.");
+            AssertEqual(WipeSavePreference.LatestAny, def.WipeTargetPreference, "Default WipeTargetPreference must be LatestAny.");
+            AssertTrue(def.WipePlayMusic, "Default WipePlayMusic must be true.");
+            AssertTrue(def.WipePlaySfx, "Default WipePlaySfx must be true.");
+
+            ManagerConfig dirty = new ManagerConfig();
+            dirty.WipeMode = (WipeRecoveryMode)99;
+            dirty.WipeCountdownSeconds = 2;
+            dirty.WipeAutoDelaySeconds = 40;
+            dirty.WipeVoteThresholdPercent = -5;
+            dirty.WipeTargetPreference = (WipeSavePreference)77;
+            dirty.WipePlayMusic = false;
+            dirty.WipePlaySfx = false;
+            dirty.Normalize();
+
+            AssertEqual(WipeRecoveryMode.Off, dirty.WipeMode, "Invalid WipeMode normalizes to Off.");
+            AssertEqual(5, dirty.WipeCountdownSeconds, "WipeCountdownSeconds clamps to min 5.");
+            AssertEqual(10, dirty.WipeAutoDelaySeconds, "WipeAutoDelaySeconds clamps to max 10.");
+            AssertEqual(0, dirty.WipeVoteThresholdPercent, "WipeVoteThresholdPercent clamps to min 0.");
+            AssertEqual(WipeSavePreference.LatestAny, dirty.WipeTargetPreference, "Invalid WipeTargetPreference normalizes to LatestAny.");
+
+            ManagerConfig cloned = dirty.Clone();
+            AssertEqual(dirty.WipeMode, cloned.WipeMode, "Clone WipeMode.");
+            AssertEqual(dirty.WipeCountdownSeconds, cloned.WipeCountdownSeconds, "Clone WipeCountdownSeconds.");
+            AssertEqual(dirty.WipeAutoDelaySeconds, cloned.WipeAutoDelaySeconds, "Clone WipeAutoDelaySeconds.");
+            AssertEqual(dirty.WipeVoteThresholdPercent, cloned.WipeVoteThresholdPercent, "Clone WipeVoteThresholdPercent.");
+            AssertEqual(dirty.WipeTargetPreference, cloned.WipeTargetPreference, "Clone WipeTargetPreference.");
+            AssertEqual(false, cloned.WipePlayMusic, "Clone WipePlayMusic.");
+            AssertEqual(false, cloned.WipePlaySfx, "Clone WipePlaySfx.");
+
+            // v2.0 config.json backward compatibility
+            string legacyJson = "{\"SchemaVersion\":2,\"AutoSaveOnStageAdvance\":false,\"BackupLimit\":20}";
+            ManagerConfig migrated = Newtonsoft.Json.JsonConvert.DeserializeObject<ManagerConfig>(legacyJson);
+            migrated.Normalize();
+            AssertEqual(false, migrated.AutoSaveOnStageAdvance, "Legacy field preserved.");
+            AssertEqual(20, migrated.BackupLimit, "Legacy BackupLimit preserved.");
+            AssertEqual(WipeRecoveryMode.Off, migrated.WipeMode, "Missing WipeMode defaults to Off.");
+            AssertEqual(10, migrated.WipeCountdownSeconds, "Missing WipeCountdownSeconds defaults to 10.");
+            AssertTrue(migrated.WipePlayMusic && migrated.WipePlaySfx, "Missing audio toggles default to true.");
         }
     }
 }

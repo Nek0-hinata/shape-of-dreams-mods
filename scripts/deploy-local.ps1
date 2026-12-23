@@ -132,6 +132,15 @@ foreach ($name in $Selected) {
         }
     }
 
+    $srcAudio = Join-Path $srcDir "audio"
+    if (Test-Path -LiteralPath $srcAudio -PathType Container) {
+        $destAudio = Join-Path $destDir "audio"
+        if (Test-Path -LiteralPath $destAudio) {
+            Remove-Item -LiteralPath $destAudio -Recurse -Force
+        }
+        Copy-Item -LiteralPath $srcAudio -Destination $destAudio -Recurse -Force
+    }
+
     if ($name -eq "skill-control") {
         $stalePaths = @(
             (Join-Path $destDir "about\screenshots"),

@@ -196,6 +196,10 @@ namespace ShapeOfDreamsSaveManager.UI
 
         internal void Close()
         {
+            if (_owner.WipeRecovery != null && _owner.WipeRecovery.IsPreviewMode)
+            {
+                _owner.WipeRecovery.StopSettingsPreview();
+            }
             if (_modalHost != null) _modalHost.Close();
             if (_windowBackHandler != null)
             {
@@ -231,6 +235,11 @@ namespace ShapeOfDreamsSaveManager.UI
                 {
                     _tabButtons[i].SetSelected(i == index);
                 }
+            }
+
+            if (index == 1)
+            {
+                _autoSaveView.ResetScrollToTop();
             }
 
             _needsRefresh = true;
@@ -421,7 +430,7 @@ namespace ShapeOfDreamsSaveManager.UI
             row.childForceExpandWidth = false;
             row.childForceExpandHeight = false;
 
-            // Left: Procedural 4-point Dreamtrace emblem + Title + v2.0 badge + Context Pill
+            // Left: Procedural 4-point Dreamtrace emblem + Title + v2.1 badge + Context Pill
             Image emblem = UiPrimitives.CreatePanel(headerBg.transform, "Emblem", UiTheme.AccentCyan, UiTheme.IconStarDiamond, false);
             emblem.preserveAspect = true;
             UiPrimitives.SetLayout(emblem.gameObject, 22f, 22f, 0f, 22f, 22f, 0f);
@@ -433,7 +442,7 @@ namespace ShapeOfDreamsSaveManager.UI
 
             UiBadge verBadge = UiPrimitives.CreateBadge(headerBg.transform, "VersionBadge", 11.5f, 8, 3);
             verBadge.Set(
-                "v2.0",
+                "v2.1",
                 UiTheme.WithAlpha(UiTheme.AccentCyan, 0.14f),
                 UiTheme.WithAlpha(UiTheme.AccentCyan, 0.40f),
                 UiTheme.AccentCyan);

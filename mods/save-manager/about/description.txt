@@ -1,97 +1,73 @@
-=== 梦痕档案 v2.0 — 《梦之形》原生存档管理器 ===
+=== 梦痕档案 v2.1 — 《梦之形》存档管理与团灭重来 ===
 
-梦痕档案 v2.0 — 专为《梦之形》打造的全新零依赖原生存档管理器。把每一段旅程留在梦醒之前：随时存档、清晰检视构筑，单人与联机都能安全回溯对局。
+辛苦成型 40 分钟的梦幻构筑，Boss 房一个失误全队团灭？想赌高风险事件又怕毁掉神仙开局？梦痕档案让你在梦醒之前留住每一段旅程——现在更加入「大灾变式 10 秒团灭投票重来」，单人联机都能绝境翻盘！
 
-## 核心亮点
+## 团灭别急着认输：10 秒重来 & 自动回滚（v2.1 核心亮点）
 
-- 全新原生 UI：零 AssetBundle、自适配分辨率、自动跟随游戏语言；配备英雄头像与完整详情面板。
-- 单文件 .dtz 压缩：GZip 缩小约 8–11 倍，内置 SHA-256 校验、单索引零 I/O 浏览与一键导入导出。
-- 标题页「直接进入」：不覆盖官方「继续游戏」槽位即可直达任意存档。
-- 100% 原生会话恢复：基于 RestartSession → PlayLobby → PlayGame，支持未装 Mod 的 Steam/EOS 队友。
-- 一键撤销恢复：每次恢复前自动备份当前进度，随时「撤销上次恢复」。
+- 经典 10 秒倒计时演出：全员阵亡先不结算！弹出高燃倒计时界面，自带紧张节拍与清脆「确认重来」音效——单人按 R 秒速再战，联机全队实时亮灯表决。
+- 房主随心定制 + 自定义音频（默认关闭）：为尊重原版结算体验，团灭回滚默认关闭——随时在「自动存档 → 团灭回滚与投票重来」切换「投票重来 / 全自动回滚 / 关闭」，微调秒数、通过票数（任意 1 人/过半/多数/全员/自定义 %）与回滚目标。音乐与提示音独立开关且支持实时预览，还能往 QuickSave/Dreamtrace/audio/ 放自己的 .mp3/.wav/.ogg 替换音效，更新永不覆盖！
+- 未装 Mod 队友照样投票：没装 Mod 的好友会在聊天框看到倒计时与目标存档，直接发 1 / 重来 / retry 即可赞成继续（发 0 / 放弃 结束）；装了 Mod 的队友同步享有界面与音效。
 
-## 30 秒快速上手
+## 为什么玩家喜欢梦痕档案
+
+- 一键 SL，构筑试错零成本：已清空房间按 F5 瞬时留档，过关自动留入口档；不覆写官方「继续游戏」，标题页直接点进任意存档，还有「一键撤销上次恢复」防手滑。
+- 联机仅房主装 Mod，好友直接开黑：Steam / EOS 联机队友无需装 Mod，读档或团灭重来自动带全队回厅重聚再战！（受游戏引擎限制，局域网 LAN 房不支持局内重启，返回标题页即可正常读档。）
+- 原生星空界面，构筑一目了然：带英雄头像、区域节点、难度耗时、金币/梦尘与技能精华详情，支持按对局分组、星标防误删与搜索，自动跟随游戏中英文。
+- 单文件 .dtz 极速分享：神仙开局或高压 Boss 练手档一键导出成仅十几 KB 的 .dtz 发给群友，一键导入即可开打！
+
+## 30 秒上手指南
 
 - 订阅并在「自定义模组」启用 梦痕档案 · 存档管理器（老订阅自动更新）。
-- 按 F9，或点标题页 / ESC 菜单的「存档管理」打开窗口。
-- 房主在已清空房间按 F5 快速保存，或点「新建存档…」自定义名称与标签。
-- 选中存档点击「直接进入」（标题页）或「恢复此存档」（大厅 / 局内）。
+- 按 F9，或点标题页 / ESC 菜单「存档管理」打开窗口。
+- 清空房间按 F5 快速存档；过关自动留档；在「自动存档」开启团灭重来后，团灭按 R 即可续战！
+- 选中存档点「直接进入」（标题页）或「恢复此存档」（局内/大厅）。
 
-## 存档库、保护与 .dtz 迁移
+## 快捷键与本地安全须知
 
-- 高效检索：6 组实时计数筛选（全部/当前局/关卡入口/手动快速/已保护/备份）、按对局分组时间线与关键词搜索。
-- 构筑检视：展示英雄、区域与节点、难度耗时、体积校验，以及金币/梦尘/铂币与技能/精华数量。
-- 保护与分享：星标保护防止轮转或误删；支持重命名及单文件 .dtz 导出/导入。
-
-## 自动保护机制
-
-- 过关原生入口（默认开）：推进至新节点时自动归档关卡入口，恢复后重打该房事件。
-- 定时备份兜底（默认关，1–120 分）：仅房主在安全房间后台异步保存，不改官方继续槽位。
-- 安全备份与轮转：恢复前自动备份并支持一键撤销；超单局上限（默认 50）仅清理最旧未保护自动档，绝不删手动或已保护存档。
-
-## 恢复方式与联机说明
-
-- 多场景加载：标题页可「直接进入」或「设为继续游戏」；大厅可直接开局；局内走原生 RestartSession 重启恢复。
-- 联机与限制：仅房主安装即可带未装 Mod 的 Steam/EOS 队友回厅重聚；局域网（LAN）重启受引擎限制不支持，请返回标题页加载；单人/联机互切亦需回标题页。欢迎反馈多机联机边界情况。
-- 仅限对局进度：绝不修改账号解锁、局外成长或其他游戏档案。
-
-## 快捷键、控制台与文件位置
-
-- 快捷键：F9 开关窗口 · F5 快速保存 · F8 标题页设为继续游戏 · Esc 关闭。
+- 快捷键：F9 窗口 · F5 快速存档 · F8 标题设为继续 · R / N 团灭继续/放弃 · Esc 关闭/取消自动回滚。
 - 控制台：sod_save · sod_save_named · sod_load_latest · sod_saves · sod_autosave · sod_export_latest。
-- 本地目录：游戏存档目录下 QuickSave/Dreamtrace/（不随 Steam 云同步，换机前请备份）。
+- 安全本地存储：绝不修改账号解锁与局外成长；存档位于本地 QuickSave/Dreamtrace/（不随 Steam 云同步，换机请备份）。
 
-## v2.0.0 更新说明
+## v2.1.0 新内容
 
-- 全面推倒重写：全新零依赖原生 UI、.dtz 压缩与 SHA-256 校验、后台异步 I/O、3 组能力隔离补丁与 100% 原生联机恢复。
-- 沿用原工坊条目 3725891664，无需重新订阅；v2.0 独立使用 QuickSave/Dreamtrace/，与 v1.x 旧目录互不干扰。
+- 团灭 10 秒投票重来 & 自动回滚（默认关闭）：可在「自动存档 → 团灭回滚与投票重来」按需开启，含高燃倒计时、可独立开关音乐/音效、一键预览及 QuickSave/Dreamtrace/audio/ 自定义音频替换。
+- 联机免装 Mod 聊天投票：房主可自定义通过比例与倒计时，未装 Mod 的队友聊天输入 1 / 重来 即可参与表决。
+- 无缝更新：沿用工坊条目 3725891664 自动更新，完全兼容原有 v2.0 存档。
 
 ========================================
 
-=== Dreamtrace v2.0 — Shape of Dreams Save Manager ===
+=== Dreamtrace v2.1 — Save Manager & Wipe Continue ===
 
-Dreamtrace v2.0 — A zero-dependency native save manager built from scratch for Shape of Dreams. Keep every run before waking: snapshot cleared rooms, inspect builds, and restore solo or co-op runs safely.
+Spent 40 minutes crafting a dream build only to wipe on one Boss mistake? Want to gamble on a risky event without losing a god-roll start? Dreamtrace keeps every run safe before waking — now with a 10-Second Party Wipe Continue Vote & Auto-Rollback for solo and co-op!
 
-## Core Highlights
+## Don't Give Up on a Wipe: 10s Continue Vote & Auto-Rollback (v2.1)
 
-- New Native Procedural UI: Zero AssetBundle, responsive scaling, auto language sync, hero portraits & rich detail inspector.
-- Single-File .dtz Archives: ~8–11x smaller via GZip, with SHA-256 integrity checks and 1-click export/import.
-- Title "Play Now": Jump directly into any save without overwriting your official Continue slot.
-- 100% Native Recovery: Uses RestartSession → PlayLobby → PlayGame; works with unmodded Steam/EOS teammates.
-- 1-Click Undo Restore: Automatic pre-restore backup lets you roll back instantly.
+- Iconic 10s Continue HUD: Holds the defeat screen on a full wipe with a pulsing tension beat and crisp retry chime — press R solo or rally the squad in co-op!
+- Opt-In Host Control & Custom Audio (Off by Default): Respects vanilla game-over by default — enable anytime in Auto-save → Wipe Recovery & Vote (Continue Vote / Auto-Rollback / Off). Tune timer, pass ratio (Any 1 / 50% / 67% / All / custom %), target save, independent music/SFX switches & live preview, or drop .mp3/.wav/.ogg in QuickSave/Dreamtrace/audio/ to customize forever!
+- Unmodded Chat Voting: Friends without the mod see the countdown in chat and simply type 1, retry, or continue to vote yes (0 / no to give up). Modded teammates get the full HUD & audio.
+
+## Why Players Love Dreamtrace
+
+- Zero-Risk Build Testing: Tap F5 in cleared rooms for instant snapshots, plus automatic stage-entry saves. Never overwrites official Continue — launch any save straight from Title, with 1-click Undo Restore.
+- Host-Only Co-op Ready: Steam & EOS teammates need zero mods — restoring or retrying smoothly regroups everyone in the lobby! (Engine limits prevent mid-run LAN restart; load from Title instead.)
+- Clean Native Cosmic UI: Hero portraits, zone/node, difficulty, run time, Gold/Dust, and skill/essence counts at a glance, with run timelines, star-protect, search, and auto ZH/EN sync.
+- Tiny .dtz Save Sharing: Export god-roll starts or Boss practice runs into a compact single .dtz file (tens of KB) for 1-click friend import.
 
 ## 30-Second Quick Start
 
-- Subscribe and enable Dreamtrace — Save Manager in Custom Mods (existing subscribers auto-update).
-- Press F9 or click Save Manager in the Title Screen or ESC pause menu.
-- As host in a cleared room, press F5 to Quick Save, or click New Save… to name and tag it.
-- Select a save and click Play Now (Title) or Restore Save (Lobby / In-Run).
+- Subscribe & enable Dreamtrace — Save Manager in Custom Mods (existing subscribers auto-update).
+- Press F9 or click Save Manager on the Title Screen or ESC menu.
+- Press F5 in a cleared room to Quick Save; opt into Wipe Recovery under Auto-save to press R on a wipe!
+- Pick any save and hit Play Now (Title) or Restore Save (Lobby / In-Run).
 
-## Save Library, Protection & .dtz Portability
+## Shortcuts & Save Safety
 
-- Fast Browsing: 6 live filter chips (All, This Run, Stage, Manual, Protected, Backups), Group-by-Run timeline & search.
-- Build Inspector: Shows hero portraits, zone/node, difficulty, elapsed time, SHA-256, gold/dust/platinum & skills/essences.
-- Protect & Share: Star to lock against rotation/deletion; rename anytime; export or import single-file .dtz archives.
-
-## Automatic Protection
-
-- Stage-Entry Checkpoints (default on): Archives the native room-entry save on each node advance.
-- Timed Fallback (default off, 1–120 min): Optional background capture in safe cleared rooms.
-- Backups & Rotation: Pre-restore backups enable 1-click Undo; per-run cap (default 50) rotates only oldest unprotected auto-saves — never manual or protected saves.
-
-## Recovery Modes & Co-op Support
-
-- Flexible Restore: Title Play Now vs Set as Continue, PlayLobby direct launch, and in-run native RestartSession recovery.
-- Co-op & Limits: Host-only install works with unmodded Steam/EOS teammates via native lobby rejoin. Engine does not support LAN restart (load from Title), and solo/co-op switching requires Title. Multi-machine co-op feedback is welcome!
-- Run-Only Scope: Never touches account unlocks, meta progression, or other profiles.
-
-## Hotkeys, Console & Local Files
-
-- Hotkeys: F9 Toggle · F5 Quick Save · F8 Set Continue (Title) · Esc Close.
+- Hotkeys: F9 Window · F5 Quick Save · F8 Set Continue (Title) · R / N Continue/Give Up · Esc Close/Cancel.
 - Console: sod_save · sod_save_named · sod_load_latest · sod_saves · sod_autosave · sod_export_latest.
-- Local Storage: QuickSave/Dreamtrace/ in your save folder (not Steam Cloud synced — back up manually).
+- Account-Safe & Local: Run-only — never touches unlocks or meta progress. Stored in QuickSave/Dreamtrace/ (not Steam Cloud synced — back up before switching PCs).
 
-## What's New in v2.0.0
+## What's New in v2.1.0
 
-- Clean-slate rewrite from v1.x: new procedural UI, .dtz compression & SHA-256, async I/O, 3 isolated patch groups & 100% native session recovery.
-- Continues Workshop item 3725891664 (no re-subscription); v2.0 uses a separate QuickSave/Dreamtrace/ folder for .dtz saves.
+- Party Wipe 10s Continue Vote & Auto-Rollback (Off by Default): Opt in anytime under Auto-save → Wipe Recovery & Vote, with countdown HUD, toggleable BGM/SFX, live preview & custom audio in QuickSave/Dreamtrace/audio/.
+- Unmodded Co-op Chat Voting: Hosts set pass ratio & timer while unmodded friends vote in chat with 1 / retry.
+- Seamless Update: Continues Workshop item 3725891664 automatically with full v2.0 save compatibility.

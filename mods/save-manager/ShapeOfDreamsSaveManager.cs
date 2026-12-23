@@ -17,6 +17,8 @@ namespace ShapeOfDreamsSaveManager
         internal ArchiveStore Store { get; private set; }
         internal SnapshotCaptureService Capture { get; private set; }
         internal SessionRecoveryService Recovery { get; private set; }
+        internal WipeRecoveryService WipeRecovery { get; private set; }
+        internal WipeCountdownOverlay WipeOverlay { get; private set; }
         internal PatchHost Patches { get; private set; }
         internal MenuInjection Menus { get; private set; }
         internal SaveManagerWindow Window { get; private set; }
@@ -47,6 +49,8 @@ namespace ShapeOfDreamsSaveManager
 
             Store = new ArchiveStore(EnqueueMainThread);
             Recovery = new SessionRecoveryService(this, Store, SetStatus, OnRestoreCompleted, GetGameVersion);
+            WipeRecovery = new WipeRecoveryService(this, Store, Recovery, SetStatus, mod == null ? "" : mod.path);
+            WipeOverlay = new WipeCountdownOverlay(this);
             Capture = new SnapshotCaptureService(Store, IsRecoveryLocked, SetStatus, GetGameVersion);
             Window = new SaveManagerWindow(this);
             Menus = new MenuInjection(delegate { Window.Open(); });
@@ -66,7 +70,7 @@ namespace ShapeOfDreamsSaveManager
             EnsureStoreBound();
             SetStatus(I18n.FromKey("status.ready"));
             Debug.Log(string.Format(
-                "[Dreamtrace] v2.0.0 loaded (native session recovery, degradedCapabilities={0}, game={1}).",
+                "[Dreamtrace] v2.1.0 loaded (native session recovery + wipe recovery, degradedCapabilities={0}, game={1}).",
                 failedCaps,
                 _gameVersion));
         }
@@ -74,13 +78,15 @@ namespace ShapeOfDreamsSaveManager
         private void OnDestroy()
         {
             DewSave.onSettingsChanged -= OnGameSettingsChanged;
+            if (WipeOverlay != null) WipeOverlay.Dispose();
             if (Window != null) Window.Dispose();
             if (Menus != null) Menus.Dispose();
+            if (WipeRecovery != null) WipeRecovery.Dispose();
             if (Recovery != null) Recovery.Dispose();
             if (Store != null) Store.Dispose();
             if (Patches != null) Patches.Dispose();
             if (Instance == this) Instance = null;
-            Debug.Log("[Dreamtrace] v2.0.0 unloaded.");
+            Debug.Log("[Dreamtrace] v2.1.0 unloaded.");
         }
 
         private void Update()
@@ -88,8 +94,9 @@ namespace ShapeOfDreamsSaveManager
             DrainMainThreadQueue();
             EnsureStoreBound();
 
-            bool blockHotkeys = Window != null && (Window.IsDialogOpen || Window.IsInputFocused);
-            if (Input.GetKeyDown(KeyCode.F9) && Window != null && !Window.IsInputFocused)
+            bool overlayActive = WipeOverlay != null && WipeOverlay.IsVisible;
+            bool blockHotkeys = overlayActive || (Window != null && (Window.IsDialogOpen || Window.IsInputFocused));
+            if (Input.GetKeyDown(KeyCode.F9) && Window != null && !Window.IsInputFocused && !overlayActive)
             {
                 Window.Toggle();
             }
@@ -104,7 +111,9 @@ namespace ShapeOfDreamsSaveManager
 
             if (Capture != null) Capture.Tick();
             if (Recovery != null) Recovery.Tick();
+            if (WipeRecovery != null) WipeRecovery.Tick();
             if (Window != null) Window.Tick();
+            if (WipeOverlay != null) WipeOverlay.Tick();
         }
 
         internal void SetStatus(LocalizedText message)
@@ -234,12 +243,14 @@ namespace ShapeOfDreamsSaveManager
         {
             if (Menus != null) Menus.RefreshLocalization();
             if (Window != null) Window.RefreshLocalization();
+            if (WipeOverlay != null) WipeOverlay.RefreshLocalization();
             if (GameManager.softInstance == null) ContinueProfileBridge.RefreshTitleContinueButton();
         }
 
         private void OnRestoreCompleted()
         {
             if (Capture != null) Capture.OnRunStarted();
+            if (WipeRecovery != null) WipeRecovery.OnRunStarted();
             if (Window != null && Store.ConfigSnapshot.CloseWindowAfterRestore)
             {
                 Window.Close();

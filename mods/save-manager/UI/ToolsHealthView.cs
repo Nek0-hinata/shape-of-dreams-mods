@@ -160,16 +160,17 @@ namespace ShapeOfDreamsSaveManager.UI
             AddHotkeyRow(card.transform, "F9", "ui.tools.hotkey_f9");
             AddHotkeyRow(card.transform, "F5", "ui.tools.hotkey_f5");
             AddHotkeyRow(card.transform, "F8", "ui.tools.hotkey_f8");
+            AddHotkeyRow(card.transform, "R / N", "ui.tools.hotkey_wipe");
             AddHotkeyRow(card.transform, "Esc", "ui.tools.hotkey_esc");
         }
 
         private void AddHotkeyRow(Transform parent, string keyText, string descKey)
         {
-            HorizontalLayoutGroup row = UiPrimitives.CreateRow(parent, "Key_" + keyText, 32f, 12f, TextAnchor.MiddleLeft);
+            HorizontalLayoutGroup row = UiPrimitives.CreateRow(parent, "Key_" + keyText, 30f, 12f, TextAnchor.MiddleLeft);
 
             Image keycap = UiPrimitives.CreatePanel(row.transform, "Keycap", UiTheme.WellBg, UiTheme.Rounded6, false);
             UiPrimitives.AddBorderOverlay(keycap.transform, UiTheme.Border6, UiTheme.SecondaryBorder);
-            UiPrimitives.SetLayout(keycap.gameObject, 56f, 56f, 0f, 28f, 28f, 0f);
+            UiPrimitives.SetLayout(keycap.gameObject, 66f, 66f, 0f, 26f, 26f, 0f);
             TextMeshProUGUI capLbl = UiPrimitives.CreateText(keycap.transform, "Key", keyText, UiTheme.HeadingFont, 13f, UiTheme.AccentCyan, TextAlignmentOptions.Center, false);
             capLbl.fontStyle = FontStyles.Bold;
             UiPrimitives.Stretch(capLbl.rectTransform, 0f);

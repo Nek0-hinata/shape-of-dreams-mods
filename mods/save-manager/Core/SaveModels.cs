@@ -170,6 +170,15 @@ namespace ShapeOfDreamsSaveManager.Core
         public bool GroupByRun = true;
         public bool AllowPartialPartyRestore = false;
 
+        // v2.1.0 Party Wipe Recovery & Continue Vote host settings (opt-in: Off by default)
+        public WipeRecoveryMode WipeMode = WipeRecoveryMode.Off;
+        public int WipeCountdownSeconds = WipeVoteSession.DefaultCountdownSeconds;
+        public int WipeAutoDelaySeconds = WipeVoteSession.DefaultAutoDelaySeconds;
+        public int WipeVoteThresholdPercent = WipeVoteSession.DefaultThresholdPercent;
+        public WipeSavePreference WipeTargetPreference = WipeSavePreference.LatestAny;
+        public bool WipePlayMusic = true;
+        public bool WipePlaySfx = true;
+
         public void Normalize()
         {
             if (TimedAutoSaveIntervalMinutes < 1) TimedAutoSaveIntervalMinutes = 1;
@@ -178,6 +187,22 @@ namespace ShapeOfDreamsSaveManager.Core
             if (AutoSaveLimitPerRun > 200) AutoSaveLimitPerRun = 200;
             if (BackupLimit < 1) BackupLimit = 1;
             if (BackupLimit > 50) BackupLimit = 50;
+
+            if (WipeMode != WipeRecoveryMode.Off &&
+                WipeMode != WipeRecoveryMode.Vote &&
+                WipeMode != WipeRecoveryMode.AutoRollback)
+            {
+                WipeMode = WipeRecoveryMode.Off;
+            }
+            WipeCountdownSeconds = WipeVoteSession.ClampCountdownSeconds(WipeCountdownSeconds);
+            WipeAutoDelaySeconds = WipeVoteSession.ClampAutoDelaySeconds(WipeAutoDelaySeconds);
+            WipeVoteThresholdPercent = WipeVoteSession.ClampThresholdPercent(WipeVoteThresholdPercent);
+            if (WipeTargetPreference != WipeSavePreference.LatestAny &&
+                WipeTargetPreference != WipeSavePreference.PreferStageEntry)
+            {
+                WipeTargetPreference = WipeSavePreference.LatestAny;
+            }
+
             SchemaVersion = 2;
         }
 
@@ -193,6 +218,13 @@ namespace ShapeOfDreamsSaveManager.Core
             copy.CloseWindowAfterRestore = CloseWindowAfterRestore;
             copy.GroupByRun = GroupByRun;
             copy.AllowPartialPartyRestore = AllowPartialPartyRestore;
+            copy.WipeMode = WipeMode;
+            copy.WipeCountdownSeconds = WipeCountdownSeconds;
+            copy.WipeAutoDelaySeconds = WipeAutoDelaySeconds;
+            copy.WipeVoteThresholdPercent = WipeVoteThresholdPercent;
+            copy.WipeTargetPreference = WipeTargetPreference;
+            copy.WipePlayMusic = WipePlayMusic;
+            copy.WipePlaySfx = WipePlaySfx;
             return copy;
         }
     }

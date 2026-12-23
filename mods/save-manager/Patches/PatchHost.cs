@@ -46,6 +46,9 @@ namespace ShapeOfDreamsSaveManager.Patches
                 "cap.menuintegration",
                 typeof(EscMenuStartPatch),
                 typeof(TitleMenuStartPatch)));
+            _capabilities.Add(new CapabilityStatus(
+                "cap.wiperecovery",
+                typeof(WipeGameOverGuardPatch)));
         }
 
         internal IList<CapabilityStatus> Capabilities

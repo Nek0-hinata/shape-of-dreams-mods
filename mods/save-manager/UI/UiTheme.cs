@@ -126,11 +126,16 @@ namespace ShapeOfDreamsSaveManager.UI
         internal static Sprite PillBorder { get; private set; }
         internal static Sprite Circle { get; private set; }
         internal static Sprite TopGlow { get; private set; }
+        internal static Sprite RadialVignette { get; private set; }
         internal static Sprite IconStarDiamond { get; private set; }
         internal static Sprite IconChevronDown { get; private set; }
         internal static Sprite IconChevronRight { get; private set; }
         internal static Sprite IconStar { get; private set; }
         internal static Sprite IconCross { get; private set; }
+        internal static Sprite IconAudioOn { get; private set; }
+        internal static Sprite IconAudioOff { get; private set; }
+        internal static Sprite IconCheck { get; private set; }
+        internal static Sprite IconPlay { get; private set; }
 
         private static TMP_FontAsset _bodyFont;
         private static TMP_FontAsset _headingFont;
@@ -295,11 +300,16 @@ namespace ShapeOfDreamsSaveManager.UI
             PillBorder = null;
             Circle = null;
             TopGlow = null;
+            RadialVignette = null;
             IconStarDiamond = null;
             IconChevronDown = null;
             IconChevronRight = null;
             IconStar = null;
             IconCross = null;
+            IconAudioOn = null;
+            IconAudioOff = null;
+            IconCheck = null;
+            IconPlay = null;
             _spritesReady = false;
             _bodyFont = null;
             _headingFont = null;
@@ -348,11 +358,16 @@ namespace ShapeOfDreamsSaveManager.UI
             PillBorder = CreateRoundedSprite(32, 15f, 1.5f, 15f);
             Circle = CreateCircleSprite(32, 14.5f);
             TopGlow = CreateVerticalGradientSprite(4, 32);
+            RadialVignette = CreateRadialVignetteSprite(128);
             IconStarDiamond = CreateStarDiamondSprite(48);
             IconChevronDown = CreateChevronSprite(28, false);
             IconChevronRight = CreateChevronSprite(28, true);
             IconStar = CreateFivePointStarSprite(32);
             IconCross = CreateCrossSprite(24);
+            IconAudioOn = CreateSpeakerSprite(32, false);
+            IconAudioOff = CreateSpeakerSprite(32, true);
+            IconCheck = CreateCheckSprite(28);
+            IconPlay = CreatePlaySprite(28);
         }
 
         private static Sprite CreateRoundedSprite(int size, float radius, float strokeWidth, float border)
@@ -644,6 +659,184 @@ namespace ShapeOfDreamsSaveManager.UI
                 {
                     Vector2 p = new Vector2(x + 0.5f, y + 0.5f);
                     float d = Mathf.Min(DistanceToSegment(p, a1, b1), DistanceToSegment(p, a2, b2)) - strokeHalf;
+                    float alpha = Mathf.Clamp01(0.5f - d);
+                    byte al = (byte)Mathf.RoundToInt(alpha * 255f);
+                    pixels[y * size + x] = new Color32(255, 255, 255, al);
+                }
+            }
+
+            tex.SetPixels32(pixels);
+            tex.Apply(false, true);
+            _textures.Add(tex);
+
+            Sprite sprite = Sprite.Create(tex, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f), 100f);
+            sprite.hideFlags = HideFlags.DontSave;
+            _sprites.Add(sprite);
+            return sprite;
+        }
+
+        private static Sprite CreateRadialVignetteSprite(int size)
+        {
+            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            tex.hideFlags = HideFlags.DontSave;
+            tex.filterMode = FilterMode.Bilinear;
+            tex.wrapMode = TextureWrapMode.Clamp;
+
+            Color32[] pixels = new Color32[size * size];
+            float half = size * 0.5f;
+            for (int y = 0; y < size; y++)
+            {
+                float dy = ((y + 0.5f) - half) / half;
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = ((x + 0.5f) - half) / half;
+                    float r = Mathf.Sqrt(dx * dx + dy * dy);
+                    // Transparent center (~0.25 radius) blending smoothly toward opaque edges
+                    float t = Mathf.Clamp01((r - 0.28f) / 0.92f);
+                    float smooth = t * t * (3f - 2f * t);
+                    byte a = (byte)Mathf.RoundToInt(smooth * 255f);
+                    pixels[y * size + x] = new Color32(255, 255, 255, a);
+                }
+            }
+
+            tex.SetPixels32(pixels);
+            tex.Apply(false, true);
+            _textures.Add(tex);
+
+            Sprite sprite = Sprite.Create(tex, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f), 100f);
+            sprite.hideFlags = HideFlags.DontSave;
+            _sprites.Add(sprite);
+            return sprite;
+        }
+
+        private static Sprite CreateSpeakerSprite(int size, bool muted)
+        {
+            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            tex.hideFlags = HideFlags.DontSave;
+            tex.filterMode = FilterMode.Bilinear;
+            tex.wrapMode = TextureWrapMode.Clamp;
+
+            Color32[] pixels = new Color32[size * size];
+            float s = size / 32f;
+
+            // Speaker body box + horn trapezoid
+            Vector2 h0 = new Vector2(10f * s, 12.2f * s);
+            Vector2 h1 = new Vector2(17.5f * s, 6.8f * s);
+            Vector2 h2 = new Vector2(17.5f * s, 25.2f * s);
+            Vector2 h3 = new Vector2(10f * s, 19.8f * s);
+
+            Vector2 arcCenter = new Vector2(16.8f * s, 16f * s);
+            Vector2 slashA = new Vector2(20.5f * s, 11.2f * s);
+            Vector2 slashB = new Vector2(27.5f * s, 20.8f * s);
+            Vector2 slashC = new Vector2(27.5f * s, 11.2f * s);
+            Vector2 slashD = new Vector2(20.5f * s, 20.8f * s);
+
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    Vector2 p = new Vector2(x + 0.5f, y + 0.5f);
+
+                    // Box [4.5..10.5] x [12.0..20.0]
+                    float bx = Mathf.Abs(p.x - 7.5f * s) - 3.0f * s;
+                    float by = Mathf.Abs(p.y - 16.0f * s) - 4.0f * s;
+                    float boxDist = Mathf.Sqrt(Mathf.Max(bx, 0f) * Mathf.Max(bx, 0f) + Mathf.Max(by, 0f) * Mathf.Max(by, 0f)) + Mathf.Min(Mathf.Max(bx, by), 0f) - 0.8f * s;
+
+                    // Horn (two triangles)
+                    float t0 = SignedDistanceTriangle(p, h0, h1, h2);
+                    float t1 = SignedDistanceTriangle(p, h0, h2, h3);
+                    float d = Mathf.Min(boxDist, Mathf.Min(t0, t1));
+
+                    if (!muted)
+                    {
+                        Vector2 rel = p - arcCenter;
+                        float ang = Mathf.Atan2(rel.y, rel.x) * Mathf.Rad2Deg;
+                        if (ang >= -46f && ang <= 46f)
+                        {
+                            float rad = rel.magnitude;
+                            float wave1 = Mathf.Abs(rad - 5.2f * s) - 1.15f * s;
+                            float wave2 = Mathf.Abs(rad - 9.4f * s) - 1.15f * s;
+                            d = Mathf.Min(d, Mathf.Min(wave1, wave2));
+                        }
+                    }
+                    else
+                    {
+                        float x1 = DistanceToSegment(p, slashA, slashB) - 1.3f * s;
+                        float x2 = DistanceToSegment(p, slashC, slashD) - 1.3f * s;
+                        d = Mathf.Min(d, Mathf.Min(x1, x2));
+                    }
+
+                    float alpha = Mathf.Clamp01(0.5f - d);
+                    byte al = (byte)Mathf.RoundToInt(alpha * 255f);
+                    pixels[y * size + x] = new Color32(255, 255, 255, al);
+                }
+            }
+
+            tex.SetPixels32(pixels);
+            tex.Apply(false, true);
+            _textures.Add(tex);
+
+            Sprite sprite = Sprite.Create(tex, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f), 100f);
+            sprite.hideFlags = HideFlags.DontSave;
+            _sprites.Add(sprite);
+            return sprite;
+        }
+
+        private static Sprite CreateCheckSprite(int size)
+        {
+            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            tex.hideFlags = HideFlags.DontSave;
+            tex.filterMode = FilterMode.Bilinear;
+            tex.wrapMode = TextureWrapMode.Clamp;
+
+            Color32[] pixels = new Color32[size * size];
+            float s = size / 28f;
+            Vector2 p0 = new Vector2(6.0f * s, 14.0f * s);
+            Vector2 p1 = new Vector2(11.6f * s, 8.2f * s);
+            Vector2 p2 = new Vector2(22.2f * s, 19.6f * s);
+            float strokeHalf = 1.85f * s;
+
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    Vector2 p = new Vector2(x + 0.5f, y + 0.5f);
+                    float d = Mathf.Min(DistanceToSegment(p, p0, p1), DistanceToSegment(p, p1, p2)) - strokeHalf;
+                    float alpha = Mathf.Clamp01(0.5f - d);
+                    byte al = (byte)Mathf.RoundToInt(alpha * 255f);
+                    pixels[y * size + x] = new Color32(255, 255, 255, al);
+                }
+            }
+
+            tex.SetPixels32(pixels);
+            tex.Apply(false, true);
+            _textures.Add(tex);
+
+            Sprite sprite = Sprite.Create(tex, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f), 100f);
+            sprite.hideFlags = HideFlags.DontSave;
+            _sprites.Add(sprite);
+            return sprite;
+        }
+
+        private static Sprite CreatePlaySprite(int size)
+        {
+            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            tex.hideFlags = HideFlags.DontSave;
+            tex.filterMode = FilterMode.Bilinear;
+            tex.wrapMode = TextureWrapMode.Clamp;
+
+            Color32[] pixels = new Color32[size * size];
+            float s = size / 28f;
+            Vector2 a = new Vector2(8.2f * s, 6.2f * s);
+            Vector2 b = new Vector2(8.2f * s, 21.8f * s);
+            Vector2 c = new Vector2(21.6f * s, 14.0f * s);
+
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    Vector2 p = new Vector2(x + 0.5f, y + 0.5f);
+                    float d = SignedDistanceTriangle(p, a, b, c) - 0.5f * s;
                     float alpha = Mathf.Clamp01(0.5f - d);
                     byte al = (byte)Mathf.RoundToInt(alpha * 255f);
                     pixels[y * size + x] = new Color32(255, 255, 255, al);

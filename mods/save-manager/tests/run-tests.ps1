@@ -126,7 +126,6 @@ $forbiddenPatterns = @(
     "SafeSessionHotLoadBridge",
     "<StartGame>b__29_0",
     "harmony.PatchAll(",
-    "ChatManager",
     "UserCode_",
     "isDestroyedOnRoomChange",
     "UI_InGame_StatusEffectIcons",
@@ -142,6 +141,10 @@ foreach ($file in $activeFiles) {
             if ($line.Contains($pat)) {
                 $forbiddenHits.Add("$($file.Name):$pat")
             }
+        }
+        # Session recovery itself must remain pure native without ChatManager protocol hacks.
+        if (($file.Name -eq "SessionRecoveryService.cs" -or $file.Name -eq "RecoveryPatches.cs") -and $line.Contains("ChatManager")) {
+            $forbiddenHits.Add("$($file.Name):ChatManager")
         }
     }
 }
@@ -161,7 +164,7 @@ foreach ($cmd in @("CmdSave", "CmdSaveNamed", "CmdLoadLatest", "CmdList", "CmdAu
     Assert-Contract ($null -ne $m) "Public console command method $cmd"
 }
 
-# 5. All 3 PatchHost capability targets & native runtime APIs via Mono.CecilX
+# 5. All 4 PatchHost capability targets & native runtime APIs via Mono.CecilX
 function Check-CecilMethod($cecilMod, [string]$typeName, [string]$methodName, [int]$expectedCount) {
     $t = $cecilMod.Types | Where-Object { $_.FullName -eq $typeName } | Select-Object -First 1
     if ($null -eq $t) {
@@ -185,6 +188,35 @@ Check-CecilMethod $cecilCore "GameManager" "SaveContinueDataMidRun" 1
 # cap.menuintegration
 Check-CecilMethod $cecilUi "UI_Common_MenuView" "Start" 1
 Check-CecilMethod $cecilUi "UI_Title_TitleView" "Start" 1
+
+# cap.wiperecovery & native chat co-op voting APIs
+Check-CecilMethod $cecilCore "GameManager" "CheckGameOver" 1
+Check-CecilMethod $cecilCore "ChatManager" "BroadcastMessage" 1
+Check-CecilMethod $cecilCore "ChatManager" "CmdSendChatMessage" 1
+$chatType = $cecilCore.Types | Where-Object { $_.FullName -eq "ChatManager" } | Select-Object -First 1
+$chatEvtField = $null
+if ($null -ne $chatType) {
+    $chatEvtField = $chatType.Fields | Where-Object { $_.Name -eq "ClientEvent_OnMessageReceived" } | Select-Object -First 1
+}
+Assert-Contract ($null -ne $chatEvtField) "Field ChatManager.ClientEvent_OnMessageReceived exists"
+
+$cecilMod = [Mono.CecilX.ModuleDefinition]::ReadModule($ModDll)
+$patchHostDef = $cecilMod.Types | Where-Object { $_.FullName -eq "ShapeOfDreamsSaveManager.Patches.PatchHost" } | Select-Object -First 1
+$patchHostCtorDef = $null
+if ($null -ne $patchHostDef) {
+    $patchHostCtorDef = $patchHostDef.Methods | Where-Object { $_.Name -eq ".ctor" } | Select-Object -First 1
+}
+$capKeys = @()
+if ($null -ne $patchHostCtorDef -and $patchHostCtorDef.HasBody) {
+    foreach ($ins in $patchHostCtorDef.Body.Instructions) {
+        if ($ins.OpCode.Name -eq "ldstr" -and $ins.Operand -is [string] -and $ins.Operand.StartsWith("cap.")) {
+            $capKeys += $ins.Operand
+        }
+    }
+}
+Assert-Contract ($capKeys.Count -eq 4 -and ($capKeys -contains "cap.wiperecovery")) "PatchHost registers 4 isolated capabilities including cap.wiperecovery (got: $($capKeys -join ', '))"
+$wipePatchType = $modAsm.GetType("ShapeOfDreamsSaveManager.Recovery.WipeGameOverGuardPatch", $false)
+Assert-Contract ($null -ne $wipePatchType) "Patch class WipeGameOverGuardPatch exists in compiled DLL"
 
 # Native recovery runtime APIs
 Check-CecilMethod $cecilCore "DewNetworkManager" "RestartSession" 1

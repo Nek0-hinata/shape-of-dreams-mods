@@ -68,6 +68,9 @@ New-Item -ItemType Directory -Force -Path $OutDir, $CompileDir | Out-Null
     /reference:"$Managed\Unity.TextMeshPro.dll" `
     /reference:"$Managed\UnityEngine.TextRenderingModule.dll" `
     /reference:"$Managed\UnityEngine.InputLegacyModule.dll" `
+    /reference:"$Managed\UnityEngine.AudioModule.dll" `
+    /reference:"$Managed\UnityEngine.UnityWebRequestModule.dll" `
+    /reference:"$Managed\UnityEngine.UnityWebRequestAudioModule.dll" `
     "/resource:$PSScriptRoot\localization\zh-CN.json,Dreamtrace.Localization.zh-CN.json" `
     "/resource:$PSScriptRoot\localization\en-US.json,Dreamtrace.Localization.en-US.json" `
     $Sources

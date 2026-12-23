@@ -1,0 +1,55 @@
+Dreamtrace (Shape of Dreams Save Manager) - Bundled Audio Credits
+==================================================================
+
+All 7 bundled audio files in this folder are genuinely CC0 1.0 Universal
+(Public Domain Dedication) ready-made assets sourced from OpenGameArt.org.
+No commercial or copyrighted game audio is bundled.
+
+1. countdown-bgm.ogg
+   - Title / Pack:    Panic mode
+   - Author:          Breadman
+   - Original File:   panic.ogg
+   - Source URL:      https://opengameart.org/content/panic-mode
+   - License:         CC0 1.0 Universal (Public Domain)
+
+2. tick-normal.ogg
+   - Title / Pack:    Clock Tick
+   - Author:          IgnasD
+   - Original File:   Timetick.ogg
+   - Source URL:      https://opengameart.org/content/clock-tick-0
+   - License:         CC0 1.0 Universal (Public Domain)
+
+3. tick-urgent.ogg
+   - Title / Pack:    UI Sound Effects (Button Clicks, User Feedback, Notifications)
+   - Author:          Robin Lamb
+   - Original File:   ui_ogg/alarm.ogg (inside ui_ogg.zip)
+   - Source URL:      https://opengameart.org/content/ui-sound-effects-button-clicks-user-feedback-notifications
+   - License:         CC0 1.0 Universal (Public Domain)
+
+4. vote-continue.ogg
+   - Title / Pack:    Gold Coin
+   - Author:          Aeva
+   - Original File:   coin_0.ogg
+   - Source URL:      https://opengameart.org/content/gold-coin-6
+   - License:         CC0 1.0 Universal (Public Domain)
+
+5. vote-giveup.ogg
+   - Title / Pack:    UI Sound Effects (Button Clicks, User Feedback, Notifications)
+   - Author:          Robin Lamb
+   - Original File:   ui_ogg/negative_sound2.ogg (inside ui_ogg.zip)
+   - Source URL:      https://opengameart.org/content/ui-sound-effects-button-clicks-user-feedback-notifications
+   - License:         CC0 1.0 Universal (Public Domain)
+
+6. vote-pass.ogg
+   - Title / Pack:    UI Sounds
+   - Author:          StumpyStrust
+   - Original File:   complete.ogg
+   - Source URL:      https://opengameart.org/content/ui-sounds
+   - License:         CC0 1.0 Universal (Public Domain)
+
+7. vote-fail.ogg
+   - Title / Pack:    Energy Drain
+   - Author:          qubodup
+   - Original File:   qubodup-PowerDrain.ogg
+   - Source URL:      https://opengameart.org/content/energy-drain
+   - License:         CC0 1.0 Universal (Public Domain)

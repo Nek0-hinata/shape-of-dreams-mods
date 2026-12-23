@@ -1,3 +1,16 @@
+2.1.0 — Party Wipe Auto-Rollback & 10-Second Continue Vote / 团灭自动回滚与 10 秒投票重来
+
+Highlights / 核心更新
+- Added opt-in Party Wipe Auto-Rollback and a CSOL Zombie Scenario-inspired 10-second Continue Vote system (Off by default; enable anytime under Auto-save Settings -> "Wipe Recovery & Vote" / "团灭回滚与投票重来"): intercepts full party wipe before game-over conclusion so solo and co-op players can vote to retry or automatically roll back to the latest valid save from the current run.
+- Added unmodded co-op chat voting: teammates without Dreamtrace receive a readable countdown notice in chat and vote via 1 / retry / continue / 重来 (or 0 / no / 放弃), while modded teammates automatically display the synced countdown HUD and audio.
+- Added bundled CC0 audio cues (countdown-bgm, tick-normal, tick-urgent, vote-continue, vote-giveup, vote-pass, vote-fail) loaded asynchronously via WipeAudioPlayer with full in-game volume sync, independent host toggles for Countdown Music and Countdown & Vote SFX, an in-overlay quick mute toggle, and permanent user drop-in audio overrides (.mp3/.wav/.ogg) under QuickSave/Dreamtrace/audio/.
+
+UI & Host Settings / 界面与房主自定义
+- Added procedural WipeCountdownOverlay with dynamic border urgency (Cyan -> Amber -> Crimson), giant pulsing countdown digits, target save summary, pooled hero-portrait party vote cards, instant R (Continue) / N (Give Up) / Esc (Cancel Auto-Rollback) hotkeys, and a Settings live preview mode.
+- Added the Wipe Recovery & Vote customization card in Auto-Save Settings: mode switcher (Off [default] / Continue Vote / Auto-Rollback), countdown duration (5-30s), auto-rollback delay (0-10s), pass threshold presets (Any 1 / 50% / 67% / All) plus custom 0-100% stepper, target save preference (Latest Available vs Prefer Stage Entry), independent Music & SFX switches, and 1-click Preview Countdown & Audio.
+- Expanded PatchHost to 4 capability-isolated groups by adding cap.wiperecovery (Wipe Recovery Hook) monitored live in Tools & Health, backed by expanded pure-C# WipeVoteSession unit tests and contract audits.
+- Continues existing Steam Workshop item 3725891664 seamlessly with full compatibility for v2.0 .dtz archives.
+
 2.0.0 — Clean-Slate Native Architecture Rewrite / 推倒重来 v2.0 原生架构
 
 Highlights / 核心更新
