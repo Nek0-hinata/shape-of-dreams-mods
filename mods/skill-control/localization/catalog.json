@@ -1124,36 +1124,6 @@
     "pl-PL": "Odśwież",
     "tr-TR": "Yenile"
   },
-  "升级弹窗显示全身顺位徽章\u001fShow Tooltip build-rank badge": {
-    "en-US": "Show Tooltip build-rank badge",
-    "zh-CN": "升级弹窗显示全身顺位徽章",
-    "zh-TW": "升級彈窗顯示全身順位徽章",
-    "ja-JP": "ツールチップに全体順位を表示",
-    "ko-KR": "툴팁에 전체 순위 배지 표시",
-    "ru-RU": "Показывать ранг в подсказке",
-    "de-DE": "Rang-Abzeichen im Tooltip",
-    "fr-FR": "Badge rang dans l'infobulle",
-    "es-MX": "Insignia de rango en tooltip",
-    "it-IT": "Badge rango nel tooltip",
-    "pt-BR": "Emblema de rank no tooltip",
-    "pl-PL": "Odznaka rangi w podpowiedzi",
-    "tr-TR": "İpucunda sıralama rozeti"
-  },
-  "升级弹窗显示收益预测\u001fShow upgrade impact preview": {
-    "en-US": "Show upgrade impact preview",
-    "zh-CN": "升级弹窗显示收益预测",
-    "zh-TW": "升級彈窗顯示收益預測",
-    "ja-JP": "アップグレード効果予測を表示",
-    "ko-KR": "업그레이드 효과 예측 표시",
-    "ru-RU": "Показывать прогноз улучшения",
-    "de-DE": "Upgrade-Vorschau anzeigen",
-    "fr-FR": "Afficher l'aperçu d'amélioration",
-    "es-MX": "Mostrar vista previa de mejora",
-    "it-IT": "Mostra anteprima potenziamento",
-    "pt-BR": "Mostrar prévia de melhoria",
-    "pl-PL": "Pokaż podgląd ulepszenia",
-    "tr-TR": "Geliştirme önizlemesini göster"
-  },
   "升级收益\u001fUpgrade Impact": {
     "en-US": "Upgrade Impact",
     "zh-CN": "升级收益",
@@ -3029,21 +2999,6 @@
     "pl-PL": "Przyznane tarcze",
     "tr-TR": "Verilen kalkan"
   },
-  "掉落/商店精粹显示最佳槽位\u001fShow ground essence socket advice": {
-    "en-US": "Show ground essence socket advice",
-    "zh-CN": "掉落/商店精粹显示最佳槽位",
-    "zh-TW": "掉落/商店精粹顯示最佳槽位",
-    "ja-JP": "地面/店エッセンス最適枠表示",
-    "ko-KR": "드롭/상점 정수 최적 슬롯 표시",
-    "ru-RU": "Подсказка лучшего слота эссенции",
-    "de-DE": "Beste Sockel für Boden-Essenzen",
-    "fr-FR": "Meilleur slot essence au sol",
-    "es-MX": "Mejor ranura esencia suelo",
-    "it-IT": "Miglior slot essenza a terra",
-    "pt-BR": "Melhor slot essência chão",
-    "pl-PL": "Najlepsze gniazdo dla esencji",
-    "tr-TR": "Yerdeki öz için en iyi yuva"
-  },
   "掉血\u001fHP": {
     "en-US": "HP",
     "zh-CN": "掉血",
@@ -3314,21 +3269,6 @@
     "pl-PL": "Loguj przepisania",
     "tr-TR": "Yeniden yazım günlüğü"
   },
-  "显示构筑诊断雷达\u001fShow build diagnostic radar": {
-    "en-US": "Show build diagnostic radar",
-    "zh-CN": "显示构筑诊断雷达",
-    "zh-TW": "顯示構築診斷雷達",
-    "ja-JP": "診断レーダーを表示",
-    "ko-KR": "빌드 진단 레이더 표시",
-    "ru-RU": "Радар диагностики билда",
-    "de-DE": "Build-Diagnose anzeigen",
-    "fr-FR": "Afficher radar diagnostic",
-    "es-MX": "Mostrar radar diagnóstico",
-    "it-IT": "Mostra radar diagnostico",
-    "pt-BR": "Mostrar radar diagnóstico",
-    "pl-PL": "Pokaż radar diagnostyczny",
-    "tr-TR": "Yapı tanı radarını göster"
-  },
   "普攻\u001fAtk": {
     "en-US": "Atk",
     "zh-CN": "普攻",
@@ -3343,21 +3283,6 @@
     "pt-BR": "Atq.",
     "pl-PL": "Atak",
     "tr-TR": "Sald."
-  },
-  "普通悬浮窗显示实测数据\u001fShow live synergy preview": {
-    "en-US": "Show live synergy preview",
-    "zh-CN": "普通悬浮窗显示实测数据",
-    "zh-TW": "普通懸浮窗顯示實測資料",
-    "ja-JP": "通常ツールチップに実測表示",
-    "ko-KR": "일반 툴팁에 실측 표시",
-    "ru-RU": "Факт. данные в обычн. подсказке",
-    "de-DE": "Live-Daten im normalen Tooltip",
-    "fr-FR": "Synergie en direct dans infobulle",
-    "es-MX": "Sinergia en vivo en tooltip",
-    "it-IT": "Sinergia live nel tooltip",
-    "pt-BR": "Sinergia ao vivo no tooltip",
-    "pl-PL": "Podgląd na żywo w podpowiedzi",
-    "tr-TR": "İpucunda canlı sinerji"
   },
   "普通攻击\u001fBasic attack": {
     "en-US": "Basic attack",
@@ -3808,21 +3733,6 @@
     "pt-BR": "amostras",
     "pl-PL": "próbek",
     "tr-TR": "örnek"
-  },
-  "核心分析与提示\u001fCore Insight & Hints": {
-    "en-US": "Core Insight & Hints",
-    "zh-CN": "核心分析与提示",
-    "zh-TW": "核心分析與提示",
-    "ja-JP": "基本分析とヒント",
-    "ko-KR": "핵심 분석 및 힌트",
-    "ru-RU": "Основной анализ и подсказки",
-    "de-DE": "Kernanalyse & Hinweise",
-    "fr-FR": "Analyse de base et indices",
-    "es-MX": "Análisis principal y consejos",
-    "it-IT": "Analisi base e suggerimenti",
-    "pt-BR": "Análise principal e dicas",
-    "pl-PL": "Podstawowa analiza i wskazówki",
-    "tr-TR": "Temel Analiz ve İpuçları"
   },
   "梦境战斗剖析工作台 · {0}\u001fDREAM COMBAT WORKBENCH · {0}": {
     "en-US": "DREAM COMBAT WORKBENCH · {0}",
@@ -5069,21 +4979,6 @@
     "pl-PL": "Najedź po szczegóły",
     "tr-TR": "Detay için üzerine gelin"
   },
-  "语言、快捷键与 HUD\u001fLanguage, Hotkeys & HUD": {
-    "en-US": "Language, Hotkeys & HUD",
-    "zh-CN": "语言、快捷键与 HUD",
-    "zh-TW": "語言、快捷鍵與 HUD",
-    "ja-JP": "言語・キー・HUD",
-    "ko-KR": "언어, 단축키 및 HUD",
-    "ru-RU": "Язык, клавиши и HUD",
-    "de-DE": "Sprache, Tasten & HUD",
-    "fr-FR": "Langue, touches & HUD",
-    "es-MX": "Idioma, teclas y HUD",
-    "it-IT": "Lingua, tasti e HUD",
-    "pt-BR": "Idioma, teclas e HUD",
-    "pl-PL": "Język, skróty i HUD",
-    "tr-TR": "Dil, Kısayollar ve HUD"
-  },
   "语言、快捷键与常用 HUD\u001fLanguage, Hotkeys & HUD": {
     "en-US": "Language, Hotkeys & HUD",
     "zh-CN": "语言、快捷键与常用 HUD",
@@ -5308,21 +5203,6 @@
     "pt-BR": "Selecionar idioma",
     "pl-PL": "Wybierz język interfejsu",
     "tr-TR": "Arayüz Dilini Seçin"
-  },
-  "遥测与预测引擎\u001fTelemetry & Prediction": {
-    "en-US": "Telemetry & Prediction",
-    "zh-CN": "遥测与预测引擎",
-    "zh-TW": "遙測與預測引擎",
-    "ja-JP": "計測・予測エンジン",
-    "ko-KR": "텔레메트리 및 예측",
-    "ru-RU": "Телеметрия и прогноз",
-    "de-DE": "Telemetrie & Prognose",
-    "fr-FR": "Télémétrie et prévision",
-    "es-MX": "Telemetría y predicción",
-    "it-IT": "Telemetria e previsione",
-    "pt-BR": "Telemetria e previsão",
-    "pl-PL": "Telemetria i predykcja",
-    "tr-TR": "Telemetri ve Tahmin"
   },
   "重置\u001fReset": {
     "en-US": "Reset",

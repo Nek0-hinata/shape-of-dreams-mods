@@ -91,6 +91,9 @@ try {
     Set-HeadlessBody $coreModShim "UnityEngine.DebugLogHandler" "Internal_Log_Injected" "void"
     Set-HeadlessBody $coreModShim "UnityEngine.DebugLogHandler" "Internal_LogException_Injected" "void"
     Set-HeadlessBody $coreModShim "UnityEngine.ResourcesAPIInternal" "Load_Injected" "intptr_0"
+    Set-HeadlessBody $coreModShim "Unity.Profiling.LowLevel.Unsafe.ProfilerUnsafeUtility" "CreateMarker_Injected" "intptr_0"
+    Set-HeadlessBody $coreModShim "Unity.Profiling.LowLevel.Unsafe.ProfilerUnsafeUtility" "CreateMarker_Unsafe" "intptr_0"
+    Set-HeadlessBody $coreModShim "Unity.Profiling.LowLevel.Unsafe.ProfilerUnsafeUtility" "CreateMarker__Unmanaged" "intptr_0"
     $coreModShim.Write((Join-Path $TestOutDir "UnityEngine.CoreModule.dll"))
 } finally {
     $coreModShim.Dispose()

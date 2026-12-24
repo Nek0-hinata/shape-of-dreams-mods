@@ -4160,15 +4160,32 @@ namespace ShapeOfDreamsSkillControl.Tests
 
                 // 3) TooltipMarkerHelper.StripTmp & AppendToTmp dedup
                 //    TMPro.TMP_Text..cctor calls new ProfilerMarker(string) (native icall inside CreateMarker).
-                //    Temporarily stub ProfilerMarker(string) ctor via Harmony so TMP_Text initializes cleanly in headless Mono.
-                Harmony tmpHarmony = new Harmony("sod.test.tmp_profiler_stub");
+                //    run-tests.ps1 shims ProfilerUnsafeUtility.CreateMarker* in headless UnityEngine.CoreModule.dll;
+                //    only fall back to a Harmony ctor stub when running against an unshimmed UnityEngine.CoreModule.dll
+                //    (patching a value-type ctor via MonoMod crashes Windows Unity Mono during process shutdown).
+                Harmony tmpHarmony = null;
                 try
                 {
-                    ConstructorInfo markerCtor = AccessTools.Constructor(typeof(Unity.Profiling.ProfilerMarker), new[] { typeof(string) });
-                    if (markerCtor != null)
+                    bool needsProfilerStub = false;
+                    try
                     {
-                        MethodInfo stub = typeof(SkillControlTests).GetMethod("StubProfilerMarkerCtorPrefix", BindingFlags.Static | BindingFlags.NonPublic);
-                        tmpHarmony.Patch(markerCtor, new HarmonyMethod(stub));
+                        Unity.Profiling.ProfilerMarker probe = new Unity.Profiling.ProfilerMarker("sod.test.probe");
+                        GC.KeepAlive(probe);
+                    }
+                    catch
+                    {
+                        needsProfilerStub = true;
+                    }
+
+                    if (needsProfilerStub)
+                    {
+                        tmpHarmony = new Harmony("sod.test.tmp_profiler_stub");
+                        ConstructorInfo markerCtor = AccessTools.Constructor(typeof(Unity.Profiling.ProfilerMarker), new[] { typeof(string) });
+                        if (markerCtor != null)
+                        {
+                            MethodInfo stub = typeof(SkillControlTests).GetMethod("StubProfilerMarkerCtorPrefix", BindingFlags.Static | BindingFlags.NonPublic);
+                            tmpHarmony.Patch(markerCtor, new HarmonyMethod(stub));
+                        }
                     }
 
                     TestTmpText tmp = CreateAliveUnityMock<TestTmpText>();
@@ -4184,7 +4201,10 @@ namespace ShapeOfDreamsSkillControl.Tests
                 }
                 finally
                 {
-                    tmpHarmony.UnpatchAll("sod.test.tmp_profiler_stub");
+                    if (tmpHarmony != null)
+                    {
+                        tmpHarmony.UnpatchAll("sod.test.tmp_profiler_stub");
+                    }
                 }
 
                 // 4) RunPersistence.SaveSync exception resilience (unwritable path must be caught, never throw!)
