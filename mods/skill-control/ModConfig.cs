@@ -24,9 +24,14 @@ namespace ShapeOfDreamsSkillControl
 
         public bool EnableCombatInsight = true;
         public bool ShowUpgradeImpactPreview = true;
+        public bool ShowChaosRewardPreview = true;
+        public bool ShowDragSwapPreview = true;
         public bool ShowBuildSynergyPreview = true;
         public bool ShowGroundGemAdvice = true;
+        public bool ShowFloorDropAdvice = true;
         public bool ShowBuildDiagnostics = true;
+        public bool ShowTooltipCostRoi = true;
+        public bool ShowTooltipHoldDetailsHint = true;
         public bool TrackProcessorContributions = true;
         public bool TrackFormulaBreakdown = true;
         public bool IncludeNoTrackingDamage;
@@ -83,6 +88,20 @@ namespace ShapeOfDreamsSkillControl
             "MassCleanse,Cleanse,Purify,MassProtection,Protection,Purgatory_Heal,Heal,Shield,Sanctuary,HarmlessWhispers,RepulsiveShield,Baptism,OrbOfLight";
         private const string OldDefaultSelfKeywords = "MassCleanse,Cleanse,Purify";
 
+        public void SetAllHintsEnabled(bool enabled)
+        {
+            ShowUpgradeImpactPreview = enabled;
+            ShowTooltipRankBadge = enabled;
+            ShowChaosRewardPreview = enabled;
+            ShowDragSwapPreview = enabled;
+            ShowGroundGemAdvice = enabled;
+            ShowFloorDropAdvice = enabled;
+            ShowBuildSynergyPreview = enabled;
+            ShowBuildDiagnostics = enabled;
+            ShowTooltipCostRoi = enabled;
+            ShowTooltipHoldDetailsHint = enabled;
+        }
+
         public void ApplyExperienceTier(string tier)
         {
             string target = ExperienceTiers.IsValid(tier) ? tier : ExperienceTiers.Standard;
@@ -96,9 +115,14 @@ namespace ShapeOfDreamsSkillControl
                 PinTopUpgradeOnMiniHud = true;
                 ShowUpgradeImpactPreview = true;
                 ShowTooltipRankBadge = true;
+                ShowChaosRewardPreview = true;
+                ShowDragSwapPreview = true;
                 ShowGroundGemAdvice = true;
+                ShowFloorDropAdvice = true;
                 ShowBuildSynergyPreview = false;
                 ShowBuildDiagnostics = false;
+                ShowTooltipCostRoi = true;
+                ShowTooltipHoldDetailsHint = true;
                 ShowTechnicalSourceNames = false;
                 ExpandAdvancedSettings = false;
             }
@@ -109,9 +133,14 @@ namespace ShapeOfDreamsSkillControl
                 PinTopUpgradeOnMiniHud = true;
                 ShowUpgradeImpactPreview = true;
                 ShowTooltipRankBadge = true;
+                ShowChaosRewardPreview = true;
+                ShowDragSwapPreview = true;
                 ShowGroundGemAdvice = true;
+                ShowFloorDropAdvice = true;
                 ShowBuildSynergyPreview = true;
                 ShowBuildDiagnostics = true;
+                ShowTooltipCostRoi = true;
+                ShowTooltipHoldDetailsHint = true;
                 ExpandAdvancedSettings = true;
             }
             else
@@ -121,9 +150,14 @@ namespace ShapeOfDreamsSkillControl
                 PinTopUpgradeOnMiniHud = true;
                 ShowUpgradeImpactPreview = true;
                 ShowTooltipRankBadge = true;
+                ShowChaosRewardPreview = true;
+                ShowDragSwapPreview = true;
                 ShowGroundGemAdvice = true;
+                ShowFloorDropAdvice = true;
                 ShowBuildSynergyPreview = true;
                 ShowBuildDiagnostics = true;
+                ShowTooltipCostRoi = true;
+                ShowTooltipHoldDetailsHint = true;
                 ShowTechnicalSourceNames = false;
                 ExpandAdvancedSettings = false;
             }
@@ -172,6 +206,15 @@ namespace ShapeOfDreamsSkillControl
                 if (!ExperienceTiers.IsValid(ExperienceTier)) ExperienceTier = ExperienceTiers.Standard;
                 if (!ExperienceTiers.IsValid(TooltipDetailLevel)) TooltipDetailLevel = ExperienceTier;
                 ConfigVersion = 10;
+            }
+            if (ConfigVersion < 11)
+            {
+                ShowChaosRewardPreview = true;
+                ShowDragSwapPreview = true;
+                ShowFloorDropAdvice = true;
+                ShowTooltipCostRoi = true;
+                ShowTooltipHoldDetailsHint = true;
+                ConfigVersion = 11;
             }
 
             if (string.IsNullOrWhiteSpace(LanguageOverride)

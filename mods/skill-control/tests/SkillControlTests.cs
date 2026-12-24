@@ -2306,7 +2306,7 @@ namespace ShapeOfDreamsSkillControl.Tests
                 v8Default.HybridAllyHealThreshold = 0.25f;
                 v8Default.Normalize();
 
-                AssertEqual(10, v8Default.ConfigVersion, "ConfigVersion must migrate to 10.");
+                AssertEqual(11, v8Default.ConfigVersion, "ConfigVersion must migrate to 11.");
                 AssertEqual(
                     "MassCleanse,Cleanse,MassProtection,Protection,Heal,Shield,Sanctuary,Baptism",
                     v8Default.FriendlySkillKeywords,
@@ -4234,17 +4234,20 @@ namespace ShapeOfDreamsSkillControl.Tests
         // =========================================================================
         private static void RunSuite16_ProgressiveExperienceTiers()
         {
-            Test("ModConfig_V10Migration_AndApplyExperienceTierPresets", delegate
+            Test("ModConfig_V11Migration_AndApplyExperienceTierPresets", delegate
             {
-                // 1) Default new config starts in L2 Standard
+                // 1) Default new config starts in L2 Standard with all granular hints enabled
                 ModConfig fresh = new ModConfig();
                 fresh.Normalize();
-                AssertEqual(10, fresh.ConfigVersion, "Fresh config must migrate to ConfigVersion 10.");
+                AssertEqual(11, fresh.ConfigVersion, "Fresh config must migrate to ConfigVersion 11.");
                 AssertEqual(ExperienceTiers.Standard, fresh.ExperienceTier, "Default ExperienceTier must be Standard.");
                 AssertEqual(ExperienceTiers.Standard, fresh.TooltipDetailLevel, "Default TooltipDetailLevel must be Standard.");
                 AssertTrue(!fresh.ExpandAdvancedSettings, "Advanced settings must start collapsed in Standard.");
+                AssertTrue(fresh.ShowChaosRewardPreview && fresh.ShowDragSwapPreview && fresh.ShowFloorDropAdvice
+                    && fresh.ShowTooltipCostRoi && fresh.ShowTooltipHoldDetailsHint,
+                    "All new v11 granular hint toggles must default true.");
 
-                // 2) v9 -> v10 migration preserves user's custom toggles while initializing tier fields
+                // 2) v9 -> v11 migration preserves user's custom toggles while initializing tier + new hint fields
                 ModConfig v9 = new ModConfig
                 {
                     ConfigVersion = 9,
@@ -4252,13 +4255,15 @@ namespace ShapeOfDreamsSkillControl.Tests
                     TooltipDetailLevel = null,
                     HudMode = HudModes.Support,
                     ShowBuildDiagnostics = false,
+                    ShowChaosRewardPreview = false,
                 };
                 v9.Normalize();
-                AssertEqual(10, v9.ConfigVersion, "v9 must migrate to v10.");
+                AssertEqual(11, v9.ConfigVersion, "v9 must migrate to v11.");
                 AssertEqual(ExperienceTiers.Standard, v9.ExperienceTier, "Invalid ExperienceTier must normalize to Standard.");
                 AssertEqual(ExperienceTiers.Standard, v9.TooltipDetailLevel, "Null TooltipDetailLevel must inherit normalized ExperienceTier.");
-                AssertEqual(HudModes.Support, v9.HudMode, "v9 -> v10 migration must NOT overwrite user's existing HudMode.");
-                AssertTrue(!v9.ShowBuildDiagnostics, "v9 -> v10 migration must NOT overwrite user's existing toggles.");
+                AssertEqual(HudModes.Support, v9.HudMode, "v9 -> v11 migration must NOT overwrite user's existing HudMode.");
+                AssertTrue(!v9.ShowBuildDiagnostics, "v9 -> v11 migration must NOT overwrite user's existing toggles.");
+                AssertTrue(v9.ShowChaosRewardPreview, "v9 -> v11 migration must initialize newly introduced hint toggles to true.");
 
                 // 3) ApplyExperienceTier(Lite)
                 fresh.ApplyExperienceTier(ExperienceTiers.Lite);
@@ -4449,6 +4454,86 @@ namespace ShapeOfDreamsSkillControl.Tests
                 {
                     Loc.SetThreadLanguage(null);
                 }
+            });
+
+            Test("GranularHintSwitches_AllOnOff_CostRoiSuppression_AndSaveManagerHotkeySafety", delegate
+            {
+                // 1) SetAllHintsEnabled(false / true) toggles all 10 hint switches cleanly
+                ModConfig cfg = new ModConfig();
+                cfg.Normalize();
+                cfg.SetAllHintsEnabled(false);
+                AssertTrue(!cfg.ShowUpgradeImpactPreview && !cfg.ShowTooltipRankBadge && !cfg.ShowChaosRewardPreview
+                    && !cfg.ShowDragSwapPreview && !cfg.ShowGroundGemAdvice && !cfg.ShowFloorDropAdvice
+                    && !cfg.ShowBuildSynergyPreview && !cfg.ShowBuildDiagnostics
+                    && !cfg.ShowTooltipCostRoi && !cfg.ShowTooltipHoldDetailsHint,
+                    "SetAllHintsEnabled(false) must turn off all 10 hint toggles.");
+                cfg.SetAllHintsEnabled(true);
+                AssertTrue(cfg.ShowUpgradeImpactPreview && cfg.ShowTooltipRankBadge && cfg.ShowChaosRewardPreview
+                    && cfg.ShowDragSwapPreview && cfg.ShowGroundGemAdvice && cfg.ShowFloorDropAdvice
+                    && cfg.ShowBuildSynergyPreview && cfg.ShowBuildDiagnostics
+                    && cfg.ShowTooltipCostRoi && cfg.ShowTooltipHoldDetailsHint,
+                    "SetAllHintsEnabled(true) must turn on all 10 hint toggles.");
+
+                // 2) showCostRoi=false & showHoldHint=false suppress ROI, dismantle, and footer hold hints
+                Loc.SetThreadLanguage("en-US");
+                try
+                {
+                    ImpactReport rep = new ImpactReport
+                    {
+                        HeaderTitle = "Upgrade Impact",
+                        Mode = PredictionMode.TelemetryCalibrated,
+                        SampleCount = 20,
+                        WholeBuildDpsPercent = 11.2f,
+                        CostCurrency = "Dust",
+                        DreamDustCost = 50,
+                        DustRoiPercentPer100 = 22.4f,
+                    };
+                    rep.Notes.Add("Hidden note");
+                    string noRoiNoHold = TooltipRenderer.Render(rep, ExperienceTiers.Standard, false, false, false);
+                    AssertTrue(noRoiNoHold.IndexOf("+11.2%", StringComparison.Ordinal) >= 0, "DPS verdict stays visible.");
+                    AssertTrue(noRoiNoHold.IndexOf("/100 dust", StringComparison.Ordinal) < 0, "showCostRoi=false must hide dust ROI: " + noRoiNoHold);
+                    AssertTrue(noRoiNoHold.IndexOf("Hold Show Details", StringComparison.Ordinal) < 0, "showHoldHint=false must hide footer cue: " + noRoiNoHold);
+
+                    GroundGemAdvice adv = new GroundGemAdvice
+                    {
+                        IsCalibrated = true,
+                        BestSlot = SkillSlotIds.Q,
+                        BestSkillName = "Fireball",
+                        BestBuildDpsPercent = 14.0f,
+                        RunnerUpSlot = SkillSlotIds.W,
+                        RunnerUpSkillName = "IceBolt",
+                        RunnerUpBuildDpsPercent = 5.0f,
+                        ShopGoldCost = 180,
+                        ShopGoldRoiPer100 = 7.8f,
+                        DismantleDustAmount = 45,
+                        DismantleEquivalentBuildDpsPercent = 6.0f,
+                        BestUpgradeWithDismantleName = "Fireball",
+                    };
+                    string gNoRoi = TooltipRenderer.RenderGroundGemAdvice(adv, ExperienceTiers.Expert, false, false, false);
+                    AssertTrue(gNoRoi.IndexOf("Shop 180g", StringComparison.Ordinal) < 0, "showCostRoi=false must hide shop gold.");
+                    AssertTrue(gNoRoi.IndexOf("Dismantle", StringComparison.Ordinal) < 0, "showCostRoi=false must hide dismantle & verdict.");
+                    string gL1NoHold = TooltipRenderer.RenderGroundGemAdvice(adv, ExperienceTiers.Lite, false, false, false);
+                    AssertTrue(gL1NoHold.IndexOf("Hold Show Details", StringComparison.Ordinal) < 0, "showHoldHint=false must hide L1 ground cue.");
+                    string cNoRoi = TooltipRenderer.RenderCompactGroundGemAdvice(adv, ExperienceTiers.Standard, false);
+                    AssertTrue(cNoRoi.IndexOf("Dismantle", StringComparison.Ordinal) < 0, "Compact showCostRoi=false must hide dismantle line.");
+                }
+                finally
+                {
+                    Loc.SetThreadLanguage(null);
+                }
+
+                // 3) Default hotkeys do not collide with save-manager (F5/F8/F9), and duplicate-F6 fallback picks F10 (not F8!)
+                ModConfig hkCfg = new ModConfig();
+                AssertTrue(hkCfg.ToggleWindowKey == KeyCode.F7 && hkCfg.ResetStatsKey == KeyCode.F6,
+                    "Default hotkeys must stay F7/F6 (disjoint from save-manager F5/F8/F9).");
+                hkCfg.ToggleWindowKey = KeyCode.F6;
+                hkCfg.ResetStatsKey = KeyCode.F6;
+                MethodInfo ensureDistinct = typeof(ShapeOfDreamsSkillControl).GetMethod(
+                    "EnsureDistinctHotkeys", BindingFlags.Static | BindingFlags.NonPublic);
+                AssertNotNull(ensureDistinct, "EnsureDistinctHotkeys must exist.");
+                ensureDistinct.Invoke(null, new object[] { hkCfg });
+                AssertEqual(KeyCode.F10, hkCfg.ResetStatsKey,
+                    "Duplicate-F6 fallback must resolve to F10 (never save-manager's F8).");
             });
         }
     }

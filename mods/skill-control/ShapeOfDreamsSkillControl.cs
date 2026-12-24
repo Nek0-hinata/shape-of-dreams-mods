@@ -312,7 +312,7 @@ namespace ShapeOfDreamsSkillControl
             if (cfg == null) return;
             if (cfg.ToggleWindowKey != KeyCode.None && cfg.ToggleWindowKey == cfg.ResetStatsKey)
             {
-                cfg.ResetStatsKey = cfg.ToggleWindowKey == KeyCode.F6 ? KeyCode.F8 : KeyCode.F6;
+                cfg.ResetStatsKey = cfg.ToggleWindowKey == KeyCode.F6 ? KeyCode.F10 : KeyCode.F6;
             }
         }
 

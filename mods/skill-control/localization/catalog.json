@@ -839,6 +839,51 @@
     "pl-PL": "Wpływ globalnej esencji",
     "tr-TR": "Küresel Öz Etkisi"
   },
+  "全身顺位徽章（★ 全身 #1）\u001fBuild-rank badge (★ #1 Best)": {
+    "en-US": "Build-rank badge (★ #1 Best)",
+    "zh-CN": "全身顺位徽章（★ 全身 #1）",
+    "zh-TW": "全身順位徽章（★ 全身 #1）",
+    "ja-JP": "全身順位バッジ（★ #1 最優先）",
+    "ko-KR": "빌드 순위 배지 (★ #1 추천)",
+    "ru-RU": "Значок ранга билда (★ #1)",
+    "de-DE": "Build-Rang-Abzeichen (★ #1)",
+    "fr-FR": "Badge de rang global (★ #1)",
+    "es-MX": "Insignia de rango global (★ #1)",
+    "it-IT": "Badge rango build (★ #1)",
+    "pt-BR": "Distintivo de rank da build (★ #1)",
+    "pl-PL": "Odznaka rangi buildu (★ #1)",
+    "tr-TR": "Dizilim sıralama rozeti (★ #1)"
+  },
+  "全部关闭\u001fAll Off": {
+    "en-US": "All Off",
+    "zh-CN": "全部关闭",
+    "zh-TW": "全部關閉",
+    "ja-JP": "すべてオフ",
+    "ko-KR": "모두 끄기",
+    "ru-RU": "Выкл. все",
+    "de-DE": "Alle aus",
+    "fr-FR": "Tout désactiver",
+    "es-MX": "Desactivar todo",
+    "it-IT": "Disattiva tutto",
+    "pt-BR": "Desativar tudo",
+    "pl-PL": "Wyłącz wszystko",
+    "tr-TR": "Tümünü Kapat"
+  },
+  "全部开启\u001fAll On": {
+    "en-US": "All On",
+    "zh-CN": "全部开启",
+    "zh-TW": "全部開啟",
+    "ja-JP": "すべてオン",
+    "ko-KR": "모두 켜기",
+    "ru-RU": "Вкл. все",
+    "de-DE": "Alle an",
+    "fr-FR": "Tout activer",
+    "es-MX": "Activar todo",
+    "it-IT": "Attiva tutto",
+    "pt-BR": "Ativar tudo",
+    "pl-PL": "Włącz wszystko",
+    "tr-TR": "Tümünü Aç"
+  },
   "全队\u001fAll": {
     "en-US": "All",
     "zh-CN": "全队",
@@ -1154,6 +1199,21 @@
     "pl-PL": "Prognoza · Teoria",
     "tr-TR": "Tahmin · Teori"
   },
+  "升级预测：微光之井 / 强化祭坛\u001fUpgrade preview (Well & shrines)": {
+    "en-US": "Upgrade preview (Well & shrines)",
+    "zh-CN": "升级预测：微光之井 / 强化祭坛",
+    "zh-TW": "升級預測：微光之井 / 強化祭壇",
+    "ja-JP": "強化予測（微光の井戸・祭壇）",
+    "ko-KR": "강화 예측 (우물 및 제단)",
+    "ru-RU": "Прогноз улучшений (колодец и алтари)",
+    "de-DE": "Upgrade-Vorschau (Brunnen & Schreine)",
+    "fr-FR": "Aperçu d'amélioration (puits & autels)",
+    "es-MX": "Previsión de mejora (pozo y altares)",
+    "it-IT": "Anteprima potenziamenti (pozzo e altari)",
+    "pt-BR": "Previsão de melhoria (poço e altares)",
+    "pl-PL": "Prognoza ulepszeń (studnia i kapliczki)",
+    "tr-TR": "Yükseltme önizlemesi (Kuyu ve sunaklar)"
+  },
   "单槽预估\u001fSlot Est.": {
     "en-US": "Slot Est.",
     "zh-CN": "单槽预估",
@@ -1379,6 +1439,21 @@
     "pl-PL": "Zmiana mnożnika",
     "tr-TR": "Vuruş çarpan değişimi"
   },
+  "商店 / 选择祭坛精粹最佳槽位\u001fShop & shrine essence advice": {
+    "en-US": "Shop & shrine essence advice",
+    "zh-CN": "商店 / 选择祭坛精粹最佳槽位",
+    "zh-TW": "商店 / 選擇祭壇精粹最佳槽位",
+    "ja-JP": "店・選択祭壇のエッセンス最適枠",
+    "ko-KR": "상점 / 선택 제단 정수 추천 슬롯",
+    "ru-RU": "Советы по эссенциям в лавке и алтарях",
+    "de-DE": "Essenz-Empfehlung (Laden & Schreine)",
+    "fr-FR": "Conseil d'essence (boutique & autels)",
+    "es-MX": "Consejo de esencias (tienda y altares)",
+    "it-IT": "Consigli essenze (negozio e altari)",
+    "pt-BR": "Conselho de essências (loja e altares)",
+    "pl-PL": "Porady dla esencji (sklep i kapliczki)",
+    "tr-TR": "Mağaza ve sunak öz önerisi"
+  },
   "商店 {0}金\u001fShop {0}g": {
     "en-US": "Shop {0}g",
     "zh-CN": "商店 {0}金",
@@ -1468,6 +1543,21 @@
     "pt-BR": "Stats de mapa e sala resetados.",
     "pl-PL": "Statystyki mapy i pokoju zresetowane.",
     "tr-TR": "Harita ve oda istatistikleri sıfırlandı."
+  },
+  "地面掉落精粹脚底快捷提示\u001fFloor-drop essence interact hint": {
+    "en-US": "Floor-drop essence interact hint",
+    "zh-CN": "地面掉落精粹脚底快捷提示",
+    "zh-TW": "地面掉落精粹腳底快捷提示",
+    "ja-JP": "地面ドロップエッセンスの簡易表示",
+    "ko-KR": "바닥 드롭 정수 간편 힌트",
+    "ru-RU": "Подсказка на эссенциях на земле",
+    "de-DE": "Kurzhinweis auf Boden-Essenzen",
+    "fr-FR": "Indice rapide sur les essences au sol",
+    "es-MX": "Aviso rápido en esencias del suelo",
+    "it-IT": "Suggerimento rapido su essenze a terra",
+    "pt-BR": "Dica rápida em essências no chão",
+    "pl-PL": "Krótka podpowiedź na esencjach na ziemi",
+    "tr-TR": "Yere düşen öz etkileşim ipucu"
   },
   "均\u001favg": {
     "en-US": "avg",
@@ -1994,6 +2084,36 @@
     "pl-PL": "Zresetowano rozmiar i pozycję okna.",
     "tr-TR": "Panel boyutu ve konumu sıfırlandı."
   },
+  "工作台构筑诊断雷达横幅\u001fBuild diagnostic radar banner": {
+    "en-US": "Build diagnostic radar banner",
+    "zh-CN": "工作台构筑诊断雷达横幅",
+    "zh-TW": "工作台構築診斷雷達橫幅",
+    "ja-JP": "ワークベンチのビルド診断バナー",
+    "ko-KR": "워크벤치 빌드 진단 레이더 배너",
+    "ru-RU": "Баннер диагностики билда",
+    "de-DE": "Build-Diagnose-Banner",
+    "fr-FR": "Bannière de diagnostic de build",
+    "es-MX": "Banner de diagnóstico de build",
+    "it-IT": "Banner diagnostica build",
+    "pt-BR": "Banner de diagnóstico da build",
+    "pl-PL": "Baner diagnostyki buildu",
+    "tr-TR": "Dizilim tanılama radarı bandı"
+  },
+  "已关闭全部提示项（可按需勾选）。\u001fAll hint switches disabled.": {
+    "en-US": "All hint switches disabled.",
+    "zh-CN": "已关闭全部提示项（可按需勾选）。",
+    "zh-TW": "已關閉全部提示項（可按需勾選）。",
+    "ja-JP": "すべてのヒント項目をオフにしました。",
+    "ko-KR": "모든 힌트 스위치를 껐습니다.",
+    "ru-RU": "Все подсказки отключены.",
+    "de-DE": "Alle Hinweis-Schalter deaktiviert.",
+    "fr-FR": "Tous les indices ont été désactivés.",
+    "es-MX": "Todos los avisos desactivados.",
+    "it-IT": "Tutti i suggerimenti disattivati.",
+    "pt-BR": "Todas as dicas foram desativadas.",
+    "pl-PL": "Wszystkie podpowiedzi wyłączone.",
+    "tr-TR": "Tüm ipucu anahtarları kapatıldı."
+  },
   "已切换体验层级：{0}（点击保存设置生效）\u001fExperience tier: {0} (click Save to persist)": {
     "en-US": "Experience tier: {0} (click Save to persist)",
     "zh-CN": "已切换体验层级：{0}（点击保存设置生效）",
@@ -2069,6 +2189,21 @@
     "pl-PL": "Skopiowano podsumowanie buildu i walki.",
     "tr-TR": "Yapı ve savaş özeti panoya kopyalandı."
   },
+  "已开启全部提示项。\u001fAll hint switches enabled.": {
+    "en-US": "All hint switches enabled.",
+    "zh-CN": "已开启全部提示项。",
+    "zh-TW": "已開啟全部提示項。",
+    "ja-JP": "すべてのヒント項目をオンにしました。",
+    "ko-KR": "모든 힌트 스위치를 켰습니다.",
+    "ru-RU": "Все подсказки включены.",
+    "de-DE": "Alle Hinweis-Schalter aktiviert.",
+    "fr-FR": "Tous les indices ont été activés.",
+    "es-MX": "Todos los avisos activados.",
+    "it-IT": "Tutti i suggerimenti attivati.",
+    "pt-BR": "Todas as dicas foram ativadas.",
+    "pl-PL": "Wszystkie podpowiedzi włączone.",
+    "tr-TR": "Tüm ipucu anahtarları açıldı."
+  },
   "已恢复当前对局统计。\u001fRestored statistics for this run.": {
     "en-US": "Restored statistics for this run.",
     "zh-CN": "已恢复当前对局统计。",
@@ -2083,6 +2218,21 @@
     "pt-BR": "Estatísticas da partida restauradas.",
     "pl-PL": "Przywrócono statystyki podejścia.",
     "tr-TR": "Mevcut koşu istatistikleri geri yüklendi."
+  },
+  "已装备记忆 / 精粹普通悬浮实测\u001fEquipped item live hover stats": {
+    "en-US": "Equipped item live hover stats",
+    "zh-CN": "已装备记忆 / 精粹普通悬浮实测",
+    "zh-TW": "已裝備記憶 / 精粹普通懸浮實測",
+    "ja-JP": "装備中の記憶・エッセンス実測表示",
+    "ko-KR": "장착 기억 / 정수 일반 호버 실측",
+    "ru-RU": "Статистика при наведении на экипировку",
+    "de-DE": "Live-Werte beim Überfahren von Ausrüstung",
+    "fr-FR": "Stats en direct au survol de l'équipement",
+    "es-MX": "Estadísticas en vivo al pasar sobre equipo",
+    "it-IT": "Statistiche live al passaggio su oggetti",
+    "pt-BR": "Dados ao vivo ao passar sobre equipados",
+    "pl-PL": "Statystyki na żywo dla założonych przedmiotów",
+    "tr-TR": "Kuşanılan öğe canlı istatistikleri"
   },
   "已调整悬浮窗提示深度：{0}\u001fTooltip detail level: {0}": {
     "en-US": "Tooltip detail level: {0}",
@@ -2294,6 +2444,36 @@
     "pl-PL": "Klawisz zmieniony. Kliknij Zapisz.",
     "tr-TR": "Tuş güncellendi. Kaydet'e basın."
   },
+  "快捷键已设为 F12（注意：可能与 Steam 截图键冲突）。\u001fHotkey set to F12 (Note: may overlap Steam screenshot key).": {
+    "en-US": "Hotkey set to F12 (Note: may overlap Steam screenshot key).",
+    "zh-CN": "快捷键已设为 F12（注意：可能与 Steam 截图键冲突）。",
+    "zh-TW": "快捷鍵已設為 F12（注意：可能與 Steam 截圖鍵衝突）。",
+    "ja-JP": "キーを F12 に設定（注意：Steamスクリーンショットと競合する場合あり）。",
+    "ko-KR": "단축키를 F12로 설정했습니다 (주의: Steam 스크린샷 키와 겹칠 수 있음).",
+    "ru-RU": "Клавиша F12 назначена (внимание: может конфликтовать со скриншотом Steam).",
+    "de-DE": "Taste auf F12 gesetzt (Hinweis: kann mit Steam-Screenshot kollidieren).",
+    "fr-FR": "Raccourci défini sur F12 (Attention : peut confliter avec la capture Steam).",
+    "es-MX": "Atajo asignado a F12 (Nota: puede coincidir con la captura de Steam).",
+    "it-IT": "Tasto impostato su F12 (Nota: può sovrapporsi allo screenshot di Steam).",
+    "pt-BR": "Atalho definido para F12 (Aviso: pode conflitar com captura do Steam).",
+    "pl-PL": "Przypisano F12 (Uwaga: może kolidować ze zrzutem ekranu Steam).",
+    "tr-TR": "Kısayol F12 olarak ayarlandı (Not: Steam ekran görüntüsü tuşuyla çakışabilir)."
+  },
+  "快捷键已设为 {0}（注意：该键与存档管理 Mod 快捷键 F5/F8/F9 重叠）。\u001fHotkey set to {0} (Note: overlaps Save Manager hotkey F5/F8/F9).": {
+    "en-US": "Hotkey set to {0} (Note: overlaps Save Manager hotkey F5/F8/F9).",
+    "zh-CN": "快捷键已设为 {0}（注意：该键与存档管理 Mod 快捷键 F5/F8/F9 重叠）。",
+    "zh-TW": "快捷鍵已設為 {0}（注意：該鍵與存檔管理 Mod 快捷鍵 F5/F8/F9 重疊）。",
+    "ja-JP": "キーを {0} に設定（注意：セーブ管理Modの F5/F8/F9 と重複）。",
+    "ko-KR": "단축키를 {0}(으)로 설정했습니다 (주의: 세이브 관리 Mod F5/F8/F9와 겹침).",
+    "ru-RU": "Клавиша {0} назначена (внимание: пересекается с Save Manager F5/F8/F9).",
+    "de-DE": "Taste auf {0} gesetzt (Hinweis: überschneidet sich mit Save Manager F5/F8/F9).",
+    "fr-FR": "Raccourci défini sur {0} (Attention : chevauche Save Manager F5/F8/F9).",
+    "es-MX": "Atajo asignado a {0} (Nota: coincide con Save Manager F5/F8/F9).",
+    "it-IT": "Tasto impostato su {0} (Nota: si sovrappone a Save Manager F5/F8/F9).",
+    "pt-BR": "Atalho definido para {0} (Aviso: sobrepõe Save Manager F5/F8/F9).",
+    "pl-PL": "Przypisano {0} (Uwaga: nakłada się na Save Manager F5/F8/F9).",
+    "tr-TR": "Kısayol {0} olarak ayarlandı (Not: Save Manager F5/F8/F9 ile çakışır)."
+  },
   "急速\u001fHaste": {
     "en-US": "Haste",
     "zh-CN": "急速",
@@ -2369,6 +2549,21 @@
     "pl-PL": "Werdykt w 1 linii + Mini HUD (blaknie poza walką); przytrzymaj Szczegóły, aby podejrzeć zmiany.",
     "tr-TR": "Tek satırlık özet + Mini HUD (savaş dışında solar); değişiklikler için Ayrıntılar tuşuna basılı tutun."
   },
+  "悬浮窗底部显示“按住显示详情”提示\u001fShow 'Hold Show Details' hint": {
+    "en-US": "Show 'Hold Show Details' hint",
+    "zh-CN": "悬浮窗底部显示“按住显示详情”提示",
+    "zh-TW": "懸浮窗底部顯示「按住顯示詳情」提示",
+    "ja-JP": "ツールチップ下部に「詳細キー長押し」案内を表示",
+    "ko-KR": "툴팁 하단에 '상세 보기 키 누르기' 안내 표시",
+    "ru-RU": "Показывать подсказку «Удерживайте Подробности»",
+    "de-DE": "Hinweis „Details-Taste halten“ anzeigen",
+    "fr-FR": "Afficher l'indice « Maintenir Détails »",
+    "es-MX": "Mostrar aviso «Mantén Ver detalles»",
+    "it-IT": "Mostra avviso «Tieni premuto Dettagli»",
+    "pt-BR": "Mostrar aviso «Segure Detalhes»",
+    "pl-PL": "Pokaż podpowiedź „Przytrzymaj Szczegóły”",
+    "tr-TR": "'Ayrıntılar tuşuna basılı tut' ipucunu göster"
+  },
   "悬浮窗提示深度（可单独微调）\u001fTooltip detail level (override)": {
     "en-US": "Tooltip detail level (override)",
     "zh-CN": "悬浮窗提示深度（可单独微调）",
@@ -2383,6 +2578,21 @@
     "pt-BR": "Nível de detalhe das dicas (ajuste)",
     "pl-PL": "Szczegółowość opisów (indywidualnie)",
     "tr-TR": "İpucu ayrıntı düzeyi (bağımsız)"
+  },
+  "悬浮窗显示梦尘 / 金币性价比与拆解\u001fShow dust/gold ROI & dismantle": {
+    "en-US": "Show dust/gold ROI & dismantle",
+    "zh-CN": "悬浮窗显示梦尘 / 金币性价比与拆解",
+    "zh-TW": "懸浮窗顯示夢塵 / 金幣性價比與拆解",
+    "ja-JP": "夢塵・ゴールド効率と分解価値を表示",
+    "ko-KR": "꿈가루 / 골드 효율 및 분해 가치 표시",
+    "ru-RU": "Показывать выгоду пыли/золота и разбор",
+    "de-DE": "Staub-/Gold-Effizienz & Zerlegewert zeigen",
+    "fr-FR": "Afficher rentabilité poussière/or & recyclage",
+    "es-MX": "Mostrar rendimiento polvo/oro y desmantelar",
+    "it-IT": "Mostra resa polvere/oro e smontaggio",
+    "pt-BR": "Mostrar custo-benefício poeira/ouro e desmontar",
+    "pl-PL": "Pokaż opłacalność pyłu/złota i rozkład",
+    "tr-TR": "Toz/altın verimliliği ve söküm değerini göster"
   },
   "悬浮窗显示结论、性价比与核心变化 + 标准 HUD；按住“显示详情”展开完整因果拆解（推荐）。\u001fVerdict, ROI & core changes + Standard HUD; hold Show Details for full breakdown (Recommended).": {
     "en-US": "Verdict, ROI & core changes + Standard HUD; hold Show Details for full breakdown (Recommended).",
@@ -2699,6 +2909,21 @@
     "pl-PL": "P",
     "tr-TR": "S"
   },
+  "拖拽换技能 / 换精粹对比预测\u001fDrag-to-equip swap comparison": {
+    "en-US": "Drag-to-equip swap comparison",
+    "zh-CN": "拖拽换技能 / 换精粹对比预测",
+    "zh-TW": "拖拽換技能 / 換精粹對比預測",
+    "ja-JP": "ドラッグ入替時のDPS比較予測",
+    "ko-KR": "드래그 교체 시 DPS 비교 예측",
+    "ru-RU": "Сравнение при перетаскивании/замене",
+    "de-DE": "Vergleich beim Ziehen/Tauschen",
+    "fr-FR": "Comparaison au glisser-déposer",
+    "es-MX": "Comparación al arrastrar para equipar",
+    "it-IT": "Confronto al trascinamento/scambio",
+    "pt-BR": "Comparação ao arrastar para equipar",
+    "pl-PL": "Porównanie przy przeciąganiu/zamianie",
+    "tr-TR": "Sürükleyip değiştirme karşılaştırması"
+  },
   "按两项记忆理论循环输出对比（继承现有精粹槽）。\u001fCompares theoretical cycle DPS across both memories (keeps socketed essences).": {
     "en-US": "Compares theoretical cycle DPS across both memories (keeps socketed essences).",
     "zh-CN": "按两项记忆理论循环输出对比（继承现有精粹槽）。",
@@ -2833,6 +3058,21 @@
     "pt-BR": "PV",
     "pl-PL": "PŻ",
     "tr-TR": "CP"
+  },
+  "提示项自由开关\u001fHint & Tooltip Switches": {
+    "en-US": "Hint & Tooltip Switches",
+    "zh-CN": "提示项自由开关",
+    "zh-TW": "提示項自由開關",
+    "ja-JP": "ヒント項目ごとの個別スイッチ",
+    "ko-KR": "힌트 및 툴팁 개별 스위치",
+    "ru-RU": "Переключатели подсказок",
+    "de-DE": "Hinweis- & Tooltip-Schalter",
+    "fr-FR": "Interrupteurs d'indices et infobulles",
+    "es-MX": "Interruptores de avisos y descripciones",
+    "it-IT": "Interruttori suggerimenti e tooltip",
+    "pt-BR": "Controles individuais de dicas",
+    "pl-PL": "Przełączniki podpowiedzi i opisów",
+    "tr-TR": "İpucu ve Bilgi Kartı Anahtarları"
   },
   "支援\u001fSup": {
     "en-US": "Sup",
@@ -3793,6 +4033,21 @@
     "pt-BR": "Limite vida cura aliado (híbr.)",
     "pl-PL": "Próg PŻ leczenia (hybrydy)",
     "tr-TR": "Hibrit dost iyileştirme can eşiği"
+  },
+  "混沌 / 腐化混沌祭坛 3 选 1 预测\u001fChaos & Corrupted Chaos preview": {
+    "en-US": "Chaos & Corrupted Chaos preview",
+    "zh-CN": "混沌 / 腐化混沌祭坛 3 选 1 预测",
+    "zh-TW": "混沌 / 腐化混沌祭壇 3 選 1 預測",
+    "ja-JP": "混沌・汚染混沌祭壇3択の収益予測",
+    "ko-KR": "혼돈 / 오염된 혼돈 제단 3택 예측",
+    "ru-RU": "Прогноз алтарей Хаоса и Осквернённого Хаоса",
+    "de-DE": "Chaos- & Verderbtes-Chaos-Vorschau",
+    "fr-FR": "Aperçu autels du Chaos et Chaos corrompu",
+    "es-MX": "Previsión de altares de Caos y Caos corrupto",
+    "it-IT": "Anteprima altari Caos e Caos corrotto",
+    "pt-BR": "Previsão de altares do Caos e Caos corrompido",
+    "pl-PL": "Prognoza ołtarzy Chaosu i Skażonego Chaosu",
+    "tr-TR": "Kaos ve Yozlaşmış Kaos sunağı önizlemesi"
   },
   "混沌收益预估\u001fChaos Impact": {
     "en-US": "Chaos Impact",

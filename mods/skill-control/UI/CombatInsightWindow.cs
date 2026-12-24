@@ -632,7 +632,20 @@ namespace ShapeOfDreamsSkillControl
                 _capturingHotkeyKind = 0;
                 _settingsView.RefreshHotkeyButtons(0);
                 _mod.Ui.NotifyConfigChanged();
-                _mod.SetStatus(Loc.T("快捷键已更新，请点击保存设置。", "Hotkey updated. Click Save to persist."));
+                if (k == KeyCode.F5 || k == KeyCode.F8 || k == KeyCode.F9)
+                {
+                    _mod.SetStatus(string.Format(
+                        Loc.T("快捷键已设为 {0}（注意：该键与存档管理 Mod 快捷键 F5/F8/F9 重叠）。", "Hotkey set to {0} (Note: overlaps Save Manager hotkey F5/F8/F9)."),
+                        k.ToString()));
+                }
+                else if (k == KeyCode.F12)
+                {
+                    _mod.SetStatus(Loc.T("快捷键已设为 F12（注意：可能与 Steam 截图键冲突）。", "Hotkey set to F12 (Note: may overlap Steam screenshot key)."));
+                }
+                else
+                {
+                    _mod.SetStatus(Loc.T("快捷键已更新，请点击保存设置。", "Hotkey updated. Click Save to persist."));
+                }
                 UpdateStatusText();
                 return;
             }

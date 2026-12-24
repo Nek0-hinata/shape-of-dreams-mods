@@ -13,15 +13,28 @@ namespace ShapeOfDreamsSkillControl
 
         public static string Render(ImpactReport report)
         {
-            return Render(report, ExperienceTiers.Standard, IsShowDetailsHeld());
+            return Render(report, ExperienceTiers.Standard, IsShowDetailsHeld(), true, true);
         }
 
         public static string Render(ImpactReport report, string detailLevel)
         {
-            return Render(report, detailLevel, IsShowDetailsHeld());
+            return Render(report, detailLevel, IsShowDetailsHeld(), true, true);
+        }
+
+        public static string Render(ImpactReport report, ModConfig config)
+        {
+            string lvl = config != null ? config.TooltipDetailLevel : ExperienceTiers.Standard;
+            bool showRoi = config == null || config.ShowTooltipCostRoi;
+            bool showHold = config == null || config.ShowTooltipHoldDetailsHint;
+            return Render(report, lvl, IsShowDetailsHeld(), showRoi, showHold);
         }
 
         internal static string Render(ImpactReport report, string detailLevel, bool detailsHeld)
+        {
+            return Render(report, detailLevel, detailsHeld, true, true);
+        }
+
+        internal static string Render(ImpactReport report, string detailLevel, bool detailsHeld, bool showCostRoi, bool showHoldHint)
         {
             if (report == null || !report.HasContent) return null;
 
@@ -72,13 +85,13 @@ namespace ShapeOfDreamsSkillControl
             }
 
             bool isFree = string.Equals(report.CostCurrency, "Free", StringComparison.Ordinal);
-            bool hasGoldRoi = string.Equals(report.CostCurrency, "Gold", StringComparison.Ordinal)
+            bool hasGoldRoi = showCostRoi && string.Equals(report.CostCurrency, "Gold", StringComparison.Ordinal)
                 && report.GoldCost > 0
                 && report.GoldRoiPercentPer100.HasValue;
-            bool hasGoldCostOnly = string.Equals(report.CostCurrency, "Gold", StringComparison.Ordinal)
+            bool hasGoldCostOnly = showCostRoi && string.Equals(report.CostCurrency, "Gold", StringComparison.Ordinal)
                 && report.GoldCost > 0
                 && !report.GoldRoiPercentPer100.HasValue;
-            bool hasDustRoi = !isFree && !hasGoldRoi && !hasGoldCostOnly
+            bool hasDustRoi = showCostRoi && !isFree && !hasGoldRoi && !hasGoldCostOnly
                 && report.DustRoiPercentPer100.HasValue
                 && report.DreamDustCost > 0;
 
@@ -149,7 +162,7 @@ namespace ShapeOfDreamsSkillControl
                     || report.DetailMetrics.Count > 0
                     || report.Notes.Count > (showedHeadline ? 0 : 1);
 
-                if (hasHiddenMore)
+                if (showHoldHint && hasHiddenMore)
                 {
                     sb.Append("\n<size=78%><color=").Append(Muted).Append(">")
                         .Append(Loc.T("按住“显示详情”查看变化明细", "Hold Show Details for more"))
@@ -231,7 +244,7 @@ namespace ShapeOfDreamsSkillControl
                     sb.Append("\n<size=80%><color=").Append(Muted).Append(">").Append(report.Notes[i]).Append("</color></size>");
                 }
             }
-            else if (report.DetailMetrics.Count > 0 || report.Notes.Count > 0)
+            else if (showHoldHint && (report.DetailMetrics.Count > 0 || report.Notes.Count > 0))
             {
                 sb.Append("\n<size=78%><color=").Append(Muted).Append(">")
                     .Append(Loc.T("按住“显示详情”展开因果拆解", "Hold Show Details for breakdown"))
@@ -243,19 +256,33 @@ namespace ShapeOfDreamsSkillControl
 
         public static string RenderGroundGemAdvice(GroundGemAdvice advice)
         {
-            return RenderGroundGemAdvice(advice, ExperienceTiers.Standard, IsShowDetailsHeld());
+            return RenderGroundGemAdvice(advice, ExperienceTiers.Standard, IsShowDetailsHeld(), true, true);
         }
 
         public static string RenderGroundGemAdvice(GroundGemAdvice advice, string detailLevel)
         {
-            return RenderGroundGemAdvice(advice, detailLevel, IsShowDetailsHeld());
+            return RenderGroundGemAdvice(advice, detailLevel, IsShowDetailsHeld(), true, true);
+        }
+
+        public static string RenderGroundGemAdvice(GroundGemAdvice advice, ModConfig config)
+        {
+            string lvl = config != null ? config.TooltipDetailLevel : ExperienceTiers.Standard;
+            bool showRoi = config == null || config.ShowTooltipCostRoi;
+            bool showHold = config == null || config.ShowTooltipHoldDetailsHint;
+            return RenderGroundGemAdvice(advice, lvl, IsShowDetailsHeld(), showRoi, showHold);
         }
 
         internal static string RenderGroundGemAdvice(GroundGemAdvice advice, string detailLevel, bool detailsHeld)
         {
+            return RenderGroundGemAdvice(advice, detailLevel, detailsHeld, true, true);
+        }
+
+        internal static string RenderGroundGemAdvice(GroundGemAdvice advice, string detailLevel, bool detailsHeld, bool showCostRoi, bool showHoldHint)
+        {
             if (advice == null) return null;
             bool hasSocketAdvice = advice.IsGlobal || advice.BestSlot != SkillSlotIds.Unknown;
-            if (!advice.HasDuplicateEquipped && !hasSocketAdvice && advice.DismantleDustAmount <= 0 && advice.ShopGoldCost <= 0)
+            bool hasCostInfo = showCostRoi && (advice.DismantleDustAmount > 0 || advice.ShopGoldCost > 0);
+            if (!advice.HasDuplicateEquipped && !hasSocketAdvice && !hasCostInfo)
             {
                 return null;
             }
@@ -355,7 +382,7 @@ namespace ShapeOfDreamsSkillControl
                     .Append("</b></color>");
             }
 
-            if (effRank >= 1 && advice.ShopGoldCost > 0)
+            if (showCostRoi && effRank >= 1 && advice.ShopGoldCost > 0)
             {
                 sb.Append("\n<size=85%><color=").Append(Gold).Append(">");
                 if (advice.ShopGoldRoiPer100.HasValue)
@@ -372,7 +399,7 @@ namespace ShapeOfDreamsSkillControl
                 sb.Append("</color></size>");
             }
 
-            if (advice.DismantleDustAmount > 0)
+            if (showCostRoi && advice.DismantleDustAmount > 0)
             {
                 sb.Append("\n<size=85%><color=").Append(Muted).Append(">")
                     .Append(string.Format(Loc.T("拆解 +{0} 梦尘", "Dismantle +{0} dust"), advice.DismantleDustAmount));
@@ -389,7 +416,7 @@ namespace ShapeOfDreamsSkillControl
                 sb.Append("</color></size>");
             }
 
-            if (effRank >= 2 && primaryActionDps.HasValue && advice.DismantleEquivalentBuildDpsPercent.HasValue)
+            if (showCostRoi && effRank >= 2 && primaryActionDps.HasValue && advice.DismantleEquivalentBuildDpsPercent.HasValue)
             {
                 float diff = primaryActionDps.Value - advice.DismantleEquivalentBuildDpsPercent.Value;
                 sb.Append("\n<size=82%>");
@@ -413,11 +440,10 @@ namespace ShapeOfDreamsSkillControl
                 }
                 sb.Append("</size>");
             }
-            else if (effRank == 0)
+            else if (showHoldHint && effRank == 0)
             {
                 bool hasMore = advice.RunnerUpSlot != SkillSlotIds.Unknown
-                    || advice.ShopGoldCost > 0
-                    || advice.DismantleEquivalentBuildDpsPercent.HasValue
+                    || (showCostRoi && (advice.ShopGoldCost > 0 || advice.DismantleEquivalentBuildDpsPercent.HasValue))
                     || (!string.IsNullOrEmpty(advice.StatSummary) && advice.IsGlobal && advice.GlobalBuildDpsPercent.HasValue);
                 if (hasMore)
                 {
@@ -435,14 +461,27 @@ namespace ShapeOfDreamsSkillControl
         /// </summary>
         public static string RenderCompactGroundGemAdvice(GroundGemAdvice advice)
         {
-            return RenderCompactGroundGemAdvice(advice, ExperienceTiers.Standard);
+            return RenderCompactGroundGemAdvice(advice, ExperienceTiers.Standard, true);
         }
 
         public static string RenderCompactGroundGemAdvice(GroundGemAdvice advice, string detailLevel)
         {
+            return RenderCompactGroundGemAdvice(advice, detailLevel, true);
+        }
+
+        public static string RenderCompactGroundGemAdvice(GroundGemAdvice advice, ModConfig config)
+        {
+            string lvl = config != null ? config.TooltipDetailLevel : ExperienceTiers.Standard;
+            bool showRoi = config == null || config.ShowTooltipCostRoi;
+            return RenderCompactGroundGemAdvice(advice, lvl, showRoi);
+        }
+
+        internal static string RenderCompactGroundGemAdvice(GroundGemAdvice advice, string detailLevel, bool showCostRoi)
+        {
             if (advice == null) return null;
             bool hasSocketAdvice = advice.IsGlobal || advice.BestSlot != SkillSlotIds.Unknown;
-            if (!advice.HasDuplicateEquipped && !hasSocketAdvice && advice.DismantleDustAmount <= 0)
+            bool hasDismantle = showCostRoi && advice.DismantleDustAmount > 0;
+            if (!advice.HasDuplicateEquipped && !hasSocketAdvice && !hasDismantle)
             {
                 return null;
             }
@@ -509,7 +548,7 @@ namespace ShapeOfDreamsSkillControl
                 hasPrimary = true;
             }
 
-            if (advice.DismantleDustAmount > 0 && (rank >= 1 || !hasPrimary))
+            if (hasDismantle && (rank >= 1 || !hasPrimary))
             {
                 if (hasPrimary) sb.Append('\n');
                 sb.Append("<size=82%><color=").Append(Muted).Append(">")
@@ -541,6 +580,12 @@ namespace ShapeOfDreamsSkillControl
         public static string RenderChaosReward(ImpactReport report, string detailLevel)
         {
             return RenderChaosReward(report, detailLevel, IsShowDetailsHeld());
+        }
+
+        public static string RenderChaosReward(ImpactReport report, ModConfig config)
+        {
+            string lvl = config != null ? config.TooltipDetailLevel : ExperienceTiers.Standard;
+            return RenderChaosReward(report, lvl, IsShowDetailsHeld());
         }
 
         internal static string RenderChaosReward(ImpactReport report, string detailLevel, bool detailsHeld)

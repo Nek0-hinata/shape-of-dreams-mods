@@ -108,15 +108,36 @@ namespace ShapeOfDreamsSkillControl
             GameObject colR = UiFactory.Vertical("ColR", twoCols.transform, 6f, null, TextAnchor.UpperLeft);
             UiFactory.SetLayout(colR, -1f, -1f, 0.5f, 0f);
 
-            // Left core card: Core Insight & Hints
-            GameObject c1 = MakeCard(colL.transform, Loc.T("核心分析与提示", "Core Insight & Hints"));
-            AddToggle(c1.transform, Loc.T("启用战斗数据收集", "Enable combat telemetry"), delegate { return cfg.EnableCombatInsight; }, delegate(bool v) { cfg.EnableCombatInsight = v; _mod.Ui.NotifyConfigChanged(); });
-            AddToggle(c1.transform, Loc.T("升级弹窗显示收益预测", "Show upgrade impact preview"), delegate { return cfg.ShowUpgradeImpactPreview; }, delegate(bool v) { cfg.ShowUpgradeImpactPreview = v; });
-            AddToggle(c1.transform, Loc.T("升级弹窗显示全身顺位徽章", "Show Tooltip build-rank badge"), delegate { return cfg.ShowTooltipRankBadge; }, delegate(bool v) { cfg.ShowTooltipRankBadge = v; });
-            AddToggle(c1.transform, Loc.T("掉落/商店精粹显示最佳槽位", "Show ground essence socket advice"), delegate { return cfg.ShowGroundGemAdvice; }, delegate(bool v) { cfg.ShowGroundGemAdvice = v; });
-            AddToggle(c1.transform, Loc.T("普通悬浮窗显示实测数据", "Show live synergy preview"), delegate { return cfg.ShowBuildSynergyPreview; }, delegate(bool v) { cfg.ShowBuildSynergyPreview = v; });
-            AddToggle(c1.transform, Loc.T("显示构筑诊断雷达", "Show build diagnostic radar"), delegate { return cfg.ShowBuildDiagnostics; }, delegate(bool v) { cfg.ShowBuildDiagnostics = v; });
-            AddSlider(c1.transform, Loc.T("工作台字号", "Workbench font size"), 11f, 22f, true, "0", delegate { return cfg.DetailWindowFontSize; }, delegate(float v) { cfg.DetailWindowFontSize = v; _mod.Ui.NotifyConfigChanged(); });
+            // Left core card: Granular Hint & Tooltip Switches (free individual toggle + All On / All Off)
+            GameObject c1 = MakeCard(colL.transform, Loc.T("提示项自由开关", "Hint & Tooltip Switches"));
+            GameObject hintQuickRow = UiFactory.Horizontal("HintQuickRow", c1.transform, 6f, new RectOffset(4, 4, 2, 2), TextAnchor.MiddleLeft);
+            UiFactory.SetLayout(hintQuickRow, -1f, 26f, 1f, 0f);
+            UiFactory.Button("HintsAllOn", hintQuickRow.transform, Loc.T("全部开启", "All On"), 11f, -1f, 24f, delegate
+            {
+                cfg.SetAllHintsEnabled(true);
+                RefreshControlsFromConfig();
+                _mod.Ui.NotifyConfigChanged();
+                _mod.SetStatus(Loc.T("已开启全部提示项。", "All hint switches enabled."));
+                _host.UpdateStatusText();
+            });
+            UiFactory.Button("HintsAllOff", hintQuickRow.transform, Loc.T("全部关闭", "All Off"), 11f, -1f, 24f, delegate
+            {
+                cfg.SetAllHintsEnabled(false);
+                RefreshControlsFromConfig();
+                _mod.Ui.NotifyConfigChanged();
+                _mod.SetStatus(Loc.T("已关闭全部提示项（可按需勾选）。", "All hint switches disabled."));
+                _host.UpdateStatusText();
+            });
+            AddToggle(c1.transform, Loc.T("升级预测：微光之井 / 强化祭坛", "Upgrade preview (Well & shrines)"), delegate { return cfg.ShowUpgradeImpactPreview; }, delegate(bool v) { cfg.ShowUpgradeImpactPreview = v; });
+            AddToggle(c1.transform, Loc.T("全身顺位徽章（★ 全身 #1）", "Build-rank badge (★ #1 Best)"), delegate { return cfg.ShowTooltipRankBadge; }, delegate(bool v) { cfg.ShowTooltipRankBadge = v; });
+            AddToggle(c1.transform, Loc.T("混沌 / 腐化混沌祭坛 3 选 1 预测", "Chaos & Corrupted Chaos preview"), delegate { return cfg.ShowChaosRewardPreview; }, delegate(bool v) { cfg.ShowChaosRewardPreview = v; });
+            AddToggle(c1.transform, Loc.T("拖拽换技能 / 换精粹对比预测", "Drag-to-equip swap comparison"), delegate { return cfg.ShowDragSwapPreview; }, delegate(bool v) { cfg.ShowDragSwapPreview = v; });
+            AddToggle(c1.transform, Loc.T("商店 / 选择祭坛精粹最佳槽位", "Shop & shrine essence advice"), delegate { return cfg.ShowGroundGemAdvice; }, delegate(bool v) { cfg.ShowGroundGemAdvice = v; });
+            AddToggle(c1.transform, Loc.T("地面掉落精粹脚底快捷提示", "Floor-drop essence interact hint"), delegate { return cfg.ShowFloorDropAdvice; }, delegate(bool v) { cfg.ShowFloorDropAdvice = v; });
+            AddToggle(c1.transform, Loc.T("已装备记忆 / 精粹普通悬浮实测", "Equipped item live hover stats"), delegate { return cfg.ShowBuildSynergyPreview; }, delegate(bool v) { cfg.ShowBuildSynergyPreview = v; });
+            AddToggle(c1.transform, Loc.T("悬浮窗显示梦尘 / 金币性价比与拆解", "Show dust/gold ROI & dismantle"), delegate { return cfg.ShowTooltipCostRoi; }, delegate(bool v) { cfg.ShowTooltipCostRoi = v; });
+            AddToggle(c1.transform, Loc.T("悬浮窗底部显示“按住显示详情”提示", "Show 'Hold Show Details' hint"), delegate { return cfg.ShowTooltipHoldDetailsHint; }, delegate(bool v) { cfg.ShowTooltipHoldDetailsHint = v; });
+            AddToggle(c1.transform, Loc.T("工作台构筑诊断雷达横幅", "Build diagnostic radar banner"), delegate { return cfg.ShowBuildDiagnostics; }, delegate(bool v) { cfg.ShowBuildDiagnostics = v; });
 
             // Right core card: Language, Hotkeys & Core HUD
             GameObject c2 = MakeCard(colR.transform, Loc.T("语言、快捷键与常用 HUD", "Language, Hotkeys & HUD"));
@@ -137,6 +158,8 @@ namespace ShapeOfDreamsSkillControl
                 _host.UpdateStatusText();
             });
             _refreshBindings.Add(delegate { UiFactory.SetButtonText(langBtn, Loc.LanguageDisplayName(cfg.LanguageOverride) + " »"); });
+
+            AddToggle(c2.transform, Loc.T("启用战斗数据收集", "Enable combat telemetry"), delegate { return cfg.EnableCombatInsight; }, delegate(bool v) { cfg.EnableCombatInsight = v; _mod.Ui.NotifyConfigChanged(); });
 
             // Hotkeys rows (responsive label widths so ru-RU/de-DE capture prompt fits even at 780px width)
             GameObject hk1 = UiFactory.Horizontal("HkToggle", c2.transform, 6f, new RectOffset(4, 4, 2, 2), TextAnchor.MiddleLeft);
@@ -172,6 +195,7 @@ namespace ShapeOfDreamsSkillControl
             AddToggle(c2.transform, Loc.T("设置页实时预览 HUD", "Live preview HUD while editing"), delegate { return _liveHudPreview; }, delegate(bool v) { _liveHudPreview = v; _mod.Ui.NotifyConfigChanged(); });
             AddToggle(c2.transform, Loc.T("锁定 HUD 位置（防误拖）", "Lock HUD position"), delegate { return cfg.HudLocked; }, delegate(bool v) { cfg.HudLocked = v; _mod.Ui.NotifyConfigChanged(); });
             AddToggle(c2.transform, Loc.T("脱战自动淡化 HUD", "Fade HUD out of combat"), delegate { return cfg.HudOutOfCombatFade; }, delegate(bool v) { cfg.HudOutOfCombatFade = v; _mod.Ui.NotifyConfigChanged(); });
+            AddSlider(c2.transform, Loc.T("工作台字号", "Workbench font size"), 11f, 22f, true, "0", delegate { return cfg.DetailWindowFontSize; }, delegate(float v) { cfg.DetailWindowFontSize = v; _mod.Ui.NotifyConfigChanged(); });
             AddSlider(c2.transform, Loc.T("HUD 不透明度", "HUD opacity"), 0.30f, 0.98f, false, "0.00", delegate { return cfg.PanelOpacity; }, delegate(float v) { cfg.PanelOpacity = v; _mod.Ui.NotifyConfigChanged(); });
 
             GameObject resetPosRow = UiFactory.Horizontal("ResetPos", c2.transform, 8f, new RectOffset(4, 4, 6, 2), TextAnchor.MiddleLeft);
