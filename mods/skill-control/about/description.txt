@@ -1,4 +1,4 @@
-[h1]战斗洞察与技能控制 · 你的《梦之形》随身战斗军师 (v2.0.0)[/h1]
+[h1]梦境战策 · DPS 伤害统计与升级军师 / DreamMeter (v2.0.0)[/h1]
 打《梦之形》时，你是不是也经常遇到这些抓狂瞬间：
 [list]
 [*]站在强化祭坛前，手里捏着 150 梦尘，到底升 Q 还是升精粹更能拉高输出？
@@ -8,7 +8,7 @@
 [*]打长局无尽玩自动施法想解放双手，结果治疗和净化老往满血队友或空气里乱丢，反而添乱？
 [/list]
 
-[b]「战斗洞察与技能控制」就是你的局内战斗洞察 + 构筑军师 + 智能自动施法管家[/b]——零复杂配置、开局直接生效，让你每一波输出、每一滴梦尘、每一次承伤和每一次自动施法都明明白白。
+[b]「梦境战策（DreamMeter）」就是你的局内 DPS 伤害统计 + 构筑升级军师 + 智能自动施法管家[/b]——零复杂配置、开局直接生效，让你每一波输出、每一滴梦尘、每一次承伤和每一次自动施法都明明白白。
 
 [h1]3 秒上手，零门槛开用[/h1]
 [list]
@@ -31,8 +31,8 @@
 [*][b]解放双手、不抢操作的智能自动施法管家[/b]
 专为自动施法（铋自动施法、偏执触发、群体净化）优化体验：给兼顾伤害与治疗/护盾的混合技能自由设定[b]队友血线阈值[/b]（默认 70%）——全队健康时照常往怪堆打输出，队友残血才立刻回头救急，再也不把奶浪费在满血队友脸上；支持群体净化优先保自己、辅助优先救残血队友，各项开关与规则名单随心微调；[b]你的手动施法永远最高优先[/b]，绝不会打断或篡改你亲手按出的技能。
 
-[*][b]联机顺滑、13 国官方语言、界面清爽零干扰[/b]
-单人开箱即用，多人联机自动由房主稳定同步给全队，再长的无尽深层对局也能顺畅不断档；队友没装本 Mod 的普通房间零多余开销；HUD 支持锁定穿透、脱战自动淡化与极简模式顶部 #1 升级提醒；工作台可自由拉伸尺寸并调节字号，[b]F6 清零统计默认双击确认[/b]防误触；内置全部 [b]13 种游戏官方语言[/b]，设置页一键弹出 13 国语言网格面板免重启秒切。
+[*][b]联机顺滑、3 档体验预设、13 国语言、零干扰[/b]
+内置 [b]L1 入门精简 / L2 标准进阶 / L3 硬核全量[/b] 3 档渐进式体验预设与 [b]10 项独立提示自由开关[/b]（可一键全部开启/关闭，新手不嫌乱、老手看个够）；单人开箱即用，多人联机自动由房主稳定同步给全队，无尽长局也流畅不断档，队友没装本 Mod 的普通房间零多余开销；HUD 支持锁定穿透、脱战自动淡化与极简模式顶部 #1 升级提醒；工作台可自由拉伸尺寸并调节字号，[b]F6 清零统计默认双击确认[/b]防误触（默认快捷键 F6/F7 与存档管理器完全错开不冲突）；内置全部 [b]13 种游戏官方语言[/b]，设置页一键弹出 13 国语言网格面板免重启秒切。
 [/list]
 
 [h1]快捷键与常见问答[/h1]
@@ -51,7 +51,7 @@
 放心参考。完整涵盖游戏内全部 105 种精粹的特殊效果（包括超对称、倒置、伟力、德行等容易算错的精粹），打完一两波怪后就会自动贴合你这局的实战输出持续校准；升级某个技能或精粹时，其他技能已打出的实战记录也不会丢失。
 [/list]
 
-[h1]English Overview — Combat Insight, Build Advisor & Smart AutoCast (v2.0.0)[/h1]
+[h1]English Overview — DreamMeter: DPS Meter, Build Advisor & Smart AutoCast (v2.0.0)[/h1]
 Every Shape of Dreams player knows these moments mid-run:
 [list]
 [*]Standing at an Upgrade Well with 150 Dream Dust — is upgrading Q or an Essence the bigger DPS jump?
@@ -61,7 +61,7 @@ Every Shape of Dreams player knows these moments mid-run:
 [*]Running long Endless sessions with auto-cast, watching heals and cleanses fire into full-HP allies or thin air?
 [/list]
 
-[b]Skill Control & Combat Insight is your in-run Combat Insight + Build Advisor + Smart AutoCast companion[/b] — zero setup, instant clarity, built right into the native game UI.
+[b]DreamMeter (梦境战策) is your in-run DPS Meter + Build Advisor + Smart AutoCast companion[/b] — zero setup, instant clarity, built right into the native game UI.
 
 [h1]3-Second Quick Start[/h1]
 [list]
@@ -76,7 +76,7 @@ Every Shape of Dreams player knows these moments mid-run:
 [*][b]See What Truly Carries Your Build[/b]: Separates direct hits, chains, and Essence procs (including [b]Basic Attacks[/b]); exposes which Essences actually multiply your damage or secretly hold it back; highlights AP vs. AD build scaling and [b]Boss TTK[/b]; plus a [b]1-click Copy Build Report[/b] button for sharing runs with friends or guides.
 [*][b]No More Mystery Deaths[/b]: Captures a [b]last 5-second Death/KO Recap[/b] down to the exact enemy attack, spotlights self-inflicted hits in amber [b][Self][/b], summarizes total Armor & Immunity mitigation, and tracks real effective healing vs. overheal plus [b]shield absorption efficiency[/b].
 [*][b]Smart AutoCast That Never Fights You[/b]: Keeps Bismuth auto-cast, Paranoia triggers, and Mass Cleanse smart in long runs — set an [b]ally HP threshold[/b] for hybrid attack/heal skills so they keep hitting enemies when everyone is healthy and save injured teammates automatically, prioritize self for cleanses and lowest-HP allies for heals, customize rule lists, and rest easy knowing [b]manual casts always take strict priority[/b].
-[*][b]Co-op Friendly, 13 Official Languages, Zero Clutter[/b]: Smooth co-op sync even in deep Endless runs with zero overhead in vanilla lobbies. Click-through locked HUD, out-of-combat fade, Minimal Mode pinned #1 upgrade reminder, resizable workbench with font slider, [b]F6 double-press reset safety[/b], and an instant [b]13-language visual grid picker[/b] with no restart needed.
+[*][b]Co-op Friendly, 3 Experience Tiers, 13 Languages, Zero Clutter[/b]: Switch freely between [b]L1 Lite / L2 Standard / L3 Expert[/b] progressive presets plus [b]10 independent hint toggles[/b] (with one-click All On / All Off). Smooth co-op sync even in deep Endless runs with zero overhead in vanilla lobbies. Click-through locked HUD, out-of-combat fade, Minimal Mode pinned #1 upgrade reminder, resizable workbench with font slider, [b]F6 double-press reset safety[/b] (default F6/F7 hotkeys never collide with Save Manager), and an instant [b]13-language visual grid picker[/b] with no restart needed.
 [/list]
 
 [h1]Controls & Quick FAQ[/h1]

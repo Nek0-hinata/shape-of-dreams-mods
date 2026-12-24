@@ -1,8 +1,8 @@
-# Skill Control & Combat Insight（战斗洞察与技能控制）
+# 梦境战策 · DPS 伤害统计与升级军师 / DreamMeter (`v2.0.0`)
 
 站在强化祭坛前手里捏着梦尘，纠结先升 Q 还是升精粹？地上掉了个重复精粹，不知道合并升级还是拆成梦尘更赚？高难深层突然暴毙，没看清是怪的哪一招还是自己的自伤？打无尽开自动施法，奶和净化老往满血队友脸上乱丢？
 
-**「战斗洞察与技能控制」就是你的《梦之形》随身战斗军师 + 智能自动施法管家**——零复杂配置、进图直接生效，把每一波输出、每一滴梦尘、每一次承伤和每一次自动施法全管明白。
+**「梦境战策（DreamMeter）」就是你的《梦之形》随身 DPS 伤害统计 + 构筑升级军师 + 智能自动施法管家**——零复杂配置、进图直接生效，把每一波输出、每一滴梦尘、每一次承伤和每一次自动施法全管明白。
 
 > 完整涵盖游戏全部 **105 种精粹** · 支持全部 **13 种官方语言** · 单人/联机均可用 · 纯原生界面零卡顿 · 当前版本 **`v2.0.0`**
 
@@ -53,7 +53,11 @@
 - **混沌祭坛三选一实时预估**：打开混沌祭坛卡片直接显示每项奖励的预计整套 DPS 提升与有效生存 EHP 变化（免费升级选项直接标出全身最佳升级目标）。
 - **完整覆盖 105 种精粹**：包括超对称、倒置、伟力、德行等容易算错的特殊精粹，只读分析绝不篡改角色真实数值，单人联机同样精准可靠。
 
-![升级顾问：零成本换槽 + 7 步梦尘预算方案 + 实战校准排行实机截图](about/screenshots/03_upgrade_advisor.png)
+![升级顾问：零成本换槽 + 精确双层背包梦尘规划 + 实战校准排行实机截图](about/screenshots/03_upgrade_advisor.png)
+
+打开**混沌祭坛三选一**（以及腐化混沌祭坛）时，卡片也会直接贴出每项奖励的实测校准整套 DPS 提升与有效生存 EHP 变化：
+
+![混沌祭坛三选一实时收益与有效生存 EHP 预测实机截图](about/screenshots/06_chaos_shrine_3pick1.png)
 
 > 小提示：升级其中一个记忆或精粹时，**不会**把其他技能已经打出来的实战记录清零；还没实战样本的新技能会先标注「理论预估」，打完怪后自动切换为「实战校准」。
 
@@ -77,7 +81,7 @@
 - **`[自伤]` 橙色高亮标记**：像金光爆炸这类会反噬扣血的技能会专门用橙色 **`[自伤]`** 标出，再也不会错怪怪物。
 - **5 秒死因回放 & Boss 击杀耗时**：不幸倒地或阵亡时自动保存倒地前 **5 秒**的全部承伤流水，精准复盘致命一击；遭遇战历史同步记录每场 Boss 击杀耗时（TTK）。
 
-![生存与支援面板：治疗护盾、承伤减免、怪物招式与自伤橙色标记实机截图](about/screenshots/06_support_and_taken.png)
+![生存与支援面板：治疗护盾、承伤减免、怪物招式与自伤橙色标记实机截图](about/screenshots/07_support_and_taken.png)
 
 ---
 
@@ -91,17 +95,21 @@
 
 ---
 
-## 13 国官方语言一键切换 & 联机零负担
+## 3 档渐进体验、10 项提示自由开关与 13 国官方语言
+
+内置 **`L1 入门精简 / L2 标准进阶 / L3 硬核全量`** 三档渐进式体验预设与 **10 项提示独立勾选开关**（支持一键全部开启/关闭，并可单独微调悬浮窗提示深度），新手清爽不嫌乱、老手细节看个够；默认热键 `F6` / `F7` 与存档管理器（`梦痕档案 / Dreamtrace`）完全错开不冲突。
+
+![设置页：3 档渐进体验预设、10 项提示自由开关与可折叠高级设置实机截图](about/screenshots/08_settings_3tier_10hints.png)
 
 内置全部 **13 种《梦之形》官方语言**（`简体中文` / `繁體中文` / `English` / `日本語` / `한국어` / `Русский` / `Deutsch` / `Français` / `Español` / `Italiano` / `Português` / `Polski` / `Türkçe`），默认自动跟随游戏语言。
 
 在 **`F7` → 设置** 点击语言按钮即可弹出 **13 国语言 3 列网格选择器**，点选立刻生效、无需重启；同页可随时调节工作台字号、HUD 宽度/透明度、脱战淡化、快捷键录制以及 **`F6` 双击确认防误触**。
 
-![设置页与 13 国官方语言网格选择器实机截图](about/screenshots/07_language_picker_13_locales.png)
+![设置页与 13 国官方语言网格选择器实机截图](about/screenshots/09_language_picker_13_locales.png)
 
 非中文语种（俄语西里尔字母、日韩、欧陆拉丁语系等）全部针对字体与布局做了完整适配，清爽不裁切：
 
-![俄语界面完整渲染实机截图](about/screenshots/08_multilang_ruRU.png)
+![俄语界面完整渲染实机截图](about/screenshots/10_multilang_ruRU.png)
 
 想微调某句翻译？在 `<persistentDataPath>/ShapeOfDreamsSkillControl/Localization/<语言代码>.json`（例如 `en-US.json`）放入键值对 JSON，点设置页的 **「重载语言包」** 即可热加载。
 
@@ -128,7 +136,7 @@
 
 Standing at an Upgrade Well wondering where to spend Dream Dust? Unsure whether to merge or dismantle a duplicate ground Essence? Tired of mystery deaths or auto-cast wasting heals on full-HP allies?
 
-**Skill Control & Combat Insight (`v2.0.0`)** is your in-run **Combat Insight + Build Advisor + Smart AutoCast** companion — covering all **105 Essences** and all **13 official languages** directly inside the native UI.
+**DreamMeter · 梦境战策 (`v2.0.0`)** is your in-run **DPS Meter + Build Advisor + Smart AutoCast** companion — covering all **105 Essences**, **3 progressive experience tiers + 10 independent hint switches**, **Chaos Altar 3-choice previews**, and all **13 official languages** directly inside the native UI.
 
 - **3-Second Quick Start**: (1) Fight & glance at the top-right HUD (click-through when locked, click any row to inspect, optional out-of-combat auto-fade, Minimal Mode pinned `#1` reminder); (2) Hover Shrines, Shops & Ground Drops for `#1` badges, Dust/Gold value, best sockets, live drag-equip preview, and **Merge vs. Dismantle** comparisons; (3) Press **`F7`** (or use the `Esc` Pause Menu) for the full workbench.
 - **5 Player Highlights**:
@@ -144,11 +152,11 @@ Standing at an Upgrade Well wondering where to spend Dream Dust? Unsure whether 
 ## 开发者本地校验、测试与构建
 
 ```powershell
-# 运行全部 v2.0.0 单元测试与本地化校验（314 条词条 × 13 语种）
+# 运行全部 v2.0.0 单元测试与本地化校验（373 条词条 × 13 语种）
 powershell -NoProfile -ExecutionPolicy Bypass -File .\mods\skill-control\tests\run-tests.ps1
 
-# 单独校验 314 条多语言词条（13 语种零缺失、零占位符错配）
-powershell -NoProfile -ExecutionPolicy Bypass -File .\mods\skill-control\scripts\check-localization.ps1
+# 单独校验 373 条多语言词条（13 语种零缺失、零占位符错配、零孤儿）
+powershell -NoProfile -ExecutionPolicy Bypass -File .\mods\skill-control\scripts\check-localization.ps1 -StrictOrphans
 
 # 构建整个仓库全部 Mod
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-all.ps1
