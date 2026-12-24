@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using System.Reflection.Emit;
 using HarmonyLib;
+using Mirror;
 
 namespace ShapeOfDreamsSkillControl
 {
@@ -103,6 +104,19 @@ namespace ShapeOfDreamsSkillControl
         }
     }
 
+    [HarmonyPatch(typeof(DamageData), "SetActor", new[] { typeof(Actor) })]
+    internal static class DamageDataSetActorPatch
+    {
+        private static void Prefix(ref DamageData __instance, Actor __0)
+        {
+            Actor oldActor = __instance.actor;
+            if (oldActor != null && __0 != null && !ReferenceEquals(oldActor, __0))
+            {
+                TelemetryRuntime.TransferCreatedScaling(oldActor, __0, __instance.originalAmount);
+            }
+        }
+    }
+
     [HarmonyPatch(typeof(Actor), "InvokeOnDealDamage", new[] { typeof(EventInfoDamage) })]
     internal static class DealDamageEventPatch
     {
@@ -123,6 +137,19 @@ namespace ShapeOfDreamsSkillControl
         private static void Prefix(Actor __instance, ElementalType __0, Entity __1, int __2)
         {
             TelemetryRuntime.RecordElementalApplication(__instance, __0, __1, __2);
+        }
+    }
+
+    [HarmonyPatch(typeof(StackedStatusEffect), "ResetDecayTimer")]
+    internal static class ElementalResetDecayTimerPatch
+    {
+        private static void Postfix(StackedStatusEffect __instance)
+        {
+            Se_Elm_Fire fire = __instance as Se_Elm_Fire;
+            if (fire != null)
+            {
+                TelemetryRuntime.RefreshElementalApplicatorExpiry(fire);
+            }
         }
     }
 
@@ -314,7 +341,7 @@ namespace ShapeOfDreamsSkillControl
             }
             ScalingValue sv = new ScalingValue();
             sv.adFactor = 1f;
-            __state = TelemetryRuntime.BeginScalingCapture(__instance, sv, __0, 1, __4);
+            __state = TelemetryRuntime.BeginScalingCapture(__instance, sv, __0, 1, __4, true);
         }
 
         private static Exception Finalizer(Exception __exception, ScalingCapture __state)
@@ -393,7 +420,7 @@ namespace ShapeOfDreamsSkillControl
                 if (SameScaling(__0, frost.damageRatio))
                 {
                     float maxHp = __instance.owner.Status != null ? __instance.owner.Status.maxHealth : 1f;
-                    TelemetryRuntime.RecordGemBypassScaling(__instance, __0, __instance.owner, __instance.effectiveLevel, maxHp, __result * maxHp, false);
+                    TelemetryRuntime.RecordGemBypassScaling(__instance, __0, __instance.owner, __instance.effectiveLevel, 1f, __result * maxHp, false, true);
                 }
             }
         }
@@ -436,6 +463,57 @@ namespace ShapeOfDreamsSkillControl
         }
     }
 
+    [HarmonyPatch]
+    internal static class NativeShieldEventScopePatch
+    {
+        private static IEnumerable<MethodBase> TargetMethods()
+        {
+            MethodInfo doShield = AccessTools.Method(
+                typeof(StatusEffect),
+                "DoShield",
+                new[] { typeof(float), typeof(Action<EventInfoDamageNegatedByShield>) });
+            if (doShield != null) yield return doShield;
+
+            MethodInfo addAmount = AccessTools.Method(
+                typeof(ShieldEffect),
+                "AddAmount",
+                new[] { typeof(float), typeof(float), typeof(bool), typeof(ReactionChain) });
+            if (addAmount != null) yield return addAmount;
+        }
+
+        private static void Prefix()
+        {
+            TelemetryRuntime.EnterNativeShieldEvent();
+        }
+
+        private static Exception Finalizer(Exception __exception)
+        {
+            TelemetryRuntime.ExitNativeShieldEvent();
+            return __exception;
+        }
+    }
+
+    [HarmonyPatch]
+    internal static class ShieldEffectSetAmountPatch
+    {
+        private static MethodBase TargetMethod()
+        {
+            return AccessTools.PropertySetter(typeof(ShieldEffect), "amount");
+        }
+
+        private static void Prefix(ShieldEffect __instance, float __0)
+        {
+            if (!NetworkServer.active || __instance == null || TelemetryRuntime.InNativeShieldEvent) return;
+            if (float.IsNaN(__0) || float.IsInfinity(__0)) return;
+            float delta = __0 - __instance.amount;
+            if (delta <= 0.001f || float.IsNaN(delta) || float.IsInfinity(delta)) return;
+            StatusEffect parentSe = __instance.parent;
+            Entity victim = __instance.victim;
+            if (parentSe == null || victim == null) return;
+            TelemetryRuntime.CompleteDirectShield(parentSe, victim, delta);
+        }
+    }
+
     [HarmonyPatch(typeof(GameManager), "OnStart")]
     internal static class RunStartedPatch
     {
@@ -463,6 +541,69 @@ namespace ShapeOfDreamsSkillControl
         {
             ShapeOfDreamsSkillControl mod = ShapeOfDreamsSkillControl.Instance;
             if (mod != null) mod.NotifyRoomLoaded();
+        }
+    }
+
+    [HarmonyPatch]
+    internal static class HeroSkillSwapGuardPatch
+    {
+        private static IEnumerable<MethodBase> TargetMethods()
+        {
+            MethodInfo swapGem = AccessTools.Method(
+                typeof(HeroSkill),
+                "UserCode_CmdSwapSlotGem_Internal__GemLocation__GemLocation",
+                new[] { typeof(GemLocation), typeof(GemLocation) });
+            if (swapGem != null) yield return swapGem;
+
+            MethodInfo swapSkill = AccessTools.Method(
+                typeof(HeroSkill),
+                "UserCode_CmdSwapSlotSkill_Internal__HeroSkillLocation__HeroSkillLocation",
+                new[] { typeof(HeroSkillLocation), typeof(HeroSkillLocation) });
+            if (swapSkill != null) yield return swapSkill;
+        }
+
+        private static void Prefix()
+        {
+            TelemetryRuntime.BeginLoadoutSwap();
+        }
+
+        private static Exception Finalizer(Exception __exception, HeroSkill __instance)
+        {
+            Hero hero = __instance != null ? (__instance.entity as Hero) : null;
+            TelemetryRuntime.EndLoadoutSwap(hero);
+            return __exception;
+        }
+    }
+
+    [HarmonyPatch]
+    internal static class HeroSkillClientLoadoutPatch
+    {
+        private static IEnumerable<MethodBase> TargetMethods()
+        {
+            MethodInfo m1 = AccessTools.Method(typeof(HeroSkill), "UserCode_RpcInvokeOnGemEquip__Gem", new[] { typeof(Gem) });
+            if (m1 != null) yield return m1;
+            MethodInfo m2 = AccessTools.Method(typeof(HeroSkill), "UserCode_RpcInvokeOnGemUnequip__Gem", new[] { typeof(Gem) });
+            if (m2 != null) yield return m2;
+            MethodInfo m3 = AccessTools.Method(typeof(HeroSkill), "UserCode_RpcInvokeOnGemSwap__GemLocation__GemLocation", new[] { typeof(GemLocation), typeof(GemLocation) });
+            if (m3 != null) yield return m3;
+            MethodInfo m4 = AccessTools.Method(typeof(HeroSkill), "UserCode_RpcInvokeOnSkillEquip__SkillTrigger", new[] { typeof(SkillTrigger) });
+            if (m4 != null) yield return m4;
+            MethodInfo m5 = AccessTools.Method(typeof(HeroSkill), "UserCode_RpcInvokeOnSkillUnequip__SkillTrigger", new[] { typeof(SkillTrigger) });
+            if (m5 != null) yield return m5;
+            MethodInfo m6 = AccessTools.Method(typeof(HeroSkill), "UserCode_RpcInvokeOnSkillSwap__HeroSkillLocation__HeroSkillLocation", new[] { typeof(HeroSkillLocation), typeof(HeroSkillLocation) });
+            if (m6 != null) yield return m6;
+        }
+
+        private static void Postfix(HeroSkill __instance)
+        {
+            if (NetworkServer.active || __instance == null) return;
+            ShapeOfDreamsSkillControl mod = ShapeOfDreamsSkillControl.Instance;
+            if (mod == null || mod.Combat == null) return;
+            Hero hero = __instance.entity as Hero;
+            if (hero != null)
+            {
+                mod.Combat.NotifyLoadoutChanged(hero);
+            }
         }
     }
 
@@ -508,7 +649,31 @@ namespace ShapeOfDreamsSkillControl
                     }
                 }
             }
+            if (TelemetryRuntime.IsInLoadoutSwap)
+            {
+                TelemetryRuntime.MarkDeferredLoadoutChange(hero);
+                return;
+            }
             mod.Combat.NotifyLoadoutChanged(hero);
+        }
+    }
+}
+
+namespace ShapeOfDreamsSkillControl.Telemetry
+{
+    internal static class TelemetryExtraPatches
+    {
+        public static Type[] GetPatchTypes()
+        {
+            return new Type[]
+            {
+                typeof(DamageDataSetActorPatch),
+                typeof(NativeShieldEventScopePatch),
+                typeof(ShieldEffectSetAmountPatch),
+                typeof(HeroSkillSwapGuardPatch),
+                typeof(HeroSkillClientLoadoutPatch),
+                typeof(ElementalResetDecayTimerPatch),
+            };
         }
     }
 }

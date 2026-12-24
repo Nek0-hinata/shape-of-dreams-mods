@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using Mirror;
 using UnityEngine;
 
@@ -9,6 +10,9 @@ namespace ShapeOfDreamsSkillControl
     {
         public Actor Owner;
         public ScalingVector Scaling;
+        public bool Consumed;
+        public bool RequireEmptyChain;
+        public int EntryFrameDepth;
     }
 
     internal sealed class DamageTraceFrame
@@ -30,6 +34,7 @@ namespace ShapeOfDreamsSkillControl
         public bool DefenseCaptured;
         public bool BlockedByImmunity;
         public bool Resolved;
+        public Gem MatchedBypassGem;
         public ScalingVector Scaling;
         public readonly List<ProcessorStep> Steps = new List<ProcessorStep>();
 
@@ -52,6 +57,7 @@ namespace ShapeOfDreamsSkillControl
             DefenseCaptured = false;
             BlockedByImmunity = false;
             Resolved = false;
+            MatchedBypassGem = null;
             Scaling = default(ScalingVector);
             Steps.Clear();
         }
@@ -104,6 +110,10 @@ namespace ShapeOfDreamsSkillControl
         private const float ElementalApplicatorExpirySeconds = 15f;
         private const int MaxElementalApplicators = 256;
 
+        private static readonly FieldInfo SoulKillerDmgFactorField = typeof(Ai_L_SoulKiller_Soul).GetField(
+            "dmgFactor",
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+
         [ThreadStatic]
         private static Stack<DamageTraceFrame> _frames;
 
@@ -134,11 +144,63 @@ namespace ShapeOfDreamsSkillControl
         [ThreadStatic]
         private static int _gemBypassCursor;
 
+        [ThreadStatic]
+        private static int _nativeShieldEventDepth;
+
+        [ThreadStatic]
+        private static int _loadoutSwapDepth;
+
+        [ThreadStatic]
+        private static Hero _deferredSwapHero;
+
         private static readonly Dictionary<long, ElementalApplicatorEntry> _elementalApplicators =
             new Dictionary<long, ElementalApplicatorEntry>();
 
         private static CombatLedger _ledger;
         private static Func<ModConfig> _config;
+
+        public static bool InNativeShieldEvent
+        {
+            get { return _nativeShieldEventDepth > 0; }
+        }
+
+        public static bool IsInLoadoutSwap
+        {
+            get { return _loadoutSwapDepth > 0; }
+        }
+
+        public static void EnterNativeShieldEvent()
+        {
+            _nativeShieldEventDepth++;
+        }
+
+        public static void ExitNativeShieldEvent()
+        {
+            if (_nativeShieldEventDepth > 0) _nativeShieldEventDepth--;
+        }
+
+        public static void BeginLoadoutSwap()
+        {
+            _loadoutSwapDepth++;
+        }
+
+        public static void MarkDeferredLoadoutChange(Hero hero)
+        {
+            if (hero != null) _deferredSwapHero = hero;
+        }
+
+        public static void EndLoadoutSwap(Hero swapHero)
+        {
+            if (_loadoutSwapDepth > 0) _loadoutSwapDepth--;
+            if (_loadoutSwapDepth > 0) return;
+
+            Hero target = swapHero != null ? swapHero : _deferredSwapHero;
+            _deferredSwapHero = null;
+            if (target != null && _ledger != null)
+            {
+                _ledger.NotifyLoadoutChanged(target);
+            }
+        }
 
         public static void Initialize(CombatLedger ledger, Func<ModConfig> config)
         {
@@ -154,6 +216,9 @@ namespace ShapeOfDreamsSkillControl
             _originRingCursor = 0;
             _gemBypassRing = null;
             _gemBypassCursor = 0;
+            _nativeShieldEventDepth = 0;
+            _loadoutSwapDepth = 0;
+            _deferredSwapHero = null;
             _elementalApplicators.Clear();
             IdentityResolver.ClearCaches();
         }
@@ -169,6 +234,9 @@ namespace ShapeOfDreamsSkillControl
             _scalingRing = null;
             _originRing = null;
             _gemBypassRing = null;
+            _nativeShieldEventDepth = 0;
+            _loadoutSwapDepth = 0;
+            _deferredSwapHero = null;
             _elementalApplicators.Clear();
             IdentityResolver.ClearCaches();
         }
@@ -185,6 +253,61 @@ namespace ShapeOfDreamsSkillControl
 
             DewPlayer player = IdentityResolver.ResolvePlayer(actor);
             if (player == null) return;
+
+            uint netId;
+            try { netId = victim.persistentNetId; } catch { return; }
+            if (netId == 0) return;
+
+            float now = Time.time;
+            long mapKey = ((long)netId << 8) | ((uint)type & 0xFFu);
+            string newPlayerKey = IdentityResolver.PlayerKey(player);
+
+            // Mirror Actor::ApplyElemental IL: existing ElementalStatusEffect only transfers parentActor
+            // when newAmp > existing.ampAmount. Never let a lower/equal-amp co-op teammate overwrite ownership.
+            try
+            {
+                if (victim.Status != null)
+                {
+                    Type seType = ResolveElementalStatusType(type);
+                    StatusEffect existingStatus;
+                    if (seType != null && victim.Status.TryGetStatusEffect(seType, out existingStatus))
+                    {
+                        ElementalStatusEffect existingElm = existingStatus as ElementalStatusEffect;
+                        if (existingElm != null)
+                        {
+                            Entity srcEntity = ResolveNonSummonSourceEntity(actor);
+                            float newAmp = (srcEntity != null && srcEntity.Status != null)
+                                ? srcEntity.Status.GetElementalAmp(type)
+                                : 0f;
+                            if (newAmp <= existingElm.ampAmount)
+                            {
+                                ElementalApplicatorEntry prev;
+                                if (_elementalApplicators.TryGetValue(mapKey, out prev))
+                                {
+                                    if (!string.Equals(prev.PlayerKey, newPlayerKey, StringComparison.Ordinal))
+                                    {
+                                        prev.GameTime = now;
+                                        _elementalApplicators[mapKey] = prev;
+                                        return;
+                                    }
+                                }
+                                else
+                                {
+                                    DewPlayer existingOwner = IdentityResolver.ResolvePlayer(existingElm);
+                                    if (existingOwner != null
+                                        && !string.Equals(IdentityResolver.PlayerKey(existingOwner), newPlayerKey, StringComparison.Ordinal))
+                                    {
+                                        return;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            catch
+            {
+            }
 
             SkillTrigger skill = IdentityResolver.FindActor<SkillTrigger>(actor);
             if (skill == null)
@@ -228,25 +351,42 @@ namespace ShapeOfDreamsSkillControl
 
             if (rootSlot == SkillSlotIds.Unknown) return;
 
-            uint netId;
-            try { netId = victim.persistentNetId; } catch { return; }
-            if (netId == 0) return;
-
-            float now = Time.time;
             if (_elementalApplicators.Count >= MaxElementalApplicators)
             {
                 PruneElementalApplicators(now);
             }
 
-            long mapKey = ((long)netId << 8) | ((uint)type & 0xFFu);
             ElementalApplicatorEntry entry = new ElementalApplicatorEntry();
-            entry.PlayerKey = IdentityResolver.PlayerKey(player);
+            entry.PlayerKey = newPlayerKey;
             entry.RootSkillKey = rootKey;
             entry.RootSkillName = rootName;
             entry.RootSkillConfigIndex = rootConfigIndex;
             entry.RootSkillSlot = rootSlot;
             entry.GameTime = now;
             _elementalApplicators[mapKey] = entry;
+        }
+
+        public static void RefreshElementalApplicatorExpiry(ElementalStatusEffect status)
+        {
+            if (GetEnabledConfig() == null || !NetworkServer.active || status == null || _elementalApplicators.Count == 0) return;
+            Entity victim;
+            try { victim = status.victim; } catch { return; }
+            if (victim == null) return;
+
+            int elemCode = ResolveElementalCode(status);
+            if (elemCode < 0) return;
+
+            uint netId;
+            try { netId = victim.persistentNetId; } catch { return; }
+            if (netId == 0) return;
+
+            long mapKey = ((long)netId << 8) | ((uint)elemCode & 0xFFu);
+            ElementalApplicatorEntry entry;
+            if (_elementalApplicators.TryGetValue(mapKey, out entry))
+            {
+                entry.GameTime = Time.time;
+                _elementalApplicators[mapKey] = entry;
+            }
         }
 
         internal static bool TryGetElementalApplicator(
@@ -265,12 +405,7 @@ namespace ShapeOfDreamsSkillControl
             rootSkillSlot = SkillSlotIds.Unknown;
             if (victim == null || status == null || _elementalApplicators.Count == 0) return false;
 
-            int elemCode = -1;
-            string name = status.GetType().Name;
-            if (name == "Se_Elm_Fire") elemCode = (int)ElementalType.Fire;
-            else if (name == "Se_Elm_Cold") elemCode = (int)ElementalType.Cold;
-            else if (name == "Se_Elm_Light") elemCode = (int)ElementalType.Light;
-            else if (name == "Se_Elm_Dark") elemCode = (int)ElementalType.Dark;
+            int elemCode = ResolveElementalCode(status);
             if (elemCode < 0) return false;
 
             uint netId;
@@ -292,6 +427,40 @@ namespace ShapeOfDreamsSkillControl
             rootSkillConfigIndex = entry.RootSkillConfigIndex;
             rootSkillSlot = entry.RootSkillSlot;
             return true;
+        }
+
+        private static int ResolveElementalCode(StatusEffect status)
+        {
+            if (status == null) return -1;
+            string name = status.GetType().Name;
+            if (name == "Se_Elm_Fire") return (int)ElementalType.Fire;
+            if (name == "Se_Elm_Cold") return (int)ElementalType.Cold;
+            if (name == "Se_Elm_Light") return (int)ElementalType.Light;
+            if (name == "Se_Elm_Dark") return (int)ElementalType.Dark;
+            return -1;
+        }
+
+        private static Type ResolveElementalStatusType(ElementalType type)
+        {
+            if (type == ElementalType.Fire) return typeof(Se_Elm_Fire);
+            if (type == ElementalType.Cold) return typeof(Se_Elm_Cold);
+            if (type == ElementalType.Light) return typeof(Se_Elm_Light);
+            if (type == ElementalType.Dark) return typeof(Se_Elm_Dark);
+            return null;
+        }
+
+        private static Entity ResolveNonSummonSourceEntity(Actor actor)
+        {
+            if (actor == null) return null;
+            Entity ent = actor as Entity;
+            if (ent == null) ent = actor.firstEntity;
+            while (ent is Summon)
+            {
+                Entity parent = ent.FindFirstAncestorOfType<Entity>();
+                if (parent == null) break;
+                ent = parent;
+            }
+            return ent;
         }
 
         private static void PruneElementalApplicators(float now)
@@ -343,7 +512,7 @@ namespace ShapeOfDreamsSkillControl
             _originRingCursor = (idx + 1) % OriginRingSize;
             ring[idx].Actor = actor;
             ring[idx].Frame = Time.frameCount;
-            ring[idx].Amount = Math.Max(0f, originalAmount);
+            ring[idx].Amount = SanitizeNonNegative(originalAmount);
             ring[idx].Used = false;
         }
 
@@ -352,7 +521,7 @@ namespace ShapeOfDreamsSkillControl
             OriginMarkEntry[] ring = _originRing;
             if (ring == null) return false;
             int frame = Time.frameCount;
-            float amt = Math.Max(0f, originalAmount);
+            float amt = SanitizeNonNegative(originalAmount);
             for (int offset = 1; offset <= OriginRingSize; offset++)
             {
                 int idx = (_originRingCursor - offset + OriginRingSize) % OriginRingSize;
@@ -382,6 +551,42 @@ namespace ShapeOfDreamsSkillControl
             ring[idx].Used = false;
         }
 
+        public static void TransferCreatedScaling(Actor oldActor, Actor newActor, float originalAmount)
+        {
+            if (oldActor == null || newActor == null || ReferenceEquals(oldActor, newActor)) return;
+            int frame = Time.frameCount;
+            if (_scalingRing != null)
+            {
+                for (int offset = 1; offset <= ScalingRingSize; offset++)
+                {
+                    int idx = (_scalingRingCursor - offset + ScalingRingSize) % ScalingRingSize;
+                    if (!_scalingRing[idx].Used
+                        && _scalingRing[idx].Frame == frame
+                        && ReferenceEquals(_scalingRing[idx].Actor, oldActor))
+                    {
+                        _scalingRing[idx].Actor = newActor;
+                        break;
+                    }
+                }
+            }
+            if (_originRing != null)
+            {
+                float amt = SanitizeNonNegative(originalAmount);
+                for (int offset = 1; offset <= OriginRingSize; offset++)
+                {
+                    int idx = (_originRingCursor - offset + OriginRingSize) % OriginRingSize;
+                    if (!_originRing[idx].Used
+                        && _originRing[idx].Frame == frame
+                        && ReferenceEquals(_originRing[idx].Actor, oldActor)
+                        && Math.Abs(_originRing[idx].Amount - amt) <= Math.Max(0.01f, amt * 0.01f))
+                    {
+                        _originRing[idx].Actor = newActor;
+                        break;
+                    }
+                }
+            }
+        }
+
         public static void RecordGemBypassScaling(
             Gem gem,
             ScalingValue sv,
@@ -391,16 +596,31 @@ namespace ShapeOfDreamsSkillControl
             float expectedAmount,
             bool persistentMultiHit)
         {
+            RecordGemBypassScaling(gem, sv, statEntity, level, extraMultiplier, expectedAmount, persistentMultiHit, false);
+        }
+
+        public static void RecordGemBypassScaling(
+            Gem gem,
+            ScalingValue sv,
+            Entity statEntity,
+            int level,
+            float extraMultiplier,
+            float expectedAmount,
+            bool persistentMultiHit,
+            bool useMaxHealthScaling)
+        {
             ModConfig cfg = GetEnabledConfig();
-            if (cfg == null || !cfg.TrackFormulaBreakdown || !NetworkServer.active || gem == null) return;
-            ScalingVector vec = ScalingVector.FromScalingValue(sv, statEntity, level, extraMultiplier);
+            if (cfg == null || !NetworkServer.active || gem == null) return;
+            ScalingVector vec = useMaxHealthScaling
+                ? ScalingVector.FromMaxHealthRatioScaling(sv, statEntity, level)
+                : ScalingVector.FromScalingValue(sv, statEntity, level, extraMultiplier);
             if (_gemBypassRing == null) _gemBypassRing = new GemBypassRingEntry[GemBypassRingSize];
             int idx = _gemBypassCursor;
             _gemBypassCursor = (idx + 1) % GemBypassRingSize;
             _gemBypassRing[idx].Gem = gem;
             _gemBypassRing[idx].Frame = Time.frameCount;
             _gemBypassRing[idx].GameTime = Time.time;
-            _gemBypassRing[idx].ExpectedAmount = expectedAmount;
+            _gemBypassRing[idx].ExpectedAmount = SanitizeNonNegative(expectedAmount);
             _gemBypassRing[idx].PersistentMultiHit = persistentMultiHit;
             _gemBypassRing[idx].Used = false;
             _gemBypassRing[idx].Scaling = vec;
@@ -422,11 +642,25 @@ namespace ShapeOfDreamsSkillControl
 
         public static ScalingCapture BeginScalingCapture(Actor owner, ScalingValue sv, Entity statEntity, int level, float extraMultiplier)
         {
+            return BeginScalingCapture(owner, sv, statEntity, level, extraMultiplier, false);
+        }
+
+        public static ScalingCapture BeginScalingCapture(
+            Actor owner,
+            ScalingValue sv,
+            Entity statEntity,
+            int level,
+            float extraMultiplier,
+            bool requireEmptyChain)
+        {
             ModConfig cfg = GetEnabledConfig();
             if (cfg == null || !cfg.TrackFormulaBreakdown || !NetworkServer.active || owner == null) return null;
             ScalingCapture cap = new ScalingCapture();
             cap.Owner = owner;
             cap.Scaling = ScalingVector.FromScalingValue(sv, statEntity, level, extraMultiplier);
+            cap.Consumed = false;
+            cap.RequireEmptyChain = requireEmptyChain;
+            cap.EntryFrameDepth = Frames.Count;
             ScalingCaptures.Push(cap);
             return cap;
         }
@@ -445,6 +679,8 @@ namespace ShapeOfDreamsSkillControl
             if (cfg == null || !NetworkServer.active || victim == null) return null;
             if (EntityCheck.IsNullInactiveDeadOrKnockedOut(victim)) return null;
 
+            bool hasChainActors = IdentityResolver.HasChainActors(chain);
+
             DamageTraceFrame frame = AcquireFrame();
             frame.Dealer = dealer;
             frame.Victim = victim;
@@ -452,16 +688,26 @@ namespace ShapeOfDreamsSkillControl
             frame.EntryData = damage;
             frame.PostProcessData = damage;
             frame.Chain = chain;
-            frame.EntryOriginalAmount = Math.Max(0f, damage.originalAmount);
-            frame.EntryFlat = damage.flatModifier;
-            frame.EntryAmp = damage.amplificationMultiplier;
-            frame.EntryRed = damage.reductionMultiplier;
+            frame.EntryOriginalAmount = SanitizeNonNegative(damage.originalAmount);
+            frame.EntryFlat = IsFinite(damage.flatModifier) ? damage.flatModifier : 0f;
+            frame.EntryAmp = (IsFinite(damage.amplificationMultiplier) && damage.amplificationMultiplier >= 0f) ? damage.amplificationMultiplier : 1f;
+            frame.EntryRed = (IsFinite(damage.reductionMultiplier) && damage.reductionMultiplier >= 0f) ? damage.reductionMultiplier : 1f;
             frame.HasAmountOrigin = ConsumeAmountOrigin(dealer, damage.originalAmount)
-                || (IdentityResolver.HasChainActors(chain) && IdentityResolver.HasModifyFlags(damage));
+                || (hasChainActors && IdentityResolver.HasModifyFlags(damage));
 
+            Gem matchedBypassGem;
+            ScalingVector resolvedScaling = ResolveEntryScaling(
+                dealer,
+                chain,
+                damage,
+                frame.HasAmountOrigin,
+                hasChainActors,
+                cfg.TrackFormulaBreakdown,
+                out matchedBypassGem);
+            frame.MatchedBypassGem = matchedBypassGem;
             if (cfg.TrackFormulaBreakdown)
             {
-                frame.Scaling = ResolveEntryScaling(dealer, chain, damage.originalAmount);
+                frame.Scaling = resolvedScaling;
             }
 
             Frames.Push(frame);
@@ -504,6 +750,7 @@ namespace ShapeOfDreamsSkillControl
             float flat0 = data.flatModifier;
             float amp0 = data.amplificationMultiplier;
             float red0 = data.reductionMultiplier;
+            float sm0 = data.damageToShieldMultiplier;
             float amt0 = data.currentAmount;
             ElementalType? elem0 = data.elemental;
             DamageAttribute attr0 = data.attributes;
@@ -515,6 +762,7 @@ namespace ShapeOfDreamsSkillControl
             float flat1 = data.flatModifier;
             float amp1 = data.amplificationMultiplier;
             float red1 = data.reductionMultiplier;
+            float sm1 = data.damageToShieldMultiplier;
             float amt1 = data.currentAmount;
             ElementalType? elem1 = data.elemental;
             DamageAttribute attr1 = data.attributes;
@@ -524,6 +772,7 @@ namespace ShapeOfDreamsSkillControl
                 || Math.Abs(flat1 - flat0) > 0.0001f
                 || Math.Abs(amp1 - amp0) > 0.0001f
                 || Math.Abs(red1 - red0) > 0.0001f
+                || Math.Abs(sm1 - sm0) > 0.0001f
                 || Math.Abs(amt1 - amt0) > 0.0001f
                 || elem1.HasValue != elem0.HasValue
                 || (elem1.HasValue && elem0.HasValue && elem1.Value != elem0.Value)
@@ -537,8 +786,10 @@ namespace ShapeOfDreamsSkillControl
             int gemInstanceId;
             string gemTypeName;
             bool isGlobal;
+            Type fallbackDeclaringType = processor.Method != null ? processor.Method.DeclaringType : null;
             IdentityResolver.ResolveProcessorSource(
                 processor.Target,
+                fallbackDeclaringType,
                 from,
                 out sourceKey,
                 out sourceName,
@@ -557,6 +808,7 @@ namespace ShapeOfDreamsSkillControl
             step.FlatDelta = flat1 - flat0;
             step.AmpFactor = amp0 > 0.00001f ? (amp1 / amp0) : 1f;
             step.RedFactor = red0 > 0.00001f ? (red1 / red0) : 1f;
+            step.ShieldMultFactor = (sm0 > 0.0001f && sm1 > sm0 + 0.0001f && IsFinite(sm1 / sm0)) ? (sm1 / sm0) : 0f;
             step.BeforeAmount = amt0;
             step.AfterAmount = amt1;
             step.GemInstanceId = gemInstanceId;
@@ -571,9 +823,28 @@ namespace ShapeOfDreamsSkillControl
             if (frame == null || frame.Resolved || !ReferenceEquals(frame.Victim, victim)) return;
             frame.Phase = TracePhase.Defense;
             frame.PostProcessData = data;
-            frame.PreDefenseDamage = Math.Max(0f, data.currentAmount);
-            frame.PostArmorDamage = Math.Max(0f, finalDamage.amount + finalDamage.discardedAmount);
-            frame.ArmorPrevented = Math.Max(0f, frame.PreDefenseDamage - frame.PostArmorDamage);
+
+            float preDefense = SanitizeNonNegative(data.currentAmount);
+            float finalAmt = SanitizeNonNegative(finalDamage.amount);
+            float rawDiscarded = finalDamage.discardedAmount;
+            float postArmor;
+            if (!IsFinite(rawDiscarded) || rawDiscarded < 0f)
+            {
+                // Exact armor == -100f yields 100f / 0f = +Infinity -> discardedAmount = +Infinity.
+                // Clamp safely so non-finite values never poison run/epoch accumulators.
+                postArmor = Math.Max(preDefense, finalAmt);
+            }
+            else
+            {
+                float sum = finalAmt + rawDiscarded;
+                postArmor = IsFinite(sum) ? Math.Max(0f, sum) : Math.Max(preDefense, finalAmt);
+            }
+
+            bool isNoTracking = (data.attributes & DamageAttribute.NoTracking) == DamageAttribute.NoTracking;
+            frame.PreDefenseDamage = preDefense;
+            frame.PostArmorDamage = postArmor;
+            // Se_Curse_Fragility injects 9,999,999 NoTracking execute without IgnoreArmor; never report ~3M fake armor mitigation.
+            frame.ArmorPrevented = isNoTracking ? 0f : Math.Max(0f, preDefense - postArmor);
             frame.DefenseCaptured = true;
             frame.BlockedByImmunity = PredictImmunity(data, victim);
         }
@@ -583,13 +854,27 @@ namespace ShapeOfDreamsSkillControl
             if (GetEnabledConfig() == null || !NetworkServer.active) return;
 
             DamageTraceFrame frame = FindFrame(info.actor, info.victim);
-            float effective = Math.Max(0f, info.damage.amount);
-            float shield = Math.Min(effective, Math.Max(0f, info.negatedAmountByShield));
+            float effective = SanitizeNonNegative(info.damage.amount);
+            float shield = Math.Min(effective, SanitizeNonNegative(info.negatedAmountByShield));
             float health = Math.Max(0f, effective - shield);
             bool shieldOnly = (info.damage.attributes & DamageAttribute.DamageShieldOnly) == DamageAttribute.DamageShieldOnly;
-            float overkill = shieldOnly ? 0f : Math.Max(0f, info.damage.discardedAmount);
-            float preDefense = frame != null && frame.DefenseCaptured ? frame.PreDefenseDamage : effective + overkill;
-            float postArmor = frame != null && frame.DefenseCaptured ? frame.PostArmorDamage : effective + overkill;
+            float rawOverkill = shieldOnly ? 0f : info.damage.discardedAmount;
+            float overkill = SanitizeNonNegative(rawOverkill);
+            float rawPreDefense = frame != null && frame.DefenseCaptured ? SanitizeNonNegative(frame.PreDefenseDamage) : SanitizeNonNegative(effective + overkill);
+            float rawPostArmor = frame != null && frame.DefenseCaptured ? SanitizeNonNegative(frame.PostArmorDamage) : SanitizeNonNegative(effective + overkill);
+            // When damageToShieldMultiplier > 1f (Ai_C_DarkSpear, Se_Star_D_ShieldDamageAmp), Actor::DealDamage
+            // sets finalDamage.amount = remainingHp + negatedByShield, which can exceed pre-shield PostArmorDamage.
+            float postArmor = Math.Max(rawPostArmor, effective);
+
+            DamageAttribute attrs = info.damage.attributes;
+            if (frame != null
+                && (attrs & DamageAttribute.IsCrit) == DamageAttribute.IsCrit
+                && (frame.EntryData.attributes & DamageAttribute.IsCrit) != DamageAttribute.IsCrit)
+            {
+                // Processor-added IsCrit (Se_Elm_Light/Dark, Gem_E_Umbra, Gem_U_EternalFlame, etc.)
+                // is visual floating-text styling only with no crit multiplier; do not inflate CritRate.
+                attrs &= ~DamageAttribute.IsCrit;
+            }
 
             TelemetryDamageEvent ev = AcquireEvent();
             try
@@ -599,33 +884,34 @@ namespace ShapeOfDreamsSkillControl
                     info.actor,
                     info.chain,
                     frame != null && frame.HasAmountOrigin,
-                    info.victim);
+                    info.victim,
+                    frame != null ? frame.MatchedBypassGem : null);
                 ev.DamageType = DamageTypeName(info.damage.type);
                 ev.Element = ElementName(info.damage.elemental);
-                ev.Attributes = info.damage.attributes;
-                ev.EntryOriginalAmount = frame == null ? preDefense : frame.EntryOriginalAmount;
-                ev.EntryFlat = frame == null ? 0f : frame.EntryFlat;
-                ev.EntryAmp = frame == null ? 1f : frame.EntryAmp;
-                ev.EntryRed = frame == null ? 1f : frame.EntryRed;
-                ev.PreDefenseDamage = preDefense;
+                ev.Attributes = attrs;
+                ev.EntryOriginalAmount = frame == null ? rawPreDefense : SanitizeNonNegative(frame.EntryOriginalAmount);
+                ev.EntryFlat = frame == null ? 0f : (IsFinite(frame.EntryFlat) ? frame.EntryFlat : 0f);
+                ev.EntryAmp = frame == null ? 1f : ((IsFinite(frame.EntryAmp) && frame.EntryAmp >= 0f) ? frame.EntryAmp : 1f);
+                ev.EntryRed = frame == null ? 1f : ((IsFinite(frame.EntryRed) && frame.EntryRed >= 0f) ? frame.EntryRed : 1f);
+                ev.PreDefenseDamage = rawPreDefense;
                 ev.PostArmorDamage = postArmor;
                 ev.EffectiveDamage = effective;
                 ev.HealthDamage = health;
                 ev.ShieldDamage = shield;
                 ev.OverkillDamage = overkill;
-                ev.ArmorPrevented = frame == null ? 0f : frame.ArmorPrevented;
+                ev.ArmorPrevented = ev.IsNoTracking ? 0f : SanitizeNonNegative(frame == null ? 0f : frame.ArmorPrevented);
                 try
                 {
                     if (info.victim != null && info.victim.Status != null)
                     {
-                        ev.VictimHpAfter = Math.Max(0f, info.victim.Status.currentHealth);
+                        ev.VictimHpAfter = SanitizeNonNegative(info.victim.Status.currentHealth);
                     }
                 }
                 catch { }
                 if (frame != null)
                 {
                     ev.Scaling = frame.Scaling;
-                    ev.Steps.AddRange(frame.Steps);
+                    CopyAndRealizeSteps(frame.Steps, ev.Steps, rawPostArmor, effective);
                     frame.Resolved = true;
                 }
                 PopulateClassification(ev, info.actor, info.victim);
@@ -634,6 +920,49 @@ namespace ShapeOfDreamsSkillControl
             finally
             {
                 ReleaseEvent(ev);
+            }
+        }
+
+        private static void CopyAndRealizeSteps(List<ProcessorStep> src, List<ProcessorStep> dst, float rawPostArmor, float effective)
+        {
+            if (src == null || src.Count == 0) return;
+
+            bool hasShieldBonus = effective > rawPostArmor + 0.001f && rawPostArmor > 0.001f;
+            double totalLogWeight = 0.0;
+            int shieldStepCount = 0;
+            if (hasShieldBonus)
+            {
+                for (int i = 0; i < src.Count; i++)
+                {
+                    float sm = src[i].ShieldMultFactor;
+                    if (sm > 1.0001f && IsFinite(sm))
+                    {
+                        totalLogWeight += Math.Log(sm);
+                        shieldStepCount++;
+                    }
+                }
+            }
+
+            double realizedLog = (hasShieldBonus && shieldStepCount > 0) ? Math.Log(effective / rawPostArmor) : 0.0;
+            for (int i = 0; i < src.Count; i++)
+            {
+                ProcessorStep step = src[i];
+                if (step.ShieldMultFactor > 0f)
+                {
+                    if (hasShieldBonus && shieldStepCount > 0 && step.ShieldMultFactor > 1.0001f && IsFinite(step.ShieldMultFactor))
+                    {
+                        double frac = totalLogWeight > 0.000001 ? (Math.Log(step.ShieldMultFactor) / totalLogWeight) : (1.0 / shieldStepCount);
+                        double realized = Math.Exp(realizedLog * frac);
+                        step.ShieldMultFactor = (!double.IsNaN(realized) && !double.IsInfinity(realized) && realized > 1.0001)
+                            ? (float)realized
+                            : 0f;
+                    }
+                    else
+                    {
+                        step.ShieldMultFactor = 0f;
+                    }
+                }
+                dst.Add(step);
             }
         }
 
@@ -676,8 +1005,8 @@ namespace ShapeOfDreamsSkillControl
             ev.TargetPlayerName = targetPlayer == null ? string.Empty : IdentityResolver.SafePlayerName(targetPlayer);
             ev.IsSelfHeal = healerPlayer != null && targetPlayer != null && healerPlayer == targetPlayer;
             ev.IsCrit = info.isCrit;
-            ev.EffectiveAmount = Math.Max(0f, info.amount);
-            ev.OverhealAmount = Math.Max(0f, info.discardedAmount);
+            ev.EffectiveAmount = SanitizeNonNegative(info.amount);
+            ev.OverhealAmount = SanitizeNonNegative(info.discardedAmount);
             _ledger.RecordHeal(ev);
         }
 
@@ -688,7 +1017,7 @@ namespace ShapeOfDreamsSkillControl
             DewPlayer targetPlayer = (info.target is Hero) ? IdentityResolver.AsHumanPlayer(info.target.owner) : null;
             if (casterPlayer == null && targetPlayer == null) return;
 
-            float granted = Math.Max(0f, info.finalAmount);
+            float granted = SanitizeNonNegative(info.finalAmount);
             if (granted <= 0f) return;
 
             TelemetryShieldEvent ev = new TelemetryShieldEvent();
@@ -702,25 +1031,46 @@ namespace ShapeOfDreamsSkillControl
             _ledger.RecordShield(ev);
         }
 
+        public static void CompleteDirectShield(StatusEffect statusEffect, Entity target, float grantedDelta)
+        {
+            if (GetEnabledConfig() == null || !NetworkServer.active || statusEffect == null || target == null) return;
+            float granted = SanitizeNonNegative(grantedDelta);
+            if (granted <= 0.001f) return;
+
+            DewPlayer casterPlayer = IdentityResolver.ResolvePlayer(statusEffect);
+            DewPlayer targetPlayer = (target is Hero) ? IdentityResolver.AsHumanPlayer(target.owner) : null;
+            if (casterPlayer == null && targetPlayer == null) return;
+
+            TelemetryShieldEvent ev = new TelemetryShieldEvent();
+            ev.GameTime = Time.time;
+            ev.Source = IdentityResolver.Resolve(statusEffect, default(ReactionChain), false, target);
+            ev.CasterIsPlayer = casterPlayer != null;
+            ev.TargetIsPlayer = targetPlayer != null;
+            ev.TargetPlayerKey = targetPlayer == null ? string.Empty : IdentityResolver.PlayerKey(targetPlayer);
+            ev.TargetPlayerName = targetPlayer == null ? string.Empty : IdentityResolver.SafePlayerName(targetPlayer);
+            ev.GrantedAmount = granted;
+            _ledger.RecordShield(ev);
+        }
+
         private static void RecordImmune(DamageTraceFrame frame)
         {
-            float prevented = frame.DefenseCaptured ? frame.PostArmorDamage : frame.EntryOriginalAmount;
+            float prevented = SanitizeNonNegative(frame.DefenseCaptured ? frame.PostArmorDamage : frame.EntryOriginalAmount);
             DamageData post = frame.DefenseCaptured ? frame.PostProcessData : frame.EntryData;
             TelemetryDamageEvent ev = AcquireEvent();
             try
             {
                 ev.GameTime = Time.time;
-                ev.Source = IdentityResolver.Resolve(frame.Dealer, frame.Chain, frame.HasAmountOrigin, frame.Victim);
+                ev.Source = IdentityResolver.Resolve(frame.Dealer, frame.Chain, frame.HasAmountOrigin, frame.Victim, frame.MatchedBypassGem);
                 ev.DamageType = DamageTypeName(post.source);
                 ev.Element = ElementName(post.elemental);
                 ev.Attributes = post.attributes;
-                ev.EntryOriginalAmount = frame.EntryOriginalAmount;
-                ev.EntryFlat = frame.EntryFlat;
-                ev.EntryAmp = frame.EntryAmp;
-                ev.EntryRed = frame.EntryRed;
-                ev.PreDefenseDamage = frame.DefenseCaptured ? frame.PreDefenseDamage : prevented;
-                ev.PostArmorDamage = frame.DefenseCaptured ? frame.PostArmorDamage : prevented;
-                ev.ArmorPrevented = frame.ArmorPrevented;
+                ev.EntryOriginalAmount = SanitizeNonNegative(frame.EntryOriginalAmount);
+                ev.EntryFlat = IsFinite(frame.EntryFlat) ? frame.EntryFlat : 0f;
+                ev.EntryAmp = (IsFinite(frame.EntryAmp) && frame.EntryAmp >= 0f) ? frame.EntryAmp : 1f;
+                ev.EntryRed = (IsFinite(frame.EntryRed) && frame.EntryRed >= 0f) ? frame.EntryRed : 1f;
+                ev.PreDefenseDamage = SanitizeNonNegative(frame.DefenseCaptured ? frame.PreDefenseDamage : prevented);
+                ev.PostArmorDamage = SanitizeNonNegative(frame.DefenseCaptured ? frame.PostArmorDamage : prevented);
+                ev.ArmorPrevented = ev.IsNoTracking ? 0f : SanitizeNonNegative(frame.ArmorPrevented);
                 ev.ImmunityPrevented = prevented;
                 ev.WasImmune = true;
                 ev.Scaling = frame.Scaling;
@@ -742,17 +1092,17 @@ namespace ShapeOfDreamsSkillControl
             try
             {
                 ev.GameTime = Time.time;
-                ev.Source = IdentityResolver.Resolve(frame.Dealer, frame.Chain, frame.HasAmountOrigin, frame.Victim);
+                ev.Source = IdentityResolver.Resolve(frame.Dealer, frame.Chain, frame.HasAmountOrigin, frame.Victim, frame.MatchedBypassGem);
                 ev.DamageType = DamageTypeName(post.source);
                 ev.Element = ElementName(post.elemental);
                 ev.Attributes = post.attributes;
-                ev.EntryOriginalAmount = frame.EntryOriginalAmount;
-                ev.EntryFlat = frame.EntryFlat;
-                ev.EntryAmp = frame.EntryAmp;
-                ev.EntryRed = frame.EntryRed;
-                ev.PreDefenseDamage = frame.PreDefenseDamage;
-                ev.PostArmorDamage = frame.PostArmorDamage;
-                ev.ArmorPrevented = frame.ArmorPrevented;
+                ev.EntryOriginalAmount = SanitizeNonNegative(frame.EntryOriginalAmount);
+                ev.EntryFlat = IsFinite(frame.EntryFlat) ? frame.EntryFlat : 0f;
+                ev.EntryAmp = (IsFinite(frame.EntryAmp) && frame.EntryAmp >= 0f) ? frame.EntryAmp : 1f;
+                ev.EntryRed = (IsFinite(frame.EntryRed) && frame.EntryRed >= 0f) ? frame.EntryRed : 1f;
+                ev.PreDefenseDamage = SanitizeNonNegative(frame.PreDefenseDamage);
+                ev.PostArmorDamage = SanitizeNonNegative(frame.PostArmorDamage);
+                ev.ArmorPrevented = ev.IsNoTracking ? 0f : SanitizeNonNegative(frame.ArmorPrevented);
                 ev.IsZeroed = true;
                 ev.Scaling = frame.Scaling;
                 ev.Steps.AddRange(frame.Steps);
@@ -766,27 +1116,91 @@ namespace ShapeOfDreamsSkillControl
             }
         }
 
-        private static ScalingVector ResolveEntryScaling(Actor dealer, ReactionChain chain, float entryOriginalAmount)
+        private static ScalingVector ResolveEntryScaling(
+            Actor dealer,
+            ReactionChain chain,
+            DamageData damage,
+            bool hasAmountOrigin,
+            bool hasChainActors,
+            bool trackFormula,
+            out Gem matchedBypassGem)
         {
+            matchedBypassGem = null;
             ScalingVector result = default(ScalingVector);
-            Stack<ScalingCapture> caps = ScalingCaptures;
-            if (caps.Count > 0)
+            float entryOriginalAmount = SanitizeNonNegative(damage.originalAmount);
+            bool useTotalEntryAmountWithFlat = false;
+            int curFrame = Time.frameCount;
+
+            // 1. Gem_R_Frost dispatches via info.actor with empty chain + Cold element immediately after Gem.GetValue(damageRatio).
+            // Match it BEFORE ScalingCaptures/_scalingRing so Frost is never misattributed as host Skill direct damage!
+            if (!hasAmountOrigin && !hasChainActors && _gemBypassRing != null
+                && damage.elemental.HasValue && damage.elemental.Value == ElementalType.Cold)
             {
-                ScalingCapture top = caps.Peek();
-                if (top != null && top.Scaling.HasData && ReferenceEquals(top.Owner, dealer))
+                Entity dealerEntity = dealer as Entity;
+                if (dealerEntity == null && dealer != null)
                 {
-                    result = top.Scaling;
+                    try { dealerEntity = dealer.firstEntity; } catch { }
+                }
+                for (int offset = 1; offset <= GemBypassRingSize; offset++)
+                {
+                    int idx = (_gemBypassCursor - offset + GemBypassRingSize) % GemBypassRingSize;
+                    GemBypassRingEntry entry = _gemBypassRing[idx];
+                    if (entry.Used || entry.PersistentMultiHit || entry.Frame != curFrame) continue;
+                    Gem_R_Frost frost = entry.Gem as Gem_R_Frost;
+                    if (frost == null || !entry.Scaling.HasData) continue;
+                    if (dealerEntity != null && frost.owner != null && !ReferenceEquals(frost.owner, dealerEntity)) continue;
+                    if (entry.ExpectedAmount > 0.01f
+                        && Math.Abs(entryOriginalAmount - entry.ExpectedAmount) <= Math.Max(0.5f, entry.ExpectedAmount * 0.02f))
+                    {
+                        _gemBypassRing[idx].Used = true;
+                        matchedBypassGem = frost;
+                        result = entry.Scaling;
+                        break;
+                    }
                 }
             }
 
-            if (!result.HasData && dealer != null && _scalingRing != null)
+            // 2. ScalingCaptures (reentrancy-guarded: skip when HasAmountOrigin, already consumed, nested DealDamage,
+            //    or chain does not belong to this capture's owner — prevents Gem_E_Pain from stealing host ScalingVector).
+            if (!result.HasData && trackFormula && !hasAmountOrigin)
             {
-                int frame = Time.frameCount;
+                Stack<ScalingCapture> caps = ScalingCaptures;
+                if (caps.Count > 0)
+                {
+                    ScalingCapture top = caps.Peek();
+                    if (top != null
+                        && !top.Consumed
+                        && top.Scaling.HasData
+                        && Frames.Count <= top.EntryFrameDepth
+                        && ReferenceEquals(top.Owner, dealer))
+                    {
+                        bool chainOk = top.RequireEmptyChain
+                            ? !hasChainActors
+                            : (!hasChainActors || IdentityResolver.ChainMatchesInstance(dealer, chain));
+                        if (chainOk)
+                        {
+                            top.Consumed = true;
+                            result = top.Scaling;
+
+                            Ai_D_BurningFist_Attack bf = dealer as Ai_D_BurningFist_Attack;
+                            if (bf != null)
+                            {
+                                result = MergeBurningFistBonusScaling(result, bf);
+                                useTotalEntryAmountWithFlat = true;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3. _scalingRing (from AbilityInstance/SkillTrigger/Summon CreateDamage + DamageData.SetActor transfers).
+            if (!result.HasData && trackFormula && !hasAmountOrigin && dealer != null && _scalingRing != null)
+            {
                 for (int offset = 1; offset <= ScalingRingSize; offset++)
                 {
                     int idx = (_scalingRingCursor - offset + ScalingRingSize) % ScalingRingSize;
                     if (!_scalingRing[idx].Used
-                        && _scalingRing[idx].Frame == frame
+                        && _scalingRing[idx].Frame == curFrame
                         && ReferenceEquals(_scalingRing[idx].Actor, dealer)
                         && _scalingRing[idx].Scaling.HasData)
                     {
@@ -797,16 +1211,17 @@ namespace ShapeOfDreamsSkillControl
                 }
             }
 
+            // 4. Remaining _gemBypassRing entries (Gem_C_Responsibility multi-hit & Gem_E_Twilight chain match).
             if (!result.HasData && _gemBypassRing != null)
             {
-                int frame = Time.frameCount;
                 float now = Time.time;
-                Gem chainGem = IdentityResolver.HasChainActors(chain) ? IdentityResolver.FindLatestGemFromChain(chain) : null;
+                Gem chainGem = hasChainActors ? IdentityResolver.FindLatestGemFromChain(chain) : null;
                 for (int offset = 1; offset <= GemBypassRingSize; offset++)
                 {
                     int idx = (_gemBypassCursor - offset + GemBypassRingSize) % GemBypassRingSize;
                     GemBypassRingEntry entry = _gemBypassRing[idx];
                     if (entry.Used || entry.Gem == null || !entry.Scaling.HasData) continue;
+                    if (entry.Gem is Gem_R_Frost) continue;
 
                     bool match = false;
                     if (entry.PersistentMultiHit)
@@ -817,16 +1232,10 @@ namespace ShapeOfDreamsSkillControl
                             match = true;
                         }
                     }
-                    else if (entry.Frame == frame)
+                    else if (entry.Frame == curFrame)
                     {
                         if (ReferenceEquals(entry.Gem, dealer) || ReferenceEquals(entry.Gem, chainGem))
                         {
-                            match = true;
-                        }
-                        else if (entry.ExpectedAmount > 0.01f
-                            && Math.Abs(entryOriginalAmount - entry.ExpectedAmount) <= Math.Max(0.5f, entry.ExpectedAmount * 0.02f))
-                        {
-                            // Gem_R_Frost dispatches via info.actor with empty chain right after Gem.GetValue(damageRatio).
                             match = true;
                         }
                     }
@@ -840,14 +1249,164 @@ namespace ShapeOfDreamsSkillControl
                 }
             }
 
-            if (result.HasData && result.ScaledTotal > 0.0001f && entryOriginalAmount >= 0f)
+            // 5. Raw-float Actor.*Damage(float) scaling bypasses (verified against Dew.Contents.dll IL).
+            if (!result.HasData && trackFormula && !hasAmountOrigin && dealer != null)
             {
-                if (Math.Abs(entryOriginalAmount - result.ScaledTotal) > 0.001f)
+                result = TryResolveRawFloatBypassScaling(dealer);
+            }
+
+            float targetAmount = useTotalEntryAmountWithFlat
+                ? (entryOriginalAmount + SanitizeNonNegative(damage.flatModifier))
+                : entryOriginalAmount;
+            if (result.HasData && result.ScaledTotal > 0.0001f && targetAmount >= 0f)
+            {
+                if (Math.Abs(targetAmount - result.ScaledTotal) > 0.001f)
                 {
-                    result = result.WithAdjustedFactor(entryOriginalAmount / result.ScaledTotal);
+                    result = result.WithAdjustedFactor(targetAmount / result.ScaledTotal);
                 }
             }
             return result;
+        }
+
+        private static ScalingVector MergeBurningFistBonusScaling(ScalingVector basicVec, Ai_D_BurningFist_Attack bf)
+        {
+            try
+            {
+                ScalingVector bonus = ScalingVector.FromScalingValue(bf.adBonusDmg, bf.statEntity, bf.effectiveLevel, 1f);
+                if (!bonus.HasData || bonus.ScaledTotal <= 0.0001f) return basicVec;
+
+                float basicAdCoeff = basicVec.AdCoeff * basicVec.ExtraMultiplier;
+                float combinedAdCoeff = basicAdCoeff + bonus.AdCoeff;
+
+                ScalingVector merged = bonus;
+                merged.ExtraMultiplier = 1f;
+                merged.AdCoeff = combinedAdCoeff;
+                if (bonus.LevelingMode != 0 && bonus.AddedMultPerLevel > 0f && combinedAdCoeff > 0.0001f)
+                {
+                    // Exact linear combination when adBonusDmg is AD-scaled: (s_basic + c_ad*(1+a*k)) = (s_basic+c_ad)*(1 + a_eff*k).
+                    if (Math.Abs(bonus.BaseCoeff) < 1e-5f && Math.Abs(bonus.ApCoeff) < 1e-5f
+                        && Math.Abs(bonus.ArmorCoeff) < 1e-5f && Math.Abs(bonus.AddedHpCoeff) < 1e-5f
+                        && Math.Abs(bonus.LvlCoeff) < 1e-5f && Math.Abs(bonus.CritPctCoeff) < 1e-5f)
+                    {
+                        merged.AddedMultPerLevel = (bonus.AdCoeff * bonus.AddedMultPerLevel) / combinedAdCoeff;
+                        merged.ScalingMultiplier = 1f + merged.AddedMultPerLevel * Math.Max(0, merged.EffectiveLevel - 1);
+                    }
+                }
+                merged.AttackDamage = basicVec.AttackDamage + bonus.AttackDamage;
+                merged.ScaledTotal = basicVec.ScaledTotal + bonus.ScaledTotal;
+                return merged;
+            }
+            catch
+            {
+                return basicVec;
+            }
+        }
+
+        private static ScalingVector TryResolveRawFloatBypassScaling(Actor dealer)
+        {
+            try
+            {
+                Ai_D_QuartetOfDeath_Explosion qod = dealer as Ai_D_QuartetOfDeath_Explosion;
+                if (qod != null)
+                {
+                    return ScalingVector.FromScalingValue(qod.amountPerStack, qod.statEntity, qod.effectiveLevel, Math.Max(1, qod.currentStack));
+                }
+
+                Ai_E_Permafrost pf = dealer as Ai_E_Permafrost;
+                if (pf != null)
+                {
+                    return ScalingVector.FromScalingValue(pf.dmgFactor, pf.statEntity, pf.effectiveLevel, 1f);
+                }
+
+                Ai_E_StygianRush_Rush rush = dealer as Ai_E_StygianRush_Rush;
+                if (rush != null)
+                {
+                    Ai_E_StygianRush rushSrc = rush.parentActor as Ai_E_StygianRush;
+                    if (rushSrc == null)
+                    {
+                        try { rushSrc = DewResources.GetByType<Ai_E_StygianRush>(ResourceLoadSettings.Light); } catch { }
+                    }
+                    if (rushSrc != null)
+                    {
+                        float t = Mathf.Clamp01(rush.NetworkchargeAmount);
+                        ScalingValue blended = LerpScalingValue(rushSrc.minDamage, rushSrc.maxDamage, t);
+                        return ScalingVector.FromScalingValue(blended, rush.statEntity, rush.effectiveLevel, 1f);
+                    }
+                }
+
+                Ai_L_SoulKiller_Soul soul = dealer as Ai_L_SoulKiller_Soul;
+                if (soul != null && SoulKillerDmgFactorField != null)
+                {
+                    object val = SoulKillerDmgFactorField.GetValue(soul);
+                    if (val is ScalingValue)
+                    {
+                        return ScalingVector.FromScalingValue((ScalingValue)val, soul.statEntity, soul.effectiveLevel, 1f);
+                    }
+                }
+
+                Se_M_Charge charge = dealer as Se_M_Charge;
+                if (charge != null)
+                {
+                    Entity caster = charge.info.caster != null ? charge.info.caster : charge.statEntity;
+                    return ScalingVector.FromFlatMaxHealthRatio(charge.knockbackDamageHpRatio, caster);
+                }
+
+                Ai_Star_Cetus_F_BA_LightningEcho_Lightning echo = dealer as Ai_Star_Cetus_F_BA_LightningEcho_Lightning;
+                if (echo != null)
+                {
+                    DamageInstance parentDmg = echo.parentActor as DamageInstance;
+                    if (parentDmg != null)
+                    {
+                        return ScalingVector.FromScalingValue(parentDmg.dmgFactor, parentDmg.statEntity, parentDmg.effectiveLevel, 1f);
+                    }
+                    Ai_R_BackOff_Damage prefab = null;
+                    try { prefab = DewResources.GetByType<Ai_R_BackOff_Damage>(ResourceLoadSettings.Light); } catch { }
+                    if (prefab != null)
+                    {
+                        return ScalingVector.FromScalingValue(prefab.dmgFactor, echo.statEntity, echo.effectiveLevel, 1f);
+                    }
+                }
+
+                Ai_Gem_U_GlacialCore_Projectile gcProj = dealer as Ai_Gem_U_GlacialCore_Projectile;
+                if (gcProj != null)
+                {
+                    Gem_U_GlacialCore gc = gcProj.gem as Gem_U_GlacialCore;
+                    if (gc == null) gc = IdentityResolver.FindActor<Gem_U_GlacialCore>(gcProj);
+                    if (gc != null)
+                    {
+                        Entity statEnt = gc.owner != null ? (Entity)gc.owner : gcProj.statEntity;
+                        return ScalingVector.FromScalingValue(gc.healToDamageRatio, statEnt, gc.effectiveLevel, 1f);
+                    }
+                }
+            }
+            catch
+            {
+            }
+            return default(ScalingVector);
+        }
+
+        private static ScalingValue LerpScalingValue(ScalingValue a, ScalingValue b, float t)
+        {
+            ScalingValue s = new ScalingValue();
+            s.baseValue = Mathf.Lerp(a.baseValue, b.baseValue, t);
+            s.adFactor = Mathf.Lerp(a.adFactor, b.adFactor, t);
+            s.apFactor = Mathf.Lerp(a.apFactor, b.apFactor, t);
+            s.lvlFactor = Mathf.Lerp(a.lvlFactor, b.lvlFactor, t);
+            s.armorFactor = Mathf.Lerp(a.armorFactor, b.armorFactor, t);
+            s.addedHpFactor = Mathf.Lerp(a.addedHpFactor, b.addedHpFactor, t);
+            s.critPercentageFactor = Mathf.Lerp(a.critPercentageFactor, b.critPercentageFactor, t);
+            s.leveling = b.leveling;
+            return s;
+        }
+
+        private static bool IsFinite(float v)
+        {
+            return !float.IsNaN(v) && !float.IsInfinity(v);
+        }
+
+        private static float SanitizeNonNegative(float v)
+        {
+            return (!float.IsNaN(v) && !float.IsInfinity(v) && v > 0f) ? v : 0f;
         }
 
         private static void PopulateClassification(TelemetryDamageEvent ev, Actor actor, Entity victim)

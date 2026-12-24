@@ -76,7 +76,7 @@ namespace ShapeOfDreamsSkillControl
             int dustCost;
             int goldCost;
             string currency;
-            ResolveUpgradeCost(true, skill, null, curLevel, knownDustCost, knownGoldCost, costCurrency, out dustCost, out goldCost, out currency);
+            ResolveUpgradeCost(true, skill, null, curLevel, nextLevel, knownDustCost, knownGoldCost, costCurrency, out dustCost, out goldCost, out currency);
 
             return PredictSkillUpgradeRange(player, skill, curLevel, nextLevel, dustCost, goldCost, currency, epoch, true);
         }
@@ -105,7 +105,7 @@ namespace ShapeOfDreamsSkillControl
             int dustCost;
             int goldCost;
             string currency;
-            ResolveUpgradeCost(false, null, gem, curQ, knownDustCost, knownGoldCost, costCurrency, out dustCost, out goldCost, out currency);
+            ResolveUpgradeCost(false, null, gem, curQ, nextQuality, knownDustCost, knownGoldCost, costCurrency, out dustCost, out goldCost, out currency);
 
             return PredictGemUpgradeRange(player, gem, curQ, nextQuality, dustCost, goldCost, currency, epoch, true);
         }
@@ -139,9 +139,11 @@ namespace ShapeOfDreamsSkillControl
                 float nextCd = GetSkillCooldownOnLevel(skill, toLevel);
                 bool canCdr = GetSkillCanReceiveCdr(skill);
                 FinalStats curStats = hero != null && hero.Status != null ? hero.Status.finalStats : default(FinalStats);
+                float effectiveBonusHp = NativeStatProjector.GetEffectiveBonusHealth(hero != null ? hero.Status : null, curStats);
 
                 float fallbackRatio = 0f;
-                List<EvaluatedDescExpr> exprs = NativeExpressionEvaluator.ReadSkillExpressions(skill, fromLevel, curStats, toLevel, curStats);
+                List<EvaluatedDescExpr> exprs = NativeExpressionEvaluator.ReadSkillExpressions(
+                    skill, fromLevel, curStats, effectiveBonusHp, toLevel, curStats, effectiveBonusHp);
                 float cSum, nSum;
                 int cnt;
                 if (ColdStartSolver.TryAggregateDirectDamage(exprs, out cSum, out nSum, out cnt) && cSum > 0.0001f)
@@ -150,7 +152,6 @@ namespace ShapeOfDreamsSkillControl
                 }
 
                 int slot = (int)skill.skillType;
-                float effectiveBonusHp = NativeStatProjector.GetEffectiveBonusHealth(hero != null ? hero.Status : null, curStats);
                 AbilityTimingConstraints timing = AbilityTimingConstraints.FromSkill(skill);
                 report = EmpiricalImpactSolver.SolveSkillUpgradeWithStats(
                     epoch, slot, fromLevel, toLevel, curStats, effectiveBonusHp, curCd, nextCd, canCdr, timing, fallbackRatio,
@@ -199,6 +200,8 @@ namespace ShapeOfDreamsSkillControl
             {
                 BonusStats delta = NativeStatProjector.ComputeGemStatDelta(gem, hero, fromQ, toQ, epoch);
                 ProjectedStats projected = NativeStatProjector.Project(hero, delta);
+                float curBonusHp = EmpiricalImpactSolver.ResolveProjectedBonusHp(projected, true);
+                float nextBonusHp = EmpiricalImpactSolver.ResolveProjectedBonusHp(projected, false);
                 SkillTrigger skill = gem.skill;
                 int boundSlot = skill != null ? (int)skill.skillType : SkillSlotIds.Unknown;
                 bool canCdr = GetSkillCanReceiveCdr(skill);
@@ -206,7 +209,8 @@ namespace ShapeOfDreamsSkillControl
                 float curHasteCd = AbilityTrigger.GetCooldownTimeMultiplierByAbilityHaste(projected.Current.abilityHaste);
                 float nextHasteCd = AbilityTrigger.GetCooldownTimeMultiplierByAbilityHaste(projected.Next.abilityHaste);
 
-                GemUpgradeProfile prof = GemCatalogAnalyzer.Analyze(gem, fromQ, toQ, projected.Current, projected.Next, epoch, hero);
+                GemUpgradeProfile prof = GemCatalogAnalyzer.Analyze(
+                    gem, fromQ, toQ, projected.Current, projected.Next, curBonusHp, nextBonusHp, epoch, hero);
 
                 float boundCurCd = skill != null ? GetSkillCooldownOnLevel(skill, skill.level) : 0f;
                 AbilityTimingConstraints boundTiming = AbilityTimingConstraints.FromSkill(skill);
@@ -396,13 +400,16 @@ namespace ShapeOfDreamsSkillControl
                 }
 
                 FinalStats stats = hero.Status != null ? hero.Status.finalStats : default(FinalStats);
+                float bonusHp = NativeStatProjector.GetEffectiveBonusHealth(hero.Status, stats);
                 string pk = IdentityResolver.PlayerKey(player);
                 PlayerEpochSnapshot epoch = _ledger.Epochs.GetSnapshot(pk);
 
                 float prevCd = GetSkillCooldownOnLevel(prevSkill, Math.Max(1, prevSkill.level));
                 float newCd = GetSkillCooldownOnLevel(newSkill, Math.Max(1, newSkill.level));
-                float prevCycle = EstimateSkillColdCycleDps(prevSkill, stats, prevCd);
-                float newCycle = EstimateSkillColdCycleDps(newSkill, stats, newCd);
+                bool prevIsUlt = prevSkill.type == SkillType.Ultimate;
+                bool newIsUlt = newSkill.type == SkillType.Ultimate;
+                float prevCycle = EstimateSkillColdCycleDps(prevSkill, stats, bonusHp, prevCd);
+                float newCycle = EstimateSkillColdCycleDps(newSkill, stats, bonusHp, newCd);
                 if (prevCycle <= 0.001f || newCycle <= 0.001f) return null;
 
                 float slotPct = (newCycle / prevCycle - 1f) * 100f;
@@ -433,7 +440,8 @@ namespace ShapeOfDreamsSkillControl
                 report.SlotOutputPercent = slotPct;
                 report.WholeBuildDpsPercent = buildPct;
                 report.CycleDpsChange = MetricChange.Create(Loc.T("理论循环 DPS", "Theoretical cycle DPS"), MetricKind.Dps, prevCycle, newCycle);
-                if (prevCd > 0.05f && newCd > 0.05f && Math.Abs(newCd - prevCd) > 0.02f)
+                // Never compare Ultimate charge points (70-150 pts) as normal cooldown seconds ("100s -> 8s").
+                if (!prevIsUlt && !newIsUlt && prevCd > 0.05f && newCd > 0.05f && Math.Abs(newCd - prevCd) > 0.02f)
                 {
                     report.CooldownChange = MetricChange.Create(Loc.T("冷却时间", "Cooldown"), MetricKind.Cooldown, prevCd, newCd);
                 }
@@ -559,10 +567,10 @@ namespace ShapeOfDreamsSkillControl
 
         /// <summary>
         /// S6: Plans the globally optimal multi-step Dream Dust upgrade allocation via exact 2-layer DP
-        /// (outer global-stat projection + inner intra-slot Pareto frontier + cross-slot additive knapsack),
-        /// falling back to cold-start greedy when no live combat telemetry exists yet.
+        /// (outer global-stat BFS projection + inner intra-slot 2D Pareto frontier + cross-slot additive knapsack),
+        /// falling back to build-share-normalized cold-start greedy when no live combat telemetry exists yet.
         /// </summary>
-        public DustBudgetPlan PlanDustBudget(DewPlayer player, int availableDust, int gemQualityStep = 100)
+        public DustBudgetPlan PlanDustBudget(DewPlayer player, int availableDust, int gemQualityStep = 50)
         {
             DustBudgetPlan plan = new DustBudgetPlan();
             plan.AvailableDust = Math.Max(0, availableDust);
@@ -571,7 +579,7 @@ namespace ShapeOfDreamsSkillControl
             Hero hero = player != null ? player.hero : null;
             if (hero == null || hero.Skill == null || plan.AvailableDust <= 0) return plan;
 
-            int stepQ = gemQualityStep > 0 ? gemQualityStep : GetDefaultGemUpgradeStep(100);
+            int stepQ = gemQualityStep > 0 ? gemQualityStep : GetDefaultGemUpgradeStep(50);
             string pk = IdentityResolver.PlayerKey(player);
             PlayerEpochSnapshot epoch = _ledger.Epochs.GetSnapshot(pk);
             bool hasCalibratedBuild = epoch != null && epoch.CalibrationTotalBuildDps > 0.001f;
@@ -582,7 +590,7 @@ namespace ShapeOfDreamsSkillControl
                 {
                     DustBudgetPlan exact = DustBudgetSolver.PlanHeroDustBudget(
                         player, hero, epoch, plan.AvailableDust, stepQ,
-                        TryGetSkillDustCostForLevel, TryGetGemDustCostForQuality);
+                        TryGetSkillDustCostRange, TryGetGemDustCostRange);
                     if (exact != null) return exact;
                 }
                 catch
@@ -590,7 +598,12 @@ namespace ShapeOfDreamsSkillControl
                 }
             }
 
-            // Cold-start fallback when no live combat data has been recorded yet.
+            // Cold-start fallback when no live combat data has been recorded yet:
+            // normalize single-slot SlotOutputPercent onto build-DPS% scale via theoretical slot DPS shares.
+            FinalStats stats = hero.Status != null ? hero.Status.finalStats : default(FinalStats);
+            Dictionary<int, float> coldSlotWeights = ComputeColdSlotWeights(hero, stats);
+            float totalColdBuildDps = EstimateColdBuildDps(hero, stats);
+
             List<BudgetCandidate> candidates = new List<BudgetCandidate>();
             for (int i = 0; i < UpgradeSlots.Length; i++)
             {
@@ -647,12 +660,12 @@ namespace ShapeOfDreamsSkillControl
                 for (int i = 0; i < candidates.Count; i++)
                 {
                     BudgetCandidate cand = candidates[i];
+                    int nextVal = cand.IsSkill ? (cand.VirtualValue + 1) : (cand.VirtualValue + stepQ);
                     int cost = cand.IsSkill
-                        ? TryGetSkillDustCostForLevel(cand.VirtualValue)
-                        : TryGetGemDustCostForQuality(cand.VirtualValue);
+                        ? TryGetSkillDustCostRange(cand.VirtualValue, nextVal)
+                        : TryGetGemDustCostRange(cand.VirtualValue, nextVal);
                     if (cost <= 0 || cost > remaining) continue;
 
-                    int nextVal = cand.IsSkill ? (cand.VirtualValue + 1) : (cand.VirtualValue + stepQ);
                     ImpactReport rep = cand.IsSkill
                         ? PredictSkillUpgradeRange(player, cand.Skill, cand.VirtualValue, nextVal, cost, 0, "Dust", epoch, false)
                         : PredictGemUpgradeRange(player, cand.Gem, cand.VirtualValue, nextVal, cost, 0, "Dust", epoch, false);
@@ -660,8 +673,20 @@ namespace ShapeOfDreamsSkillControl
                     if (rep == null || rep.IsUtilityChargeOnly) continue;
 
                     float gainPct;
-                    if (rep.WholeBuildDpsPercent.HasValue) gainPct = rep.WholeBuildDpsPercent.Value;
-                    else if (rep.SlotOutputPercent.HasValue) gainPct = rep.SlotOutputPercent.Value;
+                    if (rep.WholeBuildDpsPercent.HasValue)
+                    {
+                        gainPct = rep.WholeBuildDpsPercent.Value;
+                    }
+                    else if (rep.SlotOutputPercent.HasValue)
+                    {
+                        float slotShare = 0.25f;
+                        float slotW;
+                        if (totalColdBuildDps > 0.001f && coldSlotWeights.TryGetValue(cand.Slot, out slotW) && slotW > 0.001f)
+                        {
+                            slotShare = Math.Min(1f, slotW / totalColdBuildDps);
+                        }
+                        gainPct = rep.SlotOutputPercent.Value * slotShare;
+                    }
                     else continue;
 
                     if (gainPct <= 0.01f) continue;
@@ -795,6 +820,344 @@ namespace ShapeOfDreamsSkillControl
             return report;
         }
 
+        /// <summary>
+        /// Evaluates a Corrupted Chaos Shrine reward (all 12 CorruptedChaosRewardType variants)
+        /// using IL-verified Se_Shrine_Chaos_StatBonus values + NativeStatProjector + EmpiricalImpactSolver.
+        /// </summary>
+        public ImpactReport PredictCorruptedChaosReward(DewPlayer player, CorruptedChaosRewardType rewardType)
+        {
+            return PredictCorruptedChaosReward(player, rewardType, 0);
+        }
+
+        public ImpactReport PredictCorruptedChaosReward(DewPlayer player, CorruptedChaosRewardType rewardType, int index)
+        {
+            Hero hero = player != null ? player.hero : null;
+            if (hero == null || hero.Status == null) return null;
+
+            string pk = IdentityResolver.PlayerKey(player);
+            PlayerEpochSnapshot epoch = _ledger.Epochs.GetSnapshot(pk);
+            bool isCalibrated = epoch != null && epoch.CalibrationTotalBuildDps > 0.001f;
+            string title = Loc.T("混沌收益预估", "Chaos Impact");
+
+            Se_Shrine_Chaos_StatBonus activeBonus = FindActiveChaosBonus(hero);
+            Se_Shrine_Chaos_StatBonus prefab = activeBonus;
+            if (prefab == null)
+            {
+                try { prefab = DewResources.GetByType<Se_Shrine_Chaos_StatBonus>(ResourceLoadSettings.Light); }
+                catch { prefab = null; }
+            }
+
+            switch (rewardType)
+            {
+                case CorruptedChaosRewardType.CritChance:
+                case CorruptedChaosRewardType.FireAmp:
+                case CorruptedChaosRewardType.ColdAmp:
+                case CorruptedChaosRewardType.MovSpdSkillHaste:
+                {
+                    BonusStats delta = NativeStatProjector.MapCorruptedChaosRewardToBonusStats(rewardType, prefab);
+                    ProjectedStats projected = NativeStatProjector.Project(hero, delta);
+                    if (!projected.HasAnyStatChange) return null;
+
+                    Dictionary<int, float> slotCurCds;
+                    Dictionary<int, AbilityTimingConstraints> slotTimings;
+                    CollectSlotTimings(hero, out slotCurCds, out slotTimings);
+                    List<CoupledGemState> coupled = EmpiricalImpactSolver.CollectCoupledGems(hero, null, projected, epoch);
+
+                    ImpactReport report = EmpiricalImpactSolver.SolveGlobalStatDelta(epoch, projected, slotCurCds, slotTimings, coupled, title);
+                    if (report == null)
+                    {
+                        report = BuildColdStartGlobalStatReport(hero, projected, title);
+                    }
+                    if (report == null)
+                    {
+                        report = new ImpactReport
+                        {
+                            HeaderTitle = title,
+                            Mode = isCalibrated ? PredictionMode.TelemetryCalibrated : PredictionMode.ColdStartModel,
+                            IsUpgrade = true,
+                        };
+                    }
+                    if (rewardType == CorruptedChaosRewardType.ColdAmp)
+                    {
+                        report.WholeBuildDpsPercent = null;
+                        report.PrimaryMetrics.Add(MetricChange.Create(
+                            Loc.T("寒冷增幅", "Cold Amp"),
+                            MetricKind.Percent,
+                            projected.Current.coldEffectAmp,
+                            projected.Next.coldEffectAmp));
+                    }
+                    else if (rewardType == CorruptedChaosRewardType.MovSpdSkillHaste
+                        && Math.Abs(projected.Next.movementSpeedMultiplier - projected.Current.movementSpeedMultiplier) > 0.001f)
+                    {
+                        report.PrimaryMetrics.Add(MetricChange.Create(
+                            Loc.T("移速", "Move Spd"),
+                            MetricKind.Percent,
+                            projected.Current.movementSpeedMultiplier,
+                            projected.Next.movementSpeedMultiplier));
+                    }
+                    AppendProjectedStats(report, projected.Current, projected.Next);
+                    return report.HasContent ? report : null;
+                }
+
+                case CorruptedChaosRewardType.MaxLevel:
+                {
+                    int maxLvlGain = (prefab != null && prefab.maxLevelBonus > 0) ? prefab.maxLevelBonus : 3;
+                    int immLvlGain = (prefab != null && prefab.immediateCurrentLevelBonus > 0) ? prefab.immediateCurrentLevelBonus : 1;
+                    ProjectedStats projected = NativeStatProjector.ProjectHeroLevelDelta(hero, immLvlGain);
+
+                    Dictionary<int, float> slotCurCds;
+                    Dictionary<int, AbilityTimingConstraints> slotTimings;
+                    CollectSlotTimings(hero, out slotCurCds, out slotTimings);
+                    List<CoupledGemState> coupled = EmpiricalImpactSolver.CollectCoupledGems(hero, null, projected, epoch);
+
+                    ImpactReport report = projected.HasAnyStatChange
+                        ? EmpiricalImpactSolver.SolveGlobalStatDelta(epoch, projected, slotCurCds, slotTimings, coupled, title)
+                        : null;
+                    if (report == null && projected.HasAnyStatChange)
+                    {
+                        report = BuildColdStartGlobalStatReport(hero, projected, title);
+                    }
+                    if (report == null)
+                    {
+                        report = new ImpactReport
+                        {
+                            HeaderTitle = title,
+                            Mode = isCalibrated ? PredictionMode.TelemetryCalibrated : PredictionMode.ColdStartModel,
+                            IsUpgrade = true,
+                        };
+                    }
+
+                    int curMaxLvl = 30;
+                    try
+                    {
+                        if (hero.maxLevel > 0) curMaxLvl = hero.maxLevel;
+                    }
+                    catch { }
+                    report.PrimaryMetrics.Add(MetricChange.Create(
+                        Loc.T("等级上限", "Max Level"),
+                        MetricKind.Number,
+                        curMaxLvl,
+                        curMaxLvl + maxLvlGain));
+
+                    float ehp0 = Math.Max(1f, projected.Current.maxHealth) * Math.Max(1f, 100f + projected.Current.armor) / 100f;
+                    float ehp1 = Math.Max(1f, projected.Next.maxHealth) * Math.Max(1f, 100f + projected.Next.armor) / 100f;
+                    if (Math.Abs(ehp1 - ehp0) > 0.5f)
+                    {
+                        report.PrimaryMetrics.Add(MetricChange.Create(Loc.T("有效生存 EHP", "Effective HP"), MetricKind.Stat, ehp0, ehp1));
+                    }
+                    if (projected.HasAnyStatChange) AppendProjectedStats(report, projected.Current, projected.Next);
+                    return report.HasContent ? report : null;
+                }
+
+                case CorruptedChaosRewardType.EveryFourAttackBonus:
+                {
+                    int addStart = (prefab != null && prefab.startIndexBonus > 0) ? prefab.startIndexBonus : 1;
+                    int curStart = Math.Max(0, Math.Min(3, hero.Status.bonusStats.everyFourAttackStartIndexFlat));
+                    int nextStart = Math.Min(3, curStart + addStart);
+                    if (nextStart <= curStart) return null;
+
+                    float curCycle = 4f - curStart;
+                    float nextCycle = 4f - nextStart;
+                    float cadenceRatio = curCycle / nextCycle;
+
+                    ImpactReport report = new ImpactReport
+                    {
+                        HeaderTitle = title,
+                        Mode = isCalibrated ? PredictionMode.TelemetryCalibrated : PredictionMode.ColdStartModel,
+                        IsUpgrade = true,
+                    };
+
+                    if (isCalibrated && epoch.Gems != null)
+                    {
+                        float epochSec = Math.Max(1f, epoch.ActiveCombatSeconds);
+                        float fourthDps = 0f;
+                        foreach (KeyValuePair<string, GemEpochStats> kv in epoch.Gems)
+                        {
+                            GemEpochStats gs = kv.Value;
+                            if (gs == null || gs.CalibrationDirectProcTotal <= 0.001f) continue;
+                            if (gs.GemTypeName == "Gem_E_Crimson" || gs.GemTypeName == "Gem_R_Shock" || gs.GemTypeName == "Gem_E_Fangs")
+                            {
+                                SlotEpochStats slotStats = null;
+                                if (gs.Slot != SkillSlotIds.Unknown) epoch.Slots.TryGetValue(gs.Slot, out slotStats);
+                                float pSec = slotStats != null ? slotStats.EffectiveSlotSeconds(epochSec) : epochSec;
+                                fourthDps += gs.CalibrationDirectProcTotal / pSec;
+                            }
+                        }
+                        if (fourthDps > 0.001f)
+                        {
+                            report.WholeBuildDpsPercent = (fourthDps * (cadenceRatio - 1f)) / epoch.CalibrationTotalBuildDps * 100f;
+                        }
+                    }
+
+                    report.PrimaryMetrics.Add(MetricChange.Create(
+                        Loc.T("四击周期", "4th-Hit Cadence"),
+                        MetricKind.Percent,
+                        1f,
+                        cadenceRatio));
+                    return report;
+                }
+
+                case CorruptedChaosRewardType.DodgeCooldown:
+                {
+                    float addHaste = (prefab != null && prefab.dodgeHaste > 0f) ? prefab.dodgeHaste : 20f;
+                    float curHaste = activeBonus != null ? Math.Max(0f, activeBonus.currentDodgeHaste) : 0f;
+                    float curMult = 1f / (1f + curHaste * 0.01f);
+                    float nextMult = 1f / (1f + (curHaste + addHaste) * 0.01f);
+
+                    ImpactReport report = new ImpactReport
+                    {
+                        HeaderTitle = title,
+                        Mode = PredictionMode.ColdStartModel,
+                        IsUpgrade = true,
+                    };
+                    SkillTrigger dodge = hero.Skill != null ? hero.Skill.GetSkill(HeroSkillLocation.Movement) : null;
+                    float curCd = dodge != null ? GetSkillCooldownOnLevel(dodge, dodge.level) : 0f;
+                    if (curCd > 0.05f)
+                    {
+                        float nextCd = curCd * (nextMult / curMult);
+                        report.PrimaryMetrics.Add(MetricChange.Create(Loc.T("闪避冷却", "Dodge CD"), MetricKind.Cooldown, curCd, nextCd));
+                    }
+                    else
+                    {
+                        report.PrimaryMetrics.Add(MetricChange.Create(Loc.T("闪避冷却", "Dodge CD"), MetricKind.Percent, 1f, curMult / nextMult));
+                    }
+                    return report;
+                }
+
+                case CorruptedChaosRewardType.DodgeCharge:
+                {
+                    int addCharges = (prefab != null && prefab.dodgeCharge > 0) ? prefab.dodgeCharge : 1;
+                    int curCharges = 1;
+                    try
+                    {
+                        SkillTrigger dodge = hero.Skill != null ? hero.Skill.GetSkill(HeroSkillLocation.Movement) : null;
+                        if (dodge != null && dodge.configs != null && dodge.configs.Length > 0 && dodge.configs[0] != null)
+                        {
+                            curCharges = Math.Max(1, dodge.configs[0].maxCharges + (activeBonus != null ? activeBonus.currentDodgeAddedCharges : 0));
+                        }
+                    }
+                    catch { }
+                    ImpactReport report = new ImpactReport
+                    {
+                        HeaderTitle = title,
+                        Mode = PredictionMode.ColdStartModel,
+                        IsUpgrade = true,
+                    };
+                    report.PrimaryMetrics.Add(MetricChange.Create(
+                        Loc.T("闪避充能", "Dodge Charge"),
+                        MetricKind.Number,
+                        curCharges,
+                        curCharges + addCharges));
+                    return report;
+                }
+
+                case CorruptedChaosRewardType.AttackRange:
+                {
+                    float addRange = (prefab != null && prefab.attackRangeBonus > 0f) ? prefab.attackRangeBonus : 0.5f;
+                    float curRange = 2f;
+                    try
+                    {
+                        if (hero.Ability != null && hero.Ability.attackAbility != null
+                            && hero.Ability.attackAbility.configs != null && hero.Ability.attackAbility.configs.Length > 0
+                            && hero.Ability.attackAbility.configs[0] != null)
+                        {
+                            curRange = Math.Max(0.5f, hero.Ability.attackAbility.configs[0].castMethod.GetEffectiveRange(hero.Ability.attackAbility));
+                        }
+                    }
+                    catch { }
+                    ImpactReport report = new ImpactReport
+                    {
+                        HeaderTitle = title,
+                        Mode = PredictionMode.ColdStartModel,
+                        IsUpgrade = true,
+                    };
+                    report.PrimaryMetrics.Add(MetricChange.Create(
+                        Loc.T("攻击距离", "Atk Range"),
+                        MetricKind.Number,
+                        curRange,
+                        curRange + addRange));
+                    return report;
+                }
+
+                case CorruptedChaosRewardType.DarkMaxStack:
+                {
+                    int addStack = (prefab != null && prefab.addedMaxDarkStack > 0) ? prefab.addedMaxDarkStack : 2;
+                    int curStack = 3 + (activeBonus != null ? Math.Max(0, activeBonus.currentAddedDarkMaxStack) : 0);
+                    ImpactReport report = new ImpactReport
+                    {
+                        HeaderTitle = title,
+                        Mode = PredictionMode.ColdStartModel,
+                        IsUpgrade = true,
+                    };
+                    report.PrimaryMetrics.Add(MetricChange.Create(
+                        Loc.T("暗影上限", "Dark Max Stack"),
+                        MetricKind.Number,
+                        curStack,
+                        curStack + addStack));
+                    return report;
+                }
+
+                case CorruptedChaosRewardType.LightMaxStack:
+                {
+                    int addStack = (prefab != null && prefab.addedMaxLightStack > 0) ? prefab.addedMaxLightStack : 2;
+                    int curStack = 3 + (activeBonus != null ? Math.Max(0, activeBonus.currentAddedLightMaxStack) : 0);
+                    ImpactReport report = new ImpactReport
+                    {
+                        HeaderTitle = title,
+                        Mode = PredictionMode.ColdStartModel,
+                        IsUpgrade = true,
+                    };
+                    report.PrimaryMetrics.Add(MetricChange.Create(
+                        Loc.T("光辉上限", "Light Max Stack"),
+                        MetricKind.Number,
+                        curStack,
+                        curStack + addStack));
+                    return report;
+                }
+
+                case CorruptedChaosRewardType.AddedEssenceSlot:
+                {
+                    int addSlot = (prefab != null && prefab.addedGemSlot > 0) ? prefab.addedGemSlot : 1;
+                    int curTotalSlots = 0;
+                    if (hero.Skill != null)
+                    {
+                        for (int i = 0; i < UpgradeSlots.Length; i++)
+                        {
+                            try { curTotalSlots += Math.Max(0, hero.Skill.GetMaxGemCount(UpgradeSlots[i])); }
+                            catch { }
+                        }
+                    }
+                    if (curTotalSlots <= 0) curTotalSlots = 4;
+                    ImpactReport report = new ImpactReport
+                    {
+                        HeaderTitle = title,
+                        Mode = PredictionMode.ColdStartModel,
+                        IsUpgrade = true,
+                    };
+                    report.PrimaryMetrics.Add(MetricChange.Create(
+                        Loc.T("精粹槽位", "Essence Slot"),
+                        MetricKind.Number,
+                        curTotalSlots,
+                        curTotalSlots + addSlot));
+                    return report;
+                }
+            }
+
+            return null;
+        }
+
+        private static Se_Shrine_Chaos_StatBonus FindActiveChaosBonus(Hero hero)
+        {
+            if (hero == null || hero.Status == null || hero.Status.statusEffects == null) return null;
+            List<StatusEffect> effects = hero.Status.statusEffects;
+            for (int i = 0; i < effects.Count; i++)
+            {
+                Se_Shrine_Chaos_StatBonus se = effects[i] as Se_Shrine_Chaos_StatBonus;
+                if (se != null && se.isActive) return se;
+            }
+            return null;
+        }
+
         private ImpactReport FindBestFreeChaosUpgrade(DewPlayer player, bool isSkill, int delta)
         {
             Hero hero = player != null ? player.hero : null;
@@ -871,12 +1234,58 @@ namespace ShapeOfDreamsSkillControl
             return summary;
         }
 
+        internal static float GetEffectiveColdCycleSeconds(SkillTrigger skill, float rawCooldown)
+        {
+            if (skill != null && skill.type == SkillType.Ultimate)
+            {
+                // Ultimate cooldownTime is 70-150 charge points (NOT seconds); approximate ~15-30s real charge cycle.
+                return rawCooldown > 0.05f ? Math.Max(5f, rawCooldown * 0.20f) : 15f;
+            }
+            return rawCooldown > 0.05f ? rawCooldown : 1f;
+        }
+
+        internal static Dictionary<int, float> ComputeColdSlotWeights(Hero hero, FinalStats stats)
+        {
+            Dictionary<int, float> map = new Dictionary<int, float>();
+            if (hero == null || hero.Skill == null) return map;
+            float bonusHp = NativeStatProjector.GetEffectiveBonusHealth(hero.Status, stats);
+            for (int i = 0; i < UpgradeSlots.Length; i++)
+            {
+                try
+                {
+                    SkillTrigger st = hero.Skill.GetSkill(UpgradeSlots[i]);
+                    if (st == null || ActorCheck.IsNullOrInactive(st)) continue;
+                    float cd = GetSkillCooldownOnLevel(st, Math.Max(1, st.level));
+                    float dps = EstimateSkillColdCycleDps(st, stats, bonusHp, cd);
+                    if (dps > 0.001f) map[(int)UpgradeSlots[i]] = dps;
+                }
+                catch { }
+            }
+            return map;
+        }
+
+        internal static float EstimateColdBuildDps(Hero hero, FinalStats stats)
+        {
+            float sum = 0f;
+            if (hero != null)
+            {
+                Dictionary<int, float> slots = ComputeColdSlotWeights(hero, stats);
+                foreach (KeyValuePair<int, float> kv in slots) sum += kv.Value;
+            }
+            sum += stats.attackDamage
+                * ColdStartSolver.BasicAttackCritMultiplier(stats.critChance, stats.critAmp)
+                * Math.Max(0.1f, stats.attackSpeedMultiplier);
+            return sum;
+        }
+
         internal static ImpactReport BuildColdStartGlobalStatReport(Hero hero, ProjectedStats projected, string title)
         {
             if (hero == null || !projected.HasAnyStatChange) return null;
 
             float baseCycleSum = 0f;
             float nextCycleSum = 0f;
+            float curBonusHp = EmpiricalImpactSolver.ResolveProjectedBonusHp(projected, true);
+            float nextBonusHp = EmpiricalImpactSolver.ResolveProjectedBonusHp(projected, false);
             float curHasteCd = AbilityTrigger.GetCooldownTimeMultiplierByAbilityHaste(projected.Current.abilityHaste);
             float nextHasteCd = AbilityTrigger.GetCooldownTimeMultiplierByAbilityHaste(projected.Next.abilityHaste);
             float hasteRatio = nextHasteCd > 0.0001f ? (curHasteCd / nextHasteCd) : 1f;
@@ -890,15 +1299,18 @@ namespace ShapeOfDreamsSkillControl
                         SkillTrigger st = hero.Skill.GetSkill(UpgradeSlots[i]);
                         if (st == null || ActorCheck.IsNullOrInactive(st)) continue;
                         int lvl = Math.Max(1, st.level);
-                        List<EvaluatedDescExpr> exprs = NativeExpressionEvaluator.ReadSkillExpressions(st, lvl, projected.Current, lvl, projected.Next);
+                        List<EvaluatedDescExpr> exprs = NativeExpressionEvaluator.ReadSkillExpressions(
+                            st, lvl, projected.Current, curBonusHp, lvl, projected.Next, nextBonusHp);
                         float cSum, nSum;
                         int cnt;
                         if (!ColdStartSolver.TryAggregateDirectDamage(exprs, out cSum, out nSum, out cnt) || cSum <= 0.001f) continue;
                         float cd = GetSkillCooldownOnLevel(st, lvl);
-                        float effCd = cd > 0.05f ? cd : 1f;
+                        float effCd = GetEffectiveColdCycleSeconds(st, cd);
                         bool canCdr = GetSkillCanReceiveCdr(st);
+                        float critAsMult = EmpiricalImpactSolver.ComputeSkillCritAsMultiplierRatio(
+                            st.GetType().Name, lvl, projected.Current, projected.Next, curBonusHp, nextBonusHp);
                         baseCycleSum += cSum / effCd;
-                        nextCycleSum += (nSum / effCd) * (canCdr ? hasteRatio : 1f);
+                        nextCycleSum += (nSum * critAsMult / effCd) * (canCdr ? hasteRatio : 1f);
                     }
                     catch { }
                 }
@@ -936,7 +1348,7 @@ namespace ShapeOfDreamsSkillControl
             if (player == null || report == null) return;
             try
             {
-                int step = gemQualityStep > 0 ? gemQualityStep : GetDefaultGemUpgradeStep(100);
+                int step = gemQualityStep > 0 ? gemQualityStep : GetDefaultGemUpgradeStep(50);
                 List<UpgradeRecommendation> ranked = RankBuildUpgrades(player, Math.Max(1, skillDelta), Math.Max(10, step), sortMode);
                 if (ranked == null || ranked.Count < 2) return;
                 for (int i = 0; i < ranked.Count; i++)
@@ -966,7 +1378,67 @@ namespace ShapeOfDreamsSkillControl
                 }
             }
             catch { }
-            return configFallback > 0 ? configFallback : 100;
+            return configFallback > 0 ? configFallback : 50;
+        }
+
+        /// <summary>
+        /// Computes exact cumulative Dream Dust cost across multiple native Well clicks from fromQuality to toQuality.
+        /// (Native Well adds gm.ges.gemAddedQualityOnUpgrade = +50% per click, so +100% costs cost(q) + cost(q+50).)
+        /// </summary>
+        public static int ComputeMultiStepGemDustCost(GameManager gm, int fromQuality, int toQuality)
+        {
+            if (gm == null || toQuality <= fromQuality) return 0;
+            int nativeStep = 50;
+            try
+            {
+                if (gm.ges != null && gm.ges.gemAddedQualityOnUpgrade > 0)
+                {
+                    nativeStep = gm.ges.gemAddedQualityOnUpgrade;
+                }
+                else
+                {
+                    int s = gm.GetGemUpgradeAddedQuality();
+                    if (s > 0) nativeStep = s;
+                }
+            }
+            catch
+            {
+            }
+
+            int total = 0;
+            int q = Math.Max(1, fromQuality);
+            int guard = 0;
+            while (q < toQuality && guard++ < 64)
+            {
+                int stepCost;
+                try { stepCost = gm.GetGemUpgradeDreamDustCost(q); }
+                catch { break; }
+                if (stepCost <= 0) break;
+                total += stepCost;
+                q += nativeStep;
+            }
+            return total;
+        }
+
+        /// <summary>
+        /// Computes exact cumulative Dream Dust cost across multiple skill level-ups from fromLevel to toLevel.
+        /// </summary>
+        public static int ComputeMultiStepSkillDustCost(GameManager gm, int fromLevel, int toLevel)
+        {
+            if (gm == null || toLevel <= fromLevel) return 0;
+            int total = 0;
+            int lvl = Math.Max(1, fromLevel);
+            int guard = 0;
+            while (lvl < toLevel && guard++ < 64)
+            {
+                int stepCost;
+                try { stepCost = gm.GetSkillUpgradeDreamDustCost(lvl); }
+                catch { break; }
+                if (stepCost <= 0) break;
+                total += stepCost;
+                lvl++;
+            }
+            return total;
         }
 
         internal static bool GetSkillCanReceiveCdr(SkillTrigger skill)
@@ -1068,28 +1540,32 @@ namespace ShapeOfDreamsSkillControl
                 r.StatChanges.Add(MetricChange.Create(Loc.T("急速", "Haste"), MetricKind.Stat, a.abilityHaste, b.abilityHaste));
             if (Math.Abs(b.attackSpeedMultiplier - a.attackSpeedMultiplier) > 0.002f)
                 r.StatChanges.Add(MetricChange.Create(Loc.T("攻速", "Atk Spd"), MetricKind.Percent, a.attackSpeedMultiplier, b.attackSpeedMultiplier));
+            if (Math.Abs(b.movementSpeedMultiplier - a.movementSpeedMultiplier) > 0.002f)
+                r.StatChanges.Add(MetricChange.Create(Loc.T("移速", "Move Spd"), MetricKind.Percent, a.movementSpeedMultiplier, b.movementSpeedMultiplier));
             if (Math.Abs(b.armor - a.armor) > 0.25f)
                 r.StatChanges.Add(MetricChange.Create(Loc.T("护甲", "Armor"), MetricKind.Stat, a.armor, b.armor));
             if (Math.Abs(b.fireEffectAmp - a.fireEffectAmp) > 0.001f)
                 r.StatChanges.Add(MetricChange.Create(Loc.T("火焰增幅", "Fire Amp"), MetricKind.Percent, a.fireEffectAmp, b.fireEffectAmp));
+            if (Math.Abs(b.coldEffectAmp - a.coldEffectAmp) > 0.001f)
+                r.StatChanges.Add(MetricChange.Create(Loc.T("寒冷增幅", "Cold Amp"), MetricKind.Percent, a.coldEffectAmp, b.coldEffectAmp));
             if (Math.Abs(b.darkEffectAmp - a.darkEffectAmp) > 0.001f)
                 r.StatChanges.Add(MetricChange.Create(Loc.T("暗影增幅", "Dark Amp"), MetricKind.Percent, a.darkEffectAmp, b.darkEffectAmp));
             if (Math.Abs(b.lightEffectAmp - a.lightEffectAmp) > 0.001f)
                 r.StatChanges.Add(MetricChange.Create(Loc.T("光辉增幅", "Light Amp"), MetricKind.Percent, a.lightEffectAmp, b.lightEffectAmp));
         }
 
-        private static float EstimateSkillColdCycleDps(SkillTrigger skill, FinalStats stats, float cooldown)
+        private static float EstimateSkillColdCycleDps(SkillTrigger skill, FinalStats stats, float bonusHp, float cooldown)
         {
             if (skill == null) return 0f;
             int lvl = Math.Max(1, skill.level);
-            List<EvaluatedDescExpr> exprs = NativeExpressionEvaluator.ReadSkillExpressions(skill, lvl, stats, lvl, stats);
+            List<EvaluatedDescExpr> exprs = NativeExpressionEvaluator.ReadSkillExpressions(skill, lvl, stats, bonusHp, lvl, stats, bonusHp);
             float cSum, nSum;
             int cnt;
             if (!ColdStartSolver.TryAggregateDirectDamage(exprs, out cSum, out nSum, out cnt) || cSum <= 0.001f)
             {
                 return 0f;
             }
-            float effCd = cooldown > 0.05f ? cooldown : 1f;
+            float effCd = GetEffectiveColdCycleSeconds(skill, cooldown);
             return cSum / effCd;
         }
 
@@ -1098,6 +1574,7 @@ namespace ShapeOfDreamsSkillControl
             SkillTrigger skill,
             Gem gem,
             int curVal,
+            int nextVal,
             int knownDustCost,
             int knownGoldCost,
             string costCurrency,
@@ -1123,7 +1600,7 @@ namespace ShapeOfDreamsSkillControl
             {
                 dustCost = knownDustCost >= 0
                     ? knownDustCost
-                    : (isSkill ? TryGetSkillDustCost(skill, curVal) : TryGetGemDustCost(gem, curVal));
+                    : (isSkill ? TryGetSkillDustCost(skill, curVal, nextVal) : TryGetGemDustCost(gem, curVal, nextVal));
                 goldCost = 0;
                 currency = dustCost > 0 ? "Dust" : "Free";
                 return;
@@ -1153,58 +1630,73 @@ namespace ShapeOfDreamsSkillControl
 
             dustCost = knownDustCost >= 0
                 ? knownDustCost
-                : (isSkill ? TryGetSkillDustCost(skill, curVal) : TryGetGemDustCost(gem, curVal));
+                : (isSkill ? TryGetSkillDustCost(skill, curVal, nextVal) : TryGetGemDustCost(gem, curVal, nextVal));
             goldCost = 0;
             currency = dustCost > 0 ? "Dust" : string.Empty;
         }
 
-        private static int TryGetSkillDustCost(SkillTrigger skill, int fallbackLevel)
+        private static int TryGetSkillDustCost(SkillTrigger skill, int fromLevel, int toLevel)
         {
             try
             {
                 GameManager gm = GameManager.softInstance;
                 if (gm != null)
                 {
-                    if (skill != null) return gm.GetSkillUpgradeDreamDustCost(skill);
-                    if (fallbackLevel > 0) return gm.GetSkillUpgradeDreamDustCost(fallbackLevel);
+                    if (fromLevel > 0 && toLevel > fromLevel + 1)
+                    {
+                        return ComputeMultiStepSkillDustCost(gm, fromLevel, toLevel);
+                    }
+                    if (skill != null && (fromLevel <= 0 || fromLevel == skill.level)) return gm.GetSkillUpgradeDreamDustCost(skill);
+                    if (fromLevel > 0) return gm.GetSkillUpgradeDreamDustCost(fromLevel);
                 }
             }
             catch { }
             return 0;
         }
 
-        private static int TryGetGemDustCost(Gem gem, int fallbackQuality)
+        private static int TryGetGemDustCost(Gem gem, int fromQuality, int toQuality)
         {
             try
             {
                 GameManager gm = GameManager.softInstance;
                 if (gm != null)
                 {
-                    if (gem != null) return gm.GetGemUpgradeDreamDustCost(gem);
-                    if (fallbackQuality > 0) return gm.GetGemUpgradeDreamDustCost(fallbackQuality);
+                    int nativeStep = GetDefaultGemUpgradeStep(50);
+                    if (fromQuality > 0 && toQuality > fromQuality + nativeStep)
+                    {
+                        return ComputeMultiStepGemDustCost(gm, fromQuality, toQuality);
+                    }
+                    if (gem != null && (fromQuality <= 0 || fromQuality == gem.quality)) return gm.GetGemUpgradeDreamDustCost(gem);
+                    if (fromQuality > 0) return gm.GetGemUpgradeDreamDustCost(fromQuality);
                 }
             }
             catch { }
             return 0;
         }
 
-        private static int TryGetSkillDustCostForLevel(int level)
+        private static int TryGetSkillDustCostRange(int fromLevel, int toLevel)
         {
             try
             {
                 GameManager gm = GameManager.softInstance;
-                if (gm != null && level > 0) return gm.GetSkillUpgradeDreamDustCost(level);
+                if (gm != null && fromLevel > 0 && toLevel > fromLevel)
+                {
+                    return ComputeMultiStepSkillDustCost(gm, fromLevel, toLevel);
+                }
             }
             catch { }
             return 0;
         }
 
-        private static int TryGetGemDustCostForQuality(int quality)
+        private static int TryGetGemDustCostRange(int fromQuality, int toQuality)
         {
             try
             {
                 GameManager gm = GameManager.softInstance;
-                if (gm != null && quality > 0) return gm.GetGemUpgradeDreamDustCost(quality);
+                if (gm != null && fromQuality > 0 && toQuality > fromQuality)
+                {
+                    return ComputeMultiStepGemDustCost(gm, fromQuality, toQuality);
+                }
             }
             catch { }
             return 0;

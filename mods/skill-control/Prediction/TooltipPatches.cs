@@ -35,6 +35,14 @@ namespace ShapeOfDreamsSkillControl
                 : (current + "\n\n" + Marker + block);
         }
 
+        public static void StripTmp(TMPro.TextMeshProUGUI tmp)
+        {
+            if (tmp == null) return;
+            string current = tmp.text ?? string.Empty;
+            int idx = current.IndexOf(Marker, StringComparison.Ordinal);
+            if (idx >= 0) tmp.text = current.Substring(0, idx).TrimEnd();
+        }
+
         public static void AppendToTmp(TMPro.TextMeshProUGUI tmp, string block)
         {
             if (tmp == null) return;
@@ -52,10 +60,25 @@ namespace ShapeOfDreamsSkillControl
         }
 
         /// <summary>
-        /// Gates out non-gameplay tooltips: End-of-Run Result screen, Chat/Encyclopedia RAW, and Lobby Dejavu.
+        /// Gates out non-gameplay tooltips: Lobby (Obliteration/Loadout/Constellations), End-of-Run Result screen,
+        /// Chat/Encyclopedia RAW, and Lobby Dejavu.
         /// </summary>
         public static bool IsNonGameplayTooltip(IReadOnlyList<object> objs)
         {
+            try
+            {
+                if (GameManager.softInstance == null) return true;
+                DewPlayer local = DewPlayer.local;
+                if (local == null || local.hero == null)
+                {
+                    bool hasExplicitHero = objs != null && objs.Count >= 2 && (objs[1] as Hero) != null;
+                    if (!hasExplicitHero) return true;
+                }
+            }
+            catch
+            {
+                return true;
+            }
             if (objs == null || objs.Count == 0) return false;
             if (objs[0] is DewGameResult) return true;
             if (objs.Count >= 3 && string.Equals(objs[2] as string, "RAW", StringComparison.Ordinal)) return true;
@@ -81,6 +104,112 @@ namespace ShapeOfDreamsSkillControl
                 return itemOwner.owner;
             }
             return DewPlayer.local;
+        }
+
+        /// <summary>
+        /// Resolves consistent skillDelta, gemDelta, and ranking sortMode for AttachBuildRank:
+        /// - Forces AdvisorSortModes.BuildDps (never DustRoi) on Free or Flat-Gold shrines (BossSoul, Chaos, MawOfDoom, ScaredMaw).
+        /// - Uses exact multi-level bonus delta on ScaredMaw / multi-level shrines for both skills and gems.
+        /// </summary>
+        public static void ResolveRankContext(
+            DewPlayer player,
+            string currency,
+            int configGemStep,
+            string configSortMode,
+            int knownSkillDelta,
+            int knownGemDelta,
+            out int skillDelta,
+            out int gemDelta,
+            out string sortMode)
+        {
+            skillDelta = Math.Max(1, knownSkillDelta);
+            int nativeGemStep = PredictionEngine.GetDefaultGemUpgradeStep(configGemStep);
+            gemDelta = knownGemDelta > 0 ? knownGemDelta : nativeGemStep;
+            sortMode = configSortMode;
+
+            EditSkillShrine shrine = null;
+            try
+            {
+                EditSkillManager mgr = ManagerBase<EditSkillManager>.softInstance;
+                if (mgr != null && mgr.mode == EditSkillManager.ModeType.EditSkillShrine)
+                {
+                    shrine = mgr.currentProvider as EditSkillShrine;
+                }
+            }
+            catch
+            {
+            }
+
+            bool isFreeOrFlatGold = string.Equals(currency, "Free", StringComparison.Ordinal)
+                || string.Equals(currency, "Gold", StringComparison.Ordinal)
+                || shrine is Shrine_BossSoul
+                || shrine is Shrine_Chaos
+                || shrine is Shrine_MawOfDoom
+                || shrine is Shrine_ScaredMaw;
+            if (isFreeOrFlatGold)
+            {
+                sortMode = AdvisorSortModes.BuildDps;
+            }
+
+            if (shrine == null) return;
+
+            try
+            {
+                Shrine_ScaredMaw scaredMaw = shrine as Shrine_ScaredMaw;
+                if (scaredMaw != null)
+                {
+                    int bonus = Math.Max(1, scaredMaw.bonusLevel);
+                    if (knownSkillDelta <= 0) skillDelta = bonus;
+                    if (knownGemDelta <= 0)
+                    {
+                        int baseStep = PredictionEngine.GetDefaultGemUpgradeStep(50);
+                        gemDelta = Math.Max(10, baseStep * bonus);
+                    }
+                    return;
+                }
+
+                // For other shrines (e.g. BossSoul), peek matching skill/gem delta only when the shrine actually targets that type.
+                if (player != null && player.hero != null && player.hero.Skill != null)
+                {
+                    EditSkillTargetType targetTypes = shrine.GetTargetTypes(player);
+                    if (knownSkillDelta <= 0 && (targetTypes & EditSkillTargetType.Skill) != 0)
+                    {
+                        HeroSkillLocation[] locs =
+                        {
+                            HeroSkillLocation.Q, HeroSkillLocation.W, HeroSkillLocation.E,
+                            HeroSkillLocation.R, HeroSkillLocation.Identity, HeroSkillLocation.Movement,
+                        };
+                        for (int i = 0; i < locs.Length; i++)
+                        {
+                            SkillTrigger st = player.hero.Skill.GetSkill(locs[i]);
+                            if (st == null || ActorCheck.IsNullOrInactive(st) || !st.isLevelUpEnabled) continue;
+                            EditSkillTargetInfo ti = shrine.GetTargetInfo(player, locs[i], st);
+                            if (string.IsNullOrEmpty(ti.rejectReasonRawText) && ti.nextLevel.HasValue && ti.nextLevel.Value > st.level)
+                            {
+                                skillDelta = ti.nextLevel.Value - st.level;
+                                break;
+                            }
+                        }
+                    }
+                    if (knownGemDelta <= 0 && (targetTypes & EditSkillTargetType.Gem) != 0 && player.hero.Skill.gems != null)
+                    {
+                        foreach (KeyValuePair<GemLocation, Gem> pair in player.hero.Skill.gems)
+                        {
+                            Gem g = pair.Value;
+                            if (g == null || ActorCheck.IsNullOrInactive(g)) continue;
+                            EditSkillTargetInfo ti = shrine.GetTargetInfo(player, pair.Key, g);
+                            if (string.IsNullOrEmpty(ti.rejectReasonRawText) && ti.nextLevel.HasValue && ti.nextLevel.Value > g.quality)
+                            {
+                                gemDelta = ti.nextLevel.Value - g.quality;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            catch
+            {
+            }
         }
 
         /// <summary>
@@ -265,11 +394,15 @@ namespace ShapeOfDreamsSkillControl
                         && nextLvl > skill.level)
                     {
                         int delta = nextLvl - skill.level;
-                        int gemStep = PredictionEngine.GetDefaultGemUpgradeStep(mod.Config.AdvisorGemQualityStep);
                         ImpactReport report = mod.Predictor.PredictSkillUpgrade(player, skill, nextLvl, dustCost, goldCost, currency);
                         if (report != null && mod.Config.ShowTooltipRankBadge)
                         {
-                            mod.Predictor.AttachBuildRank(player, skill.GetInstanceID(), true, report, delta, gemStep, mod.Config.AdvisorSortMode);
+                            int rankSkillDelta, rankGemDelta;
+                            string rankSortMode;
+                            TooltipMarkerHelper.ResolveRankContext(
+                                player, currency, mod.Config.AdvisorGemQualityStep, mod.Config.AdvisorSortMode,
+                                delta, -1, out rankSkillDelta, out rankGemDelta, out rankSortMode);
+                            mod.Predictor.AttachBuildRank(player, skill.GetInstanceID(), true, report, rankSkillDelta, rankGemDelta, rankSortMode);
                         }
                         TooltipMarkerHelper.Append(__instance, TooltipRenderer.Render(report));
                     }
@@ -288,7 +421,12 @@ namespace ShapeOfDreamsSkillControl
                         ImpactReport report = mod.Predictor.PredictGemUpgrade(player, gem, nextQ, dustCost, goldCost, currency);
                         if (report != null && mod.Config.ShowTooltipRankBadge)
                         {
-                            mod.Predictor.AttachBuildRank(player, gem.GetInstanceID(), false, report, 1, qDelta, mod.Config.AdvisorSortMode);
+                            int rankSkillDelta, rankGemDelta;
+                            string rankSortMode;
+                            TooltipMarkerHelper.ResolveRankContext(
+                                player, currency, mod.Config.AdvisorGemQualityStep, mod.Config.AdvisorSortMode,
+                                -1, qDelta, out rankSkillDelta, out rankGemDelta, out rankSortMode);
+                            mod.Predictor.AttachBuildRank(player, gem.GetInstanceID(), false, report, rankSkillDelta, rankGemDelta, rankSortMode);
                         }
                         TooltipMarkerHelper.Append(__instance, TooltipRenderer.Render(report));
                     }
@@ -356,8 +494,12 @@ namespace ShapeOfDreamsSkillControl
                             ImpactReport upReport = mod.Predictor.PredictSkillUpgrade(DewPlayer.local, skill, toLvl, dustCost, goldCost, currency);
                             if (upReport != null && mod.Config.ShowTooltipRankBadge)
                             {
-                                int gemStep = PredictionEngine.GetDefaultGemUpgradeStep(mod.Config.AdvisorGemQualityStep);
-                                mod.Predictor.AttachBuildRank(DewPlayer.local, skill.GetInstanceID(), true, upReport, toLvl - fromLvl, gemStep, mod.Config.AdvisorSortMode);
+                                int rankSkillDelta, rankGemDelta;
+                                string rankSortMode;
+                                TooltipMarkerHelper.ResolveRankContext(
+                                    DewPlayer.local, currency, mod.Config.AdvisorGemQualityStep, mod.Config.AdvisorSortMode,
+                                    toLvl - fromLvl, -1, out rankSkillDelta, out rankGemDelta, out rankSortMode);
+                                mod.Predictor.AttachBuildRank(DewPlayer.local, skill.GetInstanceID(), true, upReport, rankSkillDelta, rankGemDelta, rankSortMode);
                             }
                             TooltipMarkerHelper.Append(__instance, TooltipRenderer.Render(upReport));
                         }
@@ -435,7 +577,12 @@ namespace ShapeOfDreamsSkillControl
                             ImpactReport upReport = mod.Predictor.PredictGemUpgrade(DewPlayer.local, gem, toQ, dustCost, goldCost, currency);
                             if (upReport != null && mod.Config.ShowTooltipRankBadge)
                             {
-                                mod.Predictor.AttachBuildRank(DewPlayer.local, gem.GetInstanceID(), false, upReport, 1, toQ - fromQ, mod.Config.AdvisorSortMode);
+                                int rankSkillDelta, rankGemDelta;
+                                string rankSortMode;
+                                TooltipMarkerHelper.ResolveRankContext(
+                                    DewPlayer.local, currency, mod.Config.AdvisorGemQualityStep, mod.Config.AdvisorSortMode,
+                                    -1, toQ - fromQ, out rankSkillDelta, out rankGemDelta, out rankSortMode);
+                                mod.Predictor.AttachBuildRank(DewPlayer.local, gem.GetInstanceID(), false, upReport, rankSkillDelta, rankGemDelta, rankSortMode);
                             }
                             TooltipMarkerHelper.Append(__instance, TooltipRenderer.Render(upReport));
                         }
@@ -472,6 +619,11 @@ namespace ShapeOfDreamsSkillControl
     [HarmonyPatch(typeof(UI_InGame_FloatingWindow_Chaos_Item), "UpdateContent", new[] { typeof(ChaosReward), typeof(int) })]
     internal static class ChaosItemTooltipPatch
     {
+        private static void Prefix(UI_InGame_FloatingWindow_Chaos_Item __instance)
+        {
+            if (__instance != null) TooltipMarkerHelper.StripTmp(__instance.descText);
+        }
+
         private static void Postfix(UI_InGame_FloatingWindow_Chaos_Item __instance, ChaosReward d)
         {
             ShapeOfDreamsSkillControl mod = ShapeOfDreamsSkillControl.Instance;
@@ -480,6 +632,7 @@ namespace ShapeOfDreamsSkillControl
 
             try
             {
+                if (GameManager.softInstance == null) return;
                 DewPlayer player = DewPlayer.local;
                 if (player == null || player.hero == null) return;
                 ImpactReport report = mod.Predictor.PredictChaosReward(player, d);
@@ -487,6 +640,78 @@ namespace ShapeOfDreamsSkillControl
                 if (!string.IsNullOrEmpty(block))
                 {
                     TooltipMarkerHelper.AppendToTmp(__instance.descText, block);
+                }
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(UI_InGame_FloatingWindow_CorruptedChaos_Item), "UpdateContent", new[] { typeof(CorruptedChaosRewardType), typeof(int) })]
+    internal static class CorruptedChaosItemTooltipPatch
+    {
+        private static void Prefix(UI_InGame_FloatingWindow_CorruptedChaos_Item __instance)
+        {
+            if (__instance != null) TooltipMarkerHelper.StripTmp(__instance.descText);
+        }
+
+        private static void Postfix(UI_InGame_FloatingWindow_CorruptedChaos_Item __instance, CorruptedChaosRewardType type, int index)
+        {
+            ShapeOfDreamsSkillControl mod = ShapeOfDreamsSkillControl.Instance;
+            if (mod == null || mod.Config == null || !mod.Config.ShowUpgradeImpactPreview || mod.Predictor == null) return;
+            if (__instance == null || __instance.descText == null) return;
+
+            try
+            {
+                if (GameManager.softInstance == null) return;
+                DewPlayer player = DewPlayer.local;
+                if (player == null || player.hero == null) return;
+                ImpactReport report = mod.Predictor.PredictCorruptedChaosReward(player, type, index);
+                string block = TooltipRenderer.RenderChaosReward(report);
+                if (!string.IsNullOrEmpty(block))
+                {
+                    TooltipMarkerHelper.AppendToTmp(__instance.descText, block);
+                }
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(UI_InGame_Interact_Gem), "OnActivate")]
+    internal static class InteractGemTooltipPatch
+    {
+        private static void Prefix(UI_InGame_Interact_Gem __instance)
+        {
+            if (__instance != null) TooltipMarkerHelper.StripTmp(__instance.shortText);
+        }
+
+        private static void Postfix(UI_InGame_Interact_Gem __instance)
+        {
+            ShapeOfDreamsSkillControl mod = ShapeOfDreamsSkillControl.Instance;
+            if (mod == null || mod.Config == null || !mod.Config.ShowGroundGemAdvice || mod.Predictor == null) return;
+            if (__instance == null || __instance.shortText == null) return;
+
+            try
+            {
+                if (GameManager.softInstance == null) return;
+                DewPlayer player = DewPlayer.local;
+                if (player == null || player.hero == null) return;
+
+                Gem gem = __instance.interactable as Gem;
+                if (gem == null || ActorCheck.IsNullOrInactive(gem)) return;
+
+                GroundGemAdvice advice = mod.Predictor.EvaluateGroundGem(player, gem, -1, -1);
+                string block = TooltipRenderer.RenderCompactGroundGemAdvice(advice);
+                if (!string.IsNullOrEmpty(block))
+                {
+                    TooltipMarkerHelper.AppendToTmp(__instance.shortText, block);
+                    if (__instance.hasShortDescObject != null)
+                    {
+                        __instance.hasShortDescObject.SetActive(true);
+                    }
                 }
             }
             catch

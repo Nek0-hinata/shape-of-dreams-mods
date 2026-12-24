@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 
 namespace ShapeOfDreamsSkillControl
 {
@@ -50,18 +51,54 @@ namespace ShapeOfDreamsSkillControl
 
             string playerFilter = ResolvePlayerFilter(focusPlayerKey, sources);
 
-            // 1. Free socket optimization alert
+            // 1. Free socket optimization alert (1-way move, 2-way swap, or multi-slot cycle)
             if (topSwap != null && topSwap.BuildDpsGainPercent >= 2f)
             {
-                list.Add(new DiagnosticInsight
+                string swapText;
+                if (topSwap.IsCycleSwap && topSwap.CycleSteps != null && topSwap.CycleSteps.Count >= 2)
                 {
-                    Severity = DiagnosticSeverity.Tip,
-                    Text = string.Format(
+                    StringBuilder csb = new StringBuilder(96);
+                    for (int c = 0; c < topSwap.CycleSteps.Count; c++)
+                    {
+                        SocketCycleStep st = topSwap.CycleSteps[c];
+                        if (st == null) continue;
+                        if (csb.Length > 0) csb.Append(" | ");
+                        csb.Append(st.GemDisplayName)
+                            .Append('[').Append(SkillSlotIds.Label(st.FromSlot))
+                            .Append('→').Append(SkillSlotIds.Label(st.ToSlot)).Append(']');
+                    }
+                    swapText = string.Format(
+                        Loc.T("免费换槽 +{0:0.#}% DPS：{1}", "Free swap +{0:0.#}% DPS: {1}"),
+                        topSwap.BuildDpsGainPercent,
+                        csb.ToString());
+                }
+                else if (topSwap.IsTwoWaySwap && !string.IsNullOrEmpty(topSwap.SwapBackGemDisplayName))
+                {
+                    string pairDesc = string.Format(
+                        "{0} [{1}] <-> {2} [{3}]",
+                        topSwap.GemDisplayName,
+                        SkillSlotIds.Label(topSwap.FromSlot),
+                        topSwap.SwapBackGemDisplayName,
+                        SkillSlotIds.Label(topSwap.ToSlot));
+                    swapText = string.Format(
+                        Loc.T("免费换槽 +{0:0.#}% DPS：{1}", "Free swap +{0:0.#}% DPS: {1}"),
+                        topSwap.BuildDpsGainPercent,
+                        pairDesc);
+                }
+                else
+                {
+                    swapText = string.Format(
                         Loc.T("免费换槽 +{0:0.#}% DPS：{1} ({2}→{3})", "Free swap +{0:0.#}% DPS: {1} ({2}→{3})"),
                         topSwap.BuildDpsGainPercent,
                         topSwap.GemDisplayName,
                         SkillSlotIds.Label(topSwap.FromSlot),
-                        SkillSlotIds.Label(topSwap.ToSlot))
+                        SkillSlotIds.Label(topSwap.ToSlot));
+                }
+
+                list.Add(new DiagnosticInsight
+                {
+                    Severity = DiagnosticSeverity.Tip,
+                    Text = swapText
                 });
             }
 

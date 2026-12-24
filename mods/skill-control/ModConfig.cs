@@ -47,7 +47,7 @@ namespace ShapeOfDreamsSkillControl
         public float HudPositionX;
         public float HudPositionY;
         public bool ShowTooltipRankBadge = true;
-        public int AdvisorGemQualityStep = 100;
+        public int AdvisorGemQualityStep = 50;
         public string AdvisorSortMode = AdvisorSortModes.BuildDps;
         public string AttributionSortMode = AttributionSortModes.Counterfactual;
         public string DetailScope = ScopeKeys.Run;

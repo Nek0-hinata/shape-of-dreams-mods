@@ -546,11 +546,21 @@ namespace ShapeOfDreamsSkillControl
                 _playerFilterRoot.SetActive(false);
             }
 
-            // All-summary card
+            // All-summary card (scoped to _selectedPlayerFilter when a specific co-op player is selected)
             _allSummaryCard.GetComponent<Image>().color = selectedSlot == null ? UiTheme.SurfaceSelected : UiTheme.SurfaceCard;
-            _allSummaryValue.text = UiFactory.FormatAmount(sum.EffectiveDamage);
+            float summaryDmg = sum.EffectiveDamage;
+            if (!string.IsNullOrEmpty(_selectedPlayerFilter))
+            {
+                float filteredSlotDmg = 0f;
+                for (int i = 0; i < _cachedSlots.Count; i++)
+                {
+                    filteredSlotDmg += _cachedSlots[i].TotalDamage;
+                }
+                summaryDmg = filteredSlotDmg;
+            }
+            _allSummaryValue.text = UiFactory.FormatAmount(summaryDmg);
 
-            float denom = Math.Max(1f, sum.EffectiveDamage);
+            float denom = Math.Max(1f, summaryDmg);
             bool showPlayerPrefix = players.Count > 1 && string.IsNullOrEmpty(_selectedPlayerFilter) && cfg.IncludePlayerName;
             EnsureSlotPool(_cachedSlots.Count);
             for (int i = 0; i < _slotPool.Count; i++)
@@ -603,13 +613,38 @@ namespace ShapeOfDreamsSkillControl
                 List<DamageSourceRow> activeSources = new List<DamageSourceRow>();
                 for (int i = 0; i < allSources.Count; i++)
                 {
-                    if (allSources[i].EffectiveDamage > 0.01f || allSources[i].ImmunityPrevented > 0.01f) activeSources.Add(allSources[i]);
+                    DamageSourceRow src = allSources[i];
+                    if (src == null) continue;
+                    if (!string.IsNullOrEmpty(_selectedPlayerFilter)
+                        && !string.Equals(src.PlayerKey, _selectedPlayerFilter, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+                    if (src.EffectiveDamage > 0.01f || src.ImmunityPrevented > 0.01f) activeSources.Add(src);
                 }
                 BindSourcePool(activeSources, denom, cfg.ShowTechnicalSourceNames, liveHero);
 
+                List<ModifierAttributionRow> filteredModifiers;
+                if (string.IsNullOrEmpty(_selectedPlayerFilter))
+                {
+                    filteredModifiers = allModifiers;
+                }
+                else
+                {
+                    filteredModifiers = new List<ModifierAttributionRow>();
+                    for (int i = 0; i < allModifiers.Count; i++)
+                    {
+                        ModifierAttributionRow modRow = allModifiers[i];
+                        if (modRow != null && string.Equals(modRow.PlayerKey, _selectedPlayerFilter, StringComparison.Ordinal))
+                        {
+                            filteredModifiers.Add(modRow);
+                        }
+                    }
+                }
+
                 _modHeaderTitle.text = Loc.T("全局增益与减益归因", "BUILD-WIDE MODIFIER ATTRIBUTION");
-                BindModifierPool(allModifiers, byShapley, liveHero, true);
-                _rightEmptyNote.gameObject.SetActive(allModifiers.Count == 0);
+                BindModifierPool(filteredModifiers, byShapley, liveHero, true);
+                _rightEmptyNote.gameObject.SetActive(filteredModifiers.Count == 0);
                 _rightEmptyNote.text = Loc.T("当前范围暂无处理器增益/减益归因数据。", "No processor modifier attribution data yet.");
             }
         }
@@ -672,6 +707,34 @@ namespace ShapeOfDreamsSkillControl
             }
         }
 
+        internal static string BuildCalibrationSampleBucket(PlayerEpochSnapshot ep)
+        {
+            if (ep == null) return "0:0:0";
+            int activeSlots = 0;
+            int totalHits = 0;
+            if (ep.Slots != null)
+            {
+                foreach (KeyValuePair<int, SlotEpochStats> kv in ep.Slots)
+                {
+                    SlotEpochStats s = kv.Value;
+                    if (s == null) continue;
+                    if (s.TotalDamage > 0.01f) activeSlots++;
+                    totalHits += s.TotalHits;
+                }
+            }
+            int hitBucket;
+            if (totalHits <= 0) hitBucket = 0;
+            else if (totalHits < 5) hitBucket = 1;
+            else if (totalHits < 15) hitBucket = 2;
+            else if (totalHits < 40) hitBucket = 3;
+            else if (totalHits < 100) hitBucket = 4;
+            else hitBucket = 5 + (totalHits / 100);
+
+            float dmg = ep.CalibrationTotalBuildDamage;
+            int dmgBucket = dmg <= 1f ? 0 : (int)Math.Floor(Math.Log10(Math.Max(10.0, (double)dmg)) * 2.0);
+            return activeSlots + ":" + hitBucket + ":" + dmgBucket;
+        }
+
         private void RefreshDiagnosticRadar(
             ScopeSummary sum,
             List<DamageSourceRow> sources,
@@ -689,7 +752,8 @@ namespace ShapeOfDreamsSkillControl
                 string pk = IdentityResolver.PlayerKey(DewPlayer.local);
                 PlayerEpochSnapshot ep = _mod.Combat.Epochs.GetSnapshot(pk);
                 int epVer = ep != null ? ep.EpochVersion : -1;
-                string key = pk + ":" + epVer + ":" + Loc.CurrentLanguage();
+                string sampleBucket = BuildCalibrationSampleBucket(ep);
+                string key = pk + ":" + epVer + ":" + sampleBucket + ":" + Loc.CurrentLanguage();
                 if (!string.Equals(key, _swapCacheKey, StringComparison.Ordinal))
                 {
                     _swapCacheKey = key;
@@ -802,7 +866,8 @@ namespace ShapeOfDreamsSkillControl
         {
             v.BoundKey = r.Key;
             v.Bg.color = isSelected ? UiTheme.SurfaceSelected : (idx % 2 == 0 ? UiTheme.SurfaceCard : UiTheme.SurfaceCardAlt);
-            UiFactory.ApplyIcon(v.IconBorder, v.Icon, v.Glyph, UiIconCache.ResolveSkill(r.RootSkillKey, r.RootSkillConfigIndex, liveHero));
+            Hero ownerHero = PinnedCombatHud.ResolveHeroForPlayerKey(r.PlayerKey, liveHero);
+            UiFactory.ApplyIcon(v.IconBorder, v.Icon, v.Glyph, UiIconCache.ResolveSkill(r.RootSkillKey, r.RootSkillConfigIndex, ownerHero));
             v.Name.text = r.DisplayName(showPlayer);
             v.Val.text = UiFactory.FormatAmount(r.TotalDamage);
             v.Sub.text = string.Format("{0}/s · {1} {2}", UiFactory.FormatAmount(r.TotalDamage / combatSec), r.Hits, Loc.T("击", "hits"));
@@ -819,7 +884,8 @@ namespace ShapeOfDreamsSkillControl
 
         private void BindSlotHeroCard(CausalSlotRow r, float denom, float combatSec, Hero liveHero)
         {
-            UiFactory.ApplyIcon(_heroIconBorder, _heroIcon, _heroIconGlyph, UiIconCache.ResolveSkill(r.RootSkillKey, r.RootSkillConfigIndex, liveHero));
+            Hero ownerHero = PinnedCombatHud.ResolveHeroForPlayerKey(r.PlayerKey, liveHero);
+            UiFactory.ApplyIcon(_heroIconBorder, _heroIcon, _heroIconGlyph, UiIconCache.ResolveSkill(r.RootSkillKey, r.RootSkillConfigIndex, ownerHero));
             _heroName.text = r.DisplayName(false);
             _heroSub.text = string.Format(
                 "{0} {1} ({2}) · {3}/s · {4} {5} · {6} {7}",
@@ -920,7 +986,8 @@ namespace ShapeOfDreamsSkillControl
                 v.Root.transform.SetSiblingIndex(sib++);
                 DamageSourceRow r = list[i];
                 v.Bg.color = i % 2 == 0 ? UiTheme.SurfaceCard : UiTheme.SurfaceCardAlt;
-                UiFactory.ApplyIcon(v.IconBorder, v.Icon, v.Glyph, UiIconCache.ResolveSkill(r.SkillKey, r.SkillConfigIndex, liveHero));
+                Hero ownerHero = PinnedCombatHud.ResolveHeroForPlayerKey(r.PlayerKey, liveHero);
+                UiFactory.ApplyIcon(v.IconBorder, v.Icon, v.Glyph, UiIconCache.ResolveSkill(r.SkillKey, r.SkillConfigIndex, ownerHero));
                 v.Left.text = (i + 1) + ". " + r.DisplayName(false, showTech);
                 v.Right.text = string.Format("{0} ({1})", UiFactory.FormatAmount(r.EffectiveDamage), UiFactory.FormatPercent(r.EffectiveDamage / denom));
                 string formula = r.FormulaSamples > 0 ? string.Format(" · LvΔ {0} ({1}×)", UiFactory.FormatSigned(r.DirectLevelGain / r.FormulaSamples), r.FormulaSamples) : string.Empty;
@@ -994,7 +1061,8 @@ namespace ShapeOfDreamsSkillControl
                 if (showSkillTarget) mName = mName + " → " + IdentityResolver.LocalizeSkillKey(m.SkillKey, 0, m.SkillName);
                 Color pCol = primary >= 0f ? UiTheme.Positive : UiTheme.Negative;
                 v.Bg.color = i % 2 == 0 ? UiTheme.SurfaceCard : UiTheme.SurfaceCardAlt;
-                UiFactory.ApplyIcon(v.IconBorder, v.Icon, v.Glyph, UiIconCache.ResolveProcessor(m.SourceKey, liveHero));
+                Hero ownerHero = PinnedCombatHud.ResolveHeroForPlayerKey(m.PlayerKey, liveHero);
+                UiFactory.ApplyIcon(v.IconBorder, v.Icon, v.Glyph, UiIconCache.ResolveProcessor(m.SourceKey, ownerHero));
                 v.Left.text = mName;
                 v.Right.text = UiFactory.FormatSigned(primary);
                 v.Right.color = pCol;

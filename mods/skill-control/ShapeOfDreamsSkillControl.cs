@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using HarmonyLib;
 using Newtonsoft.Json;
@@ -49,7 +50,7 @@ namespace ShapeOfDreamsSkillControl
 
         internal static Type[] GetAllPatchTypes()
         {
-            return new[]
+            List<Type> list = new List<Type>
             {
                 // Skill Control
                 typeof(BismuthAutoCastPatch),
@@ -86,7 +87,24 @@ namespace ShapeOfDreamsSkillControl
                 typeof(SkillDescriptionTooltipPatch),
                 typeof(GemDescriptionTooltipPatch),
                 typeof(ChaosItemTooltipPatch),
+                typeof(CorruptedChaosItemTooltipPatch),
+                typeof(InteractGemTooltipPatch),
             };
+
+            Type[] extraTelemetry = global::ShapeOfDreamsSkillControl.Telemetry.TelemetryExtraPatches.GetPatchTypes();
+            if (extraTelemetry != null && extraTelemetry.Length > 0)
+            {
+                HashSet<Type> seen = new HashSet<Type>(list);
+                for (int i = 0; i < extraTelemetry.Length; i++)
+                {
+                    Type t = extraTelemetry[i];
+                    if (t != null && seen.Add(t))
+                    {
+                        list.Add(t);
+                    }
+                }
+            }
+            return list.ToArray();
         }
 
         private void Awake()

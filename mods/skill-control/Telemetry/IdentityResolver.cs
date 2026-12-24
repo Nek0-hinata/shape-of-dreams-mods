@@ -106,12 +106,41 @@ namespace ShapeOfDreamsSkillControl
             return actors != null && actors.Count > 0;
         }
 
+        internal static bool IsBasicAttackProcGemName(string gemTypeName)
+        {
+            if (string.IsNullOrEmpty(gemTypeName)) return false;
+            GemDescriptor desc = GemRegistry.GetDescriptor(gemTypeName);
+            if (desc != null && desc.IsBasicAttackProc) return true;
+            return BasicAttackProcGems.Contains(gemTypeName);
+        }
+
+        internal static bool ChainMatchesInstance(Actor dealer, ReactionChain chain)
+        {
+            AbilityInstance ai = dealer as AbilityInstance;
+            if (ai == null) return false;
+            List<Actor> a = GetChainActors(chain);
+            List<Actor> b = GetChainActors(ai.chain);
+            if (a == null || a.Count == 0) return b == null || b.Count == 0;
+            if (b == null || a.Count != b.Count) return false;
+            if (ReferenceEquals(a, b)) return true;
+            for (int i = 0; i < a.Count; i++)
+            {
+                if (!ReferenceEquals(a[i], b[i])) return false;
+            }
+            return true;
+        }
+
         public static SourceIdentity Resolve(Actor actor, ReactionChain chain, bool isAmountDerived)
         {
-            return Resolve(actor, chain, isAmountDerived, null);
+            return Resolve(actor, chain, isAmountDerived, null, null);
         }
 
         public static SourceIdentity Resolve(Actor actor, ReactionChain chain, bool isAmountDerived, Entity victim)
+        {
+            return Resolve(actor, chain, isAmountDerived, victim, null);
+        }
+
+        public static SourceIdentity Resolve(Actor actor, ReactionChain chain, bool isAmountDerived, Entity victim, Gem overrideGem)
         {
             SourceIdentity result = new SourceIdentity();
             result.IsAmountDerived = isAmountDerived;
@@ -150,12 +179,20 @@ namespace ShapeOfDreamsSkillControl
             {
                 gem = FindLatestGemFromChain(chain);
             }
+            // Gem_R_Frost dispatches via info.actor.DefaultDamage(...) with an empty ReactionChain;
+            // TelemetryRuntime matches the bypass ring and passes the triggering Gem via overrideGem.
+            if (gem == null && overrideGem != null)
+            {
+                gem = overrideGem;
+            }
 
             string gemTypeName = gem != null ? gem.GetType().Name : string.Empty;
-            bool isBasicAttackGemProc = gem != null && skill == null && BasicAttackProcGems.Contains(gemTypeName);
+            GemDescriptor gDesc = !string.IsNullOrEmpty(gemTypeName) ? GemRegistry.GetDescriptor(gemTypeName) : null;
+            bool isBasicAttackGemProc = gem != null && skill == null
+                && ((gDesc != null && gDesc.IsBasicAttackProc) || BasicAttackProcGems.Contains(gemTypeName));
             bool isGlobalPeriodicGemProc = gem != null && skill == null
                 && !isBasicAttackGemProc
-                && (GlobalPeriodicProcGems.Contains(gemTypeName) || GemRegistry.IsGlobalOnly(gemTypeName));
+                && ((gDesc != null && gDesc.IsGlobalProc) || GlobalPeriodicProcGems.Contains(gemTypeName) || GemRegistry.IsGlobalOnly(gemTypeName));
 
             // S5: Never assign global-only or global-hook proc gems (Spiral, Snow, Shock, Crimson, Reflex,
             // Vengeance blades, GlacialCore shards, Fangs/Embertail attack procs) to whatever skill slot they sit in!
@@ -364,8 +401,7 @@ namespace ShapeOfDreamsSkillControl
             }
             else
             {
-                GemDescriptor gDesc = !string.IsNullOrEmpty(gemTypeName) ? GemRegistry.GetDescriptor(gemTypeName) : null;
-                if (gDesc != null && gDesc.InternalCooldownSeconds > 0.1f)
+                if (gDesc != null && gDesc.InternalCooldownSeconds > 0.1f && !gDesc.HealOnlyInternalCooldown)
                 {
                     result.ProcBucket = ProcCadenceBucket.IcdCappedProc;
                 }
@@ -387,12 +423,35 @@ namespace ShapeOfDreamsSkillControl
             out string gemTypeName,
             out bool isGlobal)
         {
+            ResolveProcessorSource(
+                processorTarget,
+                null,
+                dealer,
+                out sourceKey,
+                out sourceName,
+                out techName,
+                out gemInstanceId,
+                out gemTypeName,
+                out isGlobal);
+        }
+
+        public static void ResolveProcessorSource(
+            object processorTarget,
+            Type fallbackDeclaringType,
+            Actor dealer,
+            out string sourceKey,
+            out string sourceName,
+            out string techName,
+            out int gemInstanceId,
+            out string gemTypeName,
+            out bool isGlobal)
+        {
             gemInstanceId = 0;
             gemTypeName = string.Empty;
             isGlobal = false;
 
             Actor sourceActor = FindActorInObject(processorTarget);
-            Type targetType = processorTarget == null ? null : processorTarget.GetType();
+            Type targetType = processorTarget == null ? fallbackDeclaringType : processorTarget.GetType();
             techName = targetType == null ? "UnknownProcessor" : targetType.Name;
 
             if (sourceActor == null)
@@ -408,7 +467,42 @@ namespace ShapeOfDreamsSkillControl
                     return;
                 }
 
-                sourceKey = "proc:" + TypeKey(targetType);
+                // Unwrap compiler-generated static/display-class closures (e.g. Gem_E_Twilight+<>c) to their declaring game type.
+                Type resolvedType = UnwrapCompilerGeneratedType(targetType);
+                if (resolvedType != null)
+                {
+                    techName = resolvedType.Name;
+                    if (typeof(Gem).IsAssignableFrom(resolvedType))
+                    {
+                        sourceKey = "gem:" + TypeKey(resolvedType) + "@global";
+                        sourceName = LocalizeSecondaryKey(resolvedType.Name, CleanTypeName(resolvedType.Name));
+                        isGlobal = true;
+                        return;
+                    }
+                    if (typeof(SkillTrigger).IsAssignableFrom(resolvedType))
+                    {
+                        sourceKey = "skill:" + TypeKey(resolvedType);
+                        sourceName = LocalizeSkillKey(resolvedType.Name, 0, CleanTypeName(resolvedType.Name));
+                        return;
+                    }
+                    if (typeof(StarEffect).IsAssignableFrom(resolvedType) || typeof(DewStarItemOld).IsAssignableFrom(resolvedType))
+                    {
+                        sourceKey = "star:" + TypeKey(resolvedType);
+                        string starLoc = TryLocalizeStarIdentifier(resolvedType.Name);
+                        sourceName = !string.IsNullOrEmpty(starLoc) ? starLoc : CleanTypeName(resolvedType.Name);
+                        isGlobal = true;
+                        return;
+                    }
+                    if (typeof(StatusEffect).IsAssignableFrom(resolvedType))
+                    {
+                        sourceKey = "status:" + TypeKey(resolvedType);
+                        string elm = LocalizeElementStatusName(resolvedType.Name);
+                        sourceName = !string.IsNullOrEmpty(elm) ? elm : TryLocalizeTypeName(resolvedType.Name);
+                        return;
+                    }
+                }
+
+                sourceKey = "proc:" + TypeKey(resolvedType ?? targetType);
                 sourceName = TryLocalizeTypeName(techName);
                 return;
             }
@@ -441,7 +535,11 @@ namespace ShapeOfDreamsSkillControl
                         dealerDiffers = true;
                     }
                 }
-                isGlobal = HeroLevelProcessorGems.Contains(gemTypeName) || dealerDiffers || slot == SkillSlotIds.Unknown;
+                GemDescriptor procDesc = GemRegistry.GetDescriptor(gemTypeName);
+                isGlobal = (procDesc != null && procDesc.IsGlobalModifier)
+                    || HeroLevelProcessorGems.Contains(gemTypeName)
+                    || dealerDiffers
+                    || slot == SkillSlotIds.Unknown;
                 sourceKey = isGlobal
                     ? ("gem:" + TypeKey(gem.GetType()) + "@global")
                     : ("gem:" + TypeKey(gem.GetType()) + "@slot:" + slot);
@@ -476,6 +574,17 @@ namespace ShapeOfDreamsSkillControl
 
             sourceKey = "actor:" + TypeKey(sourceActor.GetType());
             sourceName = ReadableActorName(sourceActor);
+        }
+
+        private static Type UnwrapCompilerGeneratedType(Type type)
+        {
+            Type walk = type;
+            while (walk != null && walk.DeclaringType != null
+                && (walk.Name.IndexOf('<') >= 0 || walk.Name.IndexOf("DisplayClass", StringComparison.Ordinal) >= 0))
+            {
+                walk = walk.DeclaringType;
+            }
+            return walk;
         }
 
         internal static string LocalizeModifierSourceKey(string sourceKey, string fallback)

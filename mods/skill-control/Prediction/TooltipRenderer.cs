@@ -275,7 +275,101 @@ namespace ShapeOfDreamsSkillControl
         }
 
         /// <summary>
-        /// A2: Compact 1-2 line Chaos Altar card projection (fits cleanly inside UI_InGame_FloatingWindow_Chaos_Item.descText).
+        /// Compact 1-2 line ground advice for world-space floor drop interact cards (UI_InGame_Interact_Gem.shortText).
+        /// </summary>
+        public static string RenderCompactGroundGemAdvice(GroundGemAdvice advice)
+        {
+            if (advice == null) return null;
+            bool hasSocketAdvice = advice.IsGlobal || advice.BestSlot != SkillSlotIds.Unknown;
+            if (!advice.HasDuplicateEquipped && !hasSocketAdvice && advice.DismantleDustAmount <= 0)
+            {
+                return null;
+            }
+
+            StringBuilder sb = new StringBuilder(224);
+            bool hasPrimary = false;
+
+            if (advice.HasDuplicateEquipped)
+            {
+                sb.Append("<size=86%><color=").Append(Accent).Append("><b>")
+                    .Append(Loc.T("合并", "Merge"))
+                    .Append("</b></color> <color=").Append(Gold).Append("><b>★ ")
+                    .Append(SkillSlotIds.Label(advice.DuplicateSlot))
+                    .Append("</b></color> Q").Append(advice.DuplicateCurrentQuality)
+                    .Append("→<color=").Append(Positive).Append("><b>Q").Append(advice.MergedQuality).Append("</b></color>");
+                if (advice.MergeBuildDpsPercent.HasValue)
+                {
+                    float pct = advice.MergeBuildDpsPercent.Value;
+                    sb.Append(" <color=").Append(PercentColor(pct)).Append("><b>")
+                        .Append(pct.ToString("+0.#;-0.#;0")).Append("%</b></color> <color=").Append(Muted).Append(">")
+                        .Append(Loc.T("整套 DPS", "Build DPS")).Append("</color>");
+                }
+                sb.Append("</size>");
+                hasPrimary = true;
+            }
+            else if (advice.IsGlobal)
+            {
+                sb.Append("<size=86%><color=").Append(Accent).Append("><b>")
+                    .Append(Loc.T("全局", "Global"))
+                    .Append("</b></color> ");
+                if (advice.GlobalBuildDpsPercent.HasValue)
+                {
+                    float gPct = advice.GlobalBuildDpsPercent.Value;
+                    sb.Append(Loc.T("整套 DPS ", "Build DPS "))
+                        .Append("<color=").Append(PercentColor(gPct)).Append("><b>")
+                        .Append(gPct.ToString("+0.#;-0.#;0")).Append("%</b></color>");
+                    if (!string.IsNullOrEmpty(advice.StatSummary))
+                    {
+                        sb.Append(" <color=").Append(Muted).Append(">(").Append(advice.StatSummary).Append(")</color>");
+                    }
+                }
+                else
+                {
+                    sb.Append("<color=").Append(Muted).Append(">")
+                        .Append(advice.StatSummary ?? Loc.T("全局生效（任意槽位均可）", "Global effect (any socket)"))
+                        .Append("</color>");
+                }
+                sb.Append("</size>");
+                hasPrimary = true;
+            }
+            else if (advice.BestSlot != SkillSlotIds.Unknown)
+            {
+                string tag = advice.IsCalibrated
+                    ? Loc.T("整套 DPS", "Build DPS")
+                    : Loc.T("槽位倍率", "Slot mult");
+                sb.Append("<size=86%><color=").Append(Accent).Append("><b>")
+                    .Append(Loc.T("最佳镶嵌槽位", "Best Socket"))
+                    .Append("</b></color> <color=").Append(Gold).Append("><b>★ ")
+                    .Append(SkillSlotIds.Label(advice.BestSlot)).Append(" · ").Append(advice.BestSkillName)
+                    .Append("</b></color> <color=").Append(PercentColor(advice.BestBuildDpsPercent)).Append("><b>")
+                    .Append(advice.BestBuildDpsPercent.ToString("+0.#;-0.#;0")).Append("%</b></color> <color=").Append(Muted).Append(">")
+                    .Append(tag).Append("</color></size>");
+                hasPrimary = true;
+            }
+
+            if (advice.DismantleDustAmount > 0)
+            {
+                if (hasPrimary) sb.Append('\n');
+                sb.Append("<size=82%><color=").Append(Muted).Append(">")
+                    .Append(string.Format(Loc.T("拆解 +{0} 梦尘", "Dismantle +{0} dust"), advice.DismantleDustAmount));
+                if (advice.DismantleEquivalentBuildDpsPercent.HasValue && !string.IsNullOrEmpty(advice.BestUpgradeWithDismantleName))
+                {
+                    float eqPct = advice.DismantleEquivalentBuildDpsPercent.Value;
+                    sb.Append(" · <color=").Append(PercentColor(eqPct)).Append(">")
+                        .Append(string.Format(
+                            Loc.T("≈ {0}%（投给 {1}）", "≈ {0}% (into {1})"),
+                            eqPct.ToString("+0.#;-0.#;0"),
+                            advice.BestUpgradeWithDismantleName))
+                        .Append("</color>");
+                }
+                sb.Append("</color></size>");
+            }
+
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// A2: Compact 1-2 line Chaos / Corrupted Chaos Altar card projection (fits cleanly inside descText).
         /// </summary>
         public static string RenderChaosReward(ImpactReport report)
         {
@@ -307,22 +401,65 @@ namespace ShapeOfDreamsSkillControl
                 MetricChange pm = report.PrimaryMetrics[i];
                 if (pm == null || !pm.HasChange) continue;
                 if (any) sb.Append("  ·  ");
-                sb.Append("<color=").Append(Positive).Append("><b>")
-                    .Append(pm.Label).Append(' ').Append(pm.RelativePercent.ToString("+0.#;-0.#;0")).Append("%</b></color>");
+                bool good = pm.Kind == MetricKind.Cooldown ? pm.Delta < 0f : pm.Delta > 0f;
+                string col = good ? Positive : Negative;
+                sb.Append("<color=").Append(col).Append("><b>")
+                    .Append(pm.Label).Append(' ').Append(FormatCompactMetricDelta(pm))
+                    .Append("</b></color>");
                 any = true;
             }
 
-            if (!any) return null;
+            bool hasNote = report.Notes.Count > 0 && !string.IsNullOrEmpty(report.Notes[0]);
+            if (!any && !hasNote) return null;
 
-            sb.Append(" <size=80%><color=").Append(Muted).Append(">[")
-                .Append(report.Mode == PredictionMode.TelemetryCalibrated ? Loc.T("实战校准", "Calibrated") : Loc.T("理论预估", "Cold-start"))
-                .Append("]</color></size>");
+            string modeBadge = report.Mode == PredictionMode.TelemetryCalibrated
+                ? Loc.T("实战校准", "Calibrated")
+                : Loc.T("理论预估", "Cold-start");
 
-            if (report.Notes.Count > 0 && !string.IsNullOrEmpty(report.Notes[0]))
+            if (any)
             {
+                sb.Append(" <size=80%><color=").Append(Muted).Append(">[")
+                    .Append(modeBadge).Append("]</color></size>");
+                if (hasNote)
+                {
+                    sb.Append("\n<size=84%><color=").Append(Gold).Append(">").Append(report.Notes[0]).Append("</color></size>");
+                }
+            }
+            else
+            {
+                sb.Append("<color=").Append(Accent).Append("><b>")
+                    .Append(report.HeaderTitle ?? Loc.T("混沌收益预估", "Chaos Impact"))
+                    .Append("</b></color> <size=80%><color=").Append(Muted).Append(">[")
+                    .Append(modeBadge).Append("]</color></size>");
                 sb.Append("\n<size=84%><color=").Append(Gold).Append(">").Append(report.Notes[0]).Append("</color></size>");
             }
             return sb.ToString();
+        }
+
+        private static string FormatCompactMetricDelta(MetricChange pm)
+        {
+            if (pm.Kind == MetricKind.Percent)
+            {
+                return (pm.Delta * 100f).ToString("+0.#;-0.#;0")
+                    + (Math.Abs(pm.Current) > 0.0001f ? Loc.T("pp", "pp") : "%");
+            }
+            if (pm.Kind == MetricKind.Cooldown)
+            {
+                return FormatMetricValue(pm.Kind, pm.Current) + "→" + FormatMetricValue(pm.Kind, pm.Next);
+            }
+            if (pm.Kind == MetricKind.Number)
+            {
+                if (Math.Abs(pm.Current) > 0.0001f)
+                {
+                    return FormatMetricValue(pm.Kind, pm.Current) + "→" + FormatMetricValue(pm.Kind, pm.Next);
+                }
+                return pm.Delta.ToString("+0.##;-0.##;0");
+            }
+            if (Math.Abs(pm.Current) > 0.0001f)
+            {
+                return pm.RelativePercent.ToString("+0.#;-0.#;0") + "%";
+            }
+            return pm.Delta.ToString("+0.#;-0.#;0");
         }
 
         private static string PercentColor(float pct)

@@ -14,6 +14,7 @@ namespace ShapeOfDreamsSkillControl
         public float MinimumDelay;
         public float PostDelay;
         public bool LockCooldownUntilKilled;
+        public bool IsUltimate;
 
         public static AbilityTimingConstraints FromSkill(SkillTrigger skill)
         {
@@ -21,6 +22,7 @@ namespace ShapeOfDreamsSkillControl
             if (skill == null || skill.configs == null || skill.configs.Length == 0) return t;
             try
             {
+                t.IsUltimate = skill.type == SkillType.Ultimate;
                 int idx = skill.currentConfigIndex;
                 if (idx < 0 || idx >= skill.configs.Length) idx = 0;
                 TriggerConfig cfg = skill.configs[idx];
@@ -76,7 +78,9 @@ namespace ShapeOfDreamsSkillControl
             float slotSeconds)
         {
             if (curCd <= 0.005f || nextCd <= 0.005f) return 1f;
-            if (!timing.HasData && observedCasts < 3)
+            // IL verified (SkillTrigger::ChargeUltimate): Ultimate cooldownTime is 70-150 charge points (NOT seconds);
+            // never mix charge points with ChannelDuration or ObservedCasts seconds.
+            if (timing.IsUltimate || (!timing.HasData && observedCasts < 3))
             {
                 return Math.Max(0.05f, curCd / nextCd);
             }
@@ -110,7 +114,7 @@ namespace ShapeOfDreamsSkillControl
         {
             if (oldCdFactor <= 0.0001f || newCdFactor <= 0.0001f) return 1f;
             if (Math.Abs(newCdFactor - oldCdFactor) <= 0.0001f) return 1f;
-            if (curCd > 0.01f && (timing.HasData || observedCasts >= 3))
+            if (!timing.IsUltimate && curCd > 0.01f && (timing.HasData || observedCasts >= 3))
             {
                 float nextCd = curCd * (newCdFactor / oldCdFactor);
                 return ComputeEffectiveCadenceRatio(curCd, nextCd, timing, observedCasts, slotSeconds);
@@ -142,6 +146,9 @@ namespace ShapeOfDreamsSkillControl
             List<CoupledGemState> list = new List<CoupledGemState>();
             if (hero == null || hero.Skill == null || hero.Skill.gems == null || !projected.HasAnyStatChange) return list;
 
+            float curBonusHp = ResolveProjectedBonusHp(projected, true);
+            float nextBonusHp = ResolveProjectedBonusHp(projected, false);
+
             foreach (KeyValuePair<GemLocation, Gem> pair in hero.Skill.gems)
             {
                 Gem g = pair.Value;
@@ -151,7 +158,8 @@ namespace ShapeOfDreamsSkillControl
 
                 if (key == "Gem_E_Might" || key == "Gem_E_Umbra" || key == "Gem_R_Slippery")
                 {
-                    GemUpgradeProfile p = GemCatalogAnalyzer.Analyze(g, g.quality, g.quality, projected.Current, projected.Next, epoch, hero);
+                    GemUpgradeProfile p = GemCatalogAnalyzer.Analyze(
+                        g, g.quality, g.quality, projected.Current, projected.Next, curBonusHp, nextBonusHp, epoch, hero);
                     if (p.CurModValue.HasValue && p.NextModValue.HasValue && Math.Abs(p.NextModValue.Value - p.CurModValue.Value) > 0.0001f)
                     {
                         list.Add(new CoupledGemState
@@ -301,7 +309,7 @@ namespace ShapeOfDreamsSkillControl
             SlotEpochStats boundStats = null;
             if (boundSlot != SkillSlotIds.Unknown) epoch.Slots.TryGetValue(boundSlot, out boundStats);
 
-            // S2: Unified GemEpochKey lookups ("@slot:N" and "@global") — fixes silent loss of hybrid global telemetry!
+            // S2: Unified GemEpochKey lookups ("@slot:N", "@global", and "@slot:100" BasicAttack for hybrid procs like Embertail/Fangs).
             GemEpochStats slotGemStats = null;
             if (boundSlot != SkillSlotIds.Unknown)
             {
@@ -309,8 +317,13 @@ namespace ShapeOfDreamsSkillControl
             }
             GemEpochStats globalGemStats = null;
             epoch.Gems.TryGetValue(LoadoutEpochTracker.GemEpochKey(gemTypeName, SkillSlotIds.Unknown), out globalGemStats);
+            GemEpochStats basicAtkGemStats = null;
+            if (boundSlot != SkillSlotIds.BasicAttack)
+            {
+                epoch.Gems.TryGetValue(LoadoutEpochTracker.GemEpochKey(gemTypeName, SkillSlotIds.BasicAttack), out basicAtkGemStats);
+            }
 
-            GemEpochStats primaryGemStats = slotGemStats != null ? slotGemStats : globalGemStats;
+            GemEpochStats primaryGemStats = slotGemStats != null ? slotGemStats : (globalGemStats != null ? globalGemStats : basicAtkGemStats);
             if (primaryGemStats == null) primaryGemStats = epoch.FindGem(gemTypeName, boundSlot);
 
             ImpactReport report = new ImpactReport();
@@ -349,6 +362,7 @@ namespace ShapeOfDreamsSkillControl
 
             float rGemCd = 1f;
             if (boundStats != null && (!prof.RequiresCdr || boundSlotCanCdr)
+                && (!prof.UltimateOnlyCdr || boundTiming.IsUltimate)
                 && prof.OldCdFactor.HasValue && prof.NewCdFactor.HasValue
                 && prof.OldCdFactor.Value > 0.0001f && prof.NewCdFactor.Value > 0.0001f
                 && Math.Abs(prof.NewCdFactor.Value - prof.OldCdFactor.Value) > 0.0001f)
@@ -436,7 +450,8 @@ namespace ShapeOfDreamsSkillControl
                     }
                 }
 
-                bool slotCanCdr = epoch.GetSlotCanReceiveCdr(kv.Key, kv.Key != SkillSlotIds.R);
+                // IL verified: Ultimates (R) DO receive CDR; Movement/Dodge skills do NOT.
+                bool slotCanCdr = epoch.GetSlotCanReceiveCdr(kv.Key, kv.Key != SkillSlotIds.Movement);
                 float rSlotCd = 1f;
                 if (kv.Key == SkillSlotIds.BasicAttack)
                 {
@@ -448,15 +463,23 @@ namespace ShapeOfDreamsSkillControl
                         rSlotCd = basicAtkSpdRatio;
                     }
                 }
-                else if (slotCanCdr && hasStatChange && curHasteCdMult > 0.0001f && nextHasteCdMult > 0.0001f && Math.Abs(nextHasteCdMult - curHasteCdMult) > 0.0001f)
+                else
                 {
-                    float sCd = 0f;
-                    if (slotCurCds != null) slotCurCds.TryGetValue(kv.Key, out sCd);
-                    else if (kv.Key == boundSlot) sCd = boundCurCd;
-                    AbilityTimingConstraints sTiming = default(AbilityTimingConstraints);
-                    if (slotTimings != null) slotTimings.TryGetValue(kv.Key, out sTiming);
-                    else if (kv.Key == boundSlot) sTiming = boundTiming;
-                    rSlotCd = ComputeEffectiveCadenceFromFactor(sCd, curHasteCdMult, nextHasteCdMult, sTiming, s.ObservedCasts, slotSec);
+                    if (hasStatChange && Math.Abs(s.SumCritPctW) <= 1e-6)
+                    {
+                        rStat *= ComputeSkillCritAsMultiplierRatio(
+                            s.SkillKey, s.SkillLevel, projectedStats.Current, projectedStats.Next, curBonusHp, nextBonusHp);
+                    }
+                    if (slotCanCdr && hasStatChange && curHasteCdMult > 0.0001f && nextHasteCdMult > 0.0001f && Math.Abs(nextHasteCdMult - curHasteCdMult) > 0.0001f)
+                    {
+                        float sCd = 0f;
+                        if (slotCurCds != null) slotCurCds.TryGetValue(kv.Key, out sCd);
+                        else if (kv.Key == boundSlot) sCd = boundCurCd;
+                        AbilityTimingConstraints sTiming = default(AbilityTimingConstraints);
+                        if (slotTimings != null) slotTimings.TryGetValue(kv.Key, out sTiming);
+                        else if (kv.Key == boundSlot) sTiming = boundTiming;
+                        rSlotCd = ComputeEffectiveCadenceFromFactor(sCd, curHasteCdMult, nextHasteCdMult, sTiming, s.ObservedCasts, slotSec);
+                    }
                 }
 
                 bool isBound = kv.Key == boundSlot;
@@ -474,7 +497,7 @@ namespace ShapeOfDreamsSkillControl
                 float slotModDeltaDps = 0f;
                 if (hasModShift && modGemStats != null)
                 {
-                    if (isBound && modGemStats.Slot != SkillSlotIds.Unknown)
+                    if (isBound && modGemStats.Slot != SkillSlotIds.Unknown && !prof.IsGlobalModifier)
                     {
                         slotModDeltaDps = ComputeUnbiasedModifierGainDps(
                             modGemStats, s, epochSec,
@@ -482,7 +505,7 @@ namespace ShapeOfDreamsSkillControl
                             prof.IsReductionMod, prof.IsRepeatModifier, false,
                             baseDps, directDps, ratioChainDps, rModFallback);
                     }
-                    else if (modGemStats.Slot == SkillSlotIds.Unknown && !globalModApplied)
+                    else if ((modGemStats.Slot == SkillSlotIds.Unknown || prof.IsGlobalModifier) && !globalModApplied)
                     {
                         // Global processor modifier (Apathy / etc.): apply exact unbiased build-wide delta once.
                         float globalDelta = ComputeUnbiasedModifierGainDps(
@@ -490,7 +513,6 @@ namespace ShapeOfDreamsSkillControl
                             prof.CurModValue.Value, prof.NextModValue.Value,
                             prof.IsReductionMod, true, true,
                             buildDps, buildDps, 0f, rModFallback);
-                        // Scale global modifier delta by average stat/CD shift when combined, or apply directly.
                         totalGainDps += globalDelta;
                         globalModApplied = true;
                         samples = Math.Max(samples, modGemStats.AffectedHits);
@@ -498,23 +520,24 @@ namespace ShapeOfDreamsSkillControl
                     }
                 }
 
-                // S4: Exact post-armor flat bonus delta for Gem_C_Talc (uses Sum(CF_postArmor) when available).
+                // S4: Exact post-armor flat bonus delta for Gem_C_Talc (respects 8s ICD — never scaled by totalSlotCd!).
                 float slotFlatGainDps = 0f;
                 if (isBound && Math.Abs(flatDelta) > 0.01f && s.DirectHits > 0 && s.CalibrationDirect > 0.01f)
                 {
+                    float flatCdScale = prof.EffectiveDamageIcdSeconds >= 0.5f ? 1f : totalSlotCd;
                     if (slotGemStats != null && slotGemStats.PostArmorFlatCounterfactualSum > 0.001f
                         && prof.CurFlatBonus.HasValue && prof.CurFlatBonus.Value > 0.001f)
                     {
                         float flatRatio = prof.NextFlatBonus.Value / prof.CurFlatBonus.Value;
                         float directFlat = (flatRatio - 1f) * (slotGemStats.PostArmorFlatCounterfactualSum / slotSec);
                         float chainFlat = directDps > 0.001f ? (ratioChainDps * (directFlat / directDps)) : 0f;
-                        slotFlatGainDps = (directFlat + chainFlat) * totalSlotCd;
+                        slotFlatGainDps = (directFlat + chainFlat) * flatCdScale;
                     }
                     else
                     {
                         float avgDirect = s.CalibrationDirect / s.DirectHits;
                         float empoweredFraction = 1f;
-                        if (prof.InternalCooldownSeconds > 0.1f)
+                        if (prof.EffectiveDamageIcdSeconds > 0.1f)
                         {
                             if (slotGemStats != null && slotGemStats.AffectedHits > 0)
                             {
@@ -522,11 +545,11 @@ namespace ShapeOfDreamsSkillControl
                             }
                             else
                             {
-                                float maxProcs = Math.Max(1f, slotSec / prof.InternalCooldownSeconds);
+                                float maxProcs = Math.Max(1f, slotSec / prof.EffectiveDamageIcdSeconds);
                                 empoweredFraction = Math.Min(1f, maxProcs / Math.Max(1f, s.DirectHits));
                             }
                         }
-                        slotFlatGainDps = baseDps * (flatDelta / Math.Max(1f, avgDirect)) * empoweredFraction;
+                        slotFlatGainDps = baseDps * (flatDelta / Math.Max(1f, avgDirect)) * empoweredFraction * flatCdScale;
                     }
                 }
 
@@ -567,12 +590,12 @@ namespace ShapeOfDreamsSkillControl
                     {
                         float pSec = boundStats != null ? boundStats.EffectiveSlotSeconds(epochSec) : epochSec;
                         float pDps = slotGemStats.CalibrationDirectProcTotal / pSec;
-                        // ICD-capped procs (e.g. Blade 2s, Frost 5s) do NOT scale linearly with boundSlotCdMult.
-                        float cdScale = prof.InternalCooldownSeconds > 0.1f ? 1f : boundSlotCdMult;
+                        // ICD-capped procs & global/basic-attack procs do NOT scale linearly with boundSlotCdMult.
+                        float cdScale = (prof.IsGlobalProc || prof.IsBasicAttackProc || prof.EffectiveDamageIcdSeconds >= 0.5f) ? 1f : boundSlotCdMult;
                         float gDps = pDps * (rProc - 1f) * cdScale;
                         procBaseDps += pDps;
                         procGainDps += gDps;
-                        boundSlotGainDps += gDps;
+                        if (!prof.IsGlobalProc && !prof.IsBasicAttackProc) boundSlotGainDps += gDps;
                         procSamples += slotGemStats.ProcHits;
                         handledPrimaryProcGem = true;
                     }
@@ -581,10 +604,12 @@ namespace ShapeOfDreamsSkillControl
                 if (globalGemStats != null && globalGemStats != slotGemStats && globalGemStats.CalibrationDirectProcTotal > 0.001f)
                 {
                     float rProc = ComputeGemProcRatio(globalGemStats, prof, projectedStats, curBonusHp, nextBonusHp, rProcFallback, hasProfileProcRatio);
-                    if (Math.Abs(rProc - 1f) > 0.0001f)
+                    float cadence = (prof.IsBasicAttackProc && hasStatChange) ? basicAtkSpdRatio : 1f;
+                    float totalMult = rProc * cadence;
+                    if (Math.Abs(totalMult - 1f) > 0.0001f)
                     {
                         float pDps = globalGemStats.CalibrationDirectProcTotal / epochSec;
-                        float gDps = pDps * (rProc - 1f);
+                        float gDps = pDps * (totalMult - 1f);
                         procBaseDps += pDps;
                         procGainDps += gDps;
                         procSamples += globalGemStats.ProcHits;
@@ -592,7 +617,29 @@ namespace ShapeOfDreamsSkillControl
                     }
                 }
 
-                if (!handledPrimaryProcGem && primaryGemStats != null && primaryGemStats != slotGemStats && primaryGemStats != globalGemStats
+                // Hybrid BasicAttack procs (e.g. Gem_L_Embertail, Gem_E_Fangs) record procs at @slot:100
+                // while their bound-slot modifiers live at @slot:N — evaluate @slot:100 explicitly!
+                if (basicAtkGemStats != null && basicAtkGemStats != slotGemStats && basicAtkGemStats != globalGemStats
+                    && basicAtkGemStats.CalibrationDirectProcTotal > 0.001f)
+                {
+                    float rProc = ComputeGemProcRatio(basicAtkGemStats, prof, projectedStats, curBonusHp, nextBonusHp, rProcFallback, hasProfileProcRatio);
+                    if (Math.Abs(rProc - 1f) > 0.0001f)
+                    {
+                        SlotEpochStats baSlot;
+                        float pSec = (epoch.Slots.TryGetValue(SkillSlotIds.BasicAttack, out baSlot) && baSlot != null)
+                            ? baSlot.EffectiveSlotSeconds(epochSec)
+                            : epochSec;
+                        float pDps = basicAtkGemStats.CalibrationDirectProcTotal / pSec;
+                        // BasicAttack slot loop already applied (basicAtkSpdRatio - 1) to indepDps; multiply (rProc - 1) by basicAtkSpdRatio cleanly.
+                        float gDps = pDps * (rProc - 1f) * (hasStatChange ? basicAtkSpdRatio : 1f);
+                        procBaseDps += pDps;
+                        procGainDps += gDps;
+                        procSamples += basicAtkGemStats.ProcHits;
+                        handledPrimaryProcGem = true;
+                    }
+                }
+
+                if (!handledPrimaryProcGem && primaryGemStats != null && primaryGemStats != slotGemStats && primaryGemStats != globalGemStats && primaryGemStats != basicAtkGemStats
                     && primaryGemStats.CalibrationDirectProcTotal > 0.001f)
                 {
                     float rProc = ComputeGemProcRatio(primaryGemStats, prof, projectedStats, curBonusHp, nextBonusHp, rProcFallback, hasProfileProcRatio);
@@ -600,11 +647,11 @@ namespace ShapeOfDreamsSkillControl
                     {
                         float pSec = (boundStats != null && primaryGemStats.Slot == boundSlot) ? boundStats.EffectiveSlotSeconds(epochSec) : epochSec;
                         float pDps = primaryGemStats.CalibrationDirectProcTotal / pSec;
-                        float cdScale = (primaryGemStats.Slot == boundSlot && prof.InternalCooldownSeconds <= 0.1f) ? boundSlotCdMult : 1f;
+                        float cdScale = (primaryGemStats.Slot == boundSlot && !prof.IsGlobalProc && !prof.IsBasicAttackProc && prof.EffectiveDamageIcdSeconds < 0.5f) ? boundSlotCdMult : 1f;
                         float gDps = pDps * (rProc - 1f) * cdScale;
                         procBaseDps += pDps;
                         procGainDps += gDps;
-                        if (primaryGemStats.Slot == boundSlot) boundSlotGainDps += gDps;
+                        if (primaryGemStats.Slot == boundSlot && !prof.IsGlobalProc && !prof.IsBasicAttackProc) boundSlotGainDps += gDps;
                         procSamples += primaryGemStats.ProcHits;
                         handledPrimaryProcGem = true;
                     }
@@ -649,9 +696,9 @@ namespace ShapeOfDreamsSkillControl
                     buildDps + statOnlyTotalShiftDps));
             }
 
-            // Heal / shield scaling (aggregate slot + global gem telemetry)
-            float obsHeal = SumGemHeal(slotGemStats, globalGemStats, primaryGemStats);
-            float obsShield = SumGemShield(slotGemStats, globalGemStats, primaryGemStats);
+            // Heal / shield scaling (aggregate slot + global + basic-attack gem telemetry)
+            float obsHeal = SumGemHeal(slotGemStats, globalGemStats, basicAtkGemStats, primaryGemStats);
+            float obsShield = SumGemShield(slotGemStats, globalGemStats, basicAtkGemStats, primaryGemStats);
 
             if (obsHeal > 0.001f && prof.CurHealValue.HasValue && prof.NextHealValue.HasValue
                 && prof.CurHealValue.Value > 0.0001f && Math.Abs(prof.NextHealValue.Value - prof.CurHealValue.Value) > 0.0001f)
@@ -684,7 +731,9 @@ namespace ShapeOfDreamsSkillControl
             if (anyDamageSignal)
             {
                 report.WholeBuildDpsPercent = totalGainDps / buildDps * 100f;
-                if (boundStats != null && boundStats.CalibrationTotalDps(epochSec) > 0.001f)
+                // Global-only essences (Spiral, Shock, Crimson, Snow, Reflex, Perfect) are socket-agnostic:
+                // emit SlotOutputPercent = null rather than a misleading "Slot +0%".
+                if (!prof.IsGlobal && boundStats != null && boundStats.CalibrationTotalDps(epochSec) > 0.001f)
                 {
                     report.SlotOutputPercent = boundSlotGainDps / boundStats.CalibrationTotalDps(epochSec) * 100f;
                 }
@@ -763,7 +812,12 @@ namespace ShapeOfDreamsSkillControl
                 }
                 else
                 {
-                    bool canCdr = epoch.GetSlotCanReceiveCdr(kv.Key, kv.Key != SkillSlotIds.R);
+                    if (Math.Abs(s.SumCritPctW) <= 1e-6)
+                    {
+                        rStat *= ComputeSkillCritAsMultiplierRatio(
+                            s.SkillKey, s.SkillLevel, projected.Current, projected.Next, curBonusHp, nextBonusHp);
+                    }
+                    bool canCdr = epoch.GetSlotCanReceiveCdr(kv.Key, kv.Key != SkillSlotIds.Movement);
                     if (canCdr && curHasteCd > 0.0001f && nextHasteCd > 0.0001f && Math.Abs(nextHasteCd - curHasteCd) > 0.0001f)
                     {
                         float sCd = 0f;
@@ -798,6 +852,138 @@ namespace ShapeOfDreamsSkillControl
                 report.CycleDpsChange = MetricChange.Create(Loc.T("整套实测 DPS", "Build DPS"), MetricKind.Dps, curDps, nextDps);
             }
             return report;
+        }
+
+        /// <summary>
+        /// IL-verified Crit / Attack Speed scaling ratio for memories whose tick rate or empowered-cast
+        /// multiplier depends directly on critChance or attackSpeedMultiplier outside ScalingValue damage.
+        /// </summary>
+        internal static float ComputeSkillCritAsMultiplierRatio(
+            string skillKey,
+            int skillLevel,
+            FinalStats curStats,
+            FinalStats nextStats,
+            float curBonusHp,
+            float nextBonusHp)
+        {
+            if (string.IsNullOrEmpty(skillKey)) return 1f;
+            bool critChanged = Math.Abs(nextStats.critChance - curStats.critChance) > 0.0001f;
+            bool asChanged = Math.Abs(nextStats.attackSpeedMultiplier - curStats.attackSpeedMultiplier) > 0.0001f;
+            if (!critChanged && !asChanged) return 1f;
+
+            // Extract short type name if prefixed (e.g. "skill:St_C_Whirlwind" or "St_C_Whirlwind").
+            string key = skillKey;
+            int colon = key.LastIndexOf(':');
+            if (colon >= 0 && colon + 1 < key.Length) key = key.Substring(colon + 1);
+            int lvl = Math.Max(1, skillLevel);
+
+            if (asChanged && (key == "St_C_Whirlwind" || key == "St_U_Hysteria"))
+            {
+                // IL verified (Ai_C_Whirlwind::GetTickInterval, Se_U_Hysteria::ActiveLogicUpdate):
+                // interval = baseInterval / Mathf.Max(1f, attackSpeedMultiplier).
+                float a0 = Math.Max(1f, curStats.attackSpeedMultiplier);
+                float a1 = Math.Max(1f, nextStats.attackSpeedMultiplier);
+                return a1 / a0;
+            }
+
+            if (critChanged && key == "St_E_ShadowVolley")
+            {
+                // IL verified (Ai_E_ShadowVolley::OnCreateSequenced): _totalShootCount = RoundToInt(baseShootCount * (1 + critChance)).
+                float m0 = 1f + Math.Max(0f, curStats.critChance);
+                float m1 = 1f + Math.Max(0f, nextStats.critChance);
+                return m1 / m0;
+            }
+
+            if (!critChanged) return 1f;
+
+            if (key == "St_C_DarkBolt")
+            {
+                float p0 = ReadEmpowerProbability("Ai_C_DarkBolt", "empowerChance", lvl, curStats, curBonusHp);
+                float p1 = ReadEmpowerProbability("Ai_C_DarkBolt", "empowerChance", lvl, nextStats, nextBonusHp);
+                float amp = ReadPrefabFloat("Ai_C_DarkBolt", "ampEmpoweredDmg", 0.5f);
+                return (1f + p1 * amp) / Math.Max(0.05f, 1f + p0 * amp);
+            }
+
+            if (key == "St_C_DarkSpear")
+            {
+                float p0 = ReadEmpowerProbability("Ai_C_DarkSpear", "empowerChance", lvl, curStats, curBonusHp);
+                float p1 = ReadEmpowerProbability("Ai_C_DarkSpear", "empowerChance", lvl, nextStats, nextBonusHp);
+                float amp = ReadPrefabFloat("Ai_C_DarkSpear", "dmgAmpByEmpowered", 0.5f);
+                return (1f + p1 * amp) / Math.Max(0.05f, 1f + p0 * amp);
+            }
+
+            if (key == "St_R_BlackArbalest")
+            {
+                float p0 = ReadEmpowerProbability("Ai_R_BlackArbalest", "empowerChance", lvl, curStats, curBonusHp);
+                float p1 = ReadEmpowerProbability("Ai_R_BlackArbalest", "empowerChance", lvl, nextStats, nextBonusHp);
+                float amp = ReadPrefabFloat("Ai_R_BlackArbalest", "empoweredAmpDamage", 0.5f);
+                return (1f + p1 * amp) / Math.Max(0.05f, 1f + p0 * amp);
+            }
+
+            if (key == "St_R_Scattershot")
+            {
+                float p0 = ReadEmpowerProbability("Ai_R_Scattershot_Spawner", "empowerChance", lvl, curStats, curBonusHp);
+                float p1 = ReadEmpowerProbability("Ai_R_Scattershot_Spawner", "empowerChance", lvl, nextStats, nextBonusHp);
+                float baseCnt;
+                if (!NativeExpressionEvaluator.TryReadField(null, "Ai_R_Scattershot_Spawner", "shootCount", lvl, curStats, curBonusHp, out baseCnt) || baseCnt <= 0.1f)
+                {
+                    baseCnt = 4f;
+                }
+                float addCnt = ReadPrefabFloat("Ai_R_Scattershot_Spawner", "addedShootCount", 2f);
+                float dAmp = ReadPrefabFloat("Ai_R_Scattershot_Projectile", "damageIncrByEmpoweredCrit", 0.3f);
+                float e0 = (baseCnt + p0 * addCnt) * (1f + p0 * dAmp);
+                float e1 = (baseCnt + p1 * addCnt) * (1f + p1 * dAmp);
+                return e0 > 0.001f ? (e1 / e0) : 1f;
+            }
+
+            if (key == "St_R_ShadowWalk")
+            {
+                float p0 = ReadEmpowerProbability("Ai_R_ShadowWalk", "empowerChance", lvl, curStats, curBonusHp);
+                float p1 = ReadEmpowerProbability("Ai_R_ShadowWalk", "empowerChance", lvl, nextStats, nextBonusHp);
+                float baseCnt = ReadPrefabFloat("Ai_R_ShadowWalk", "spawnCount", 4f);
+                float addCnt = ReadPrefabFloat("Ai_R_ShadowWalk", "addedSpawnCountByEmpowered", 2f);
+                float e0 = baseCnt + p0 * addCnt;
+                float e1 = baseCnt + p1 * addCnt;
+                return e0 > 0.001f ? (e1 / e0) : 1f;
+            }
+
+            if (key == "St_R_ShadowOverdrive")
+            {
+                float p0 = Math.Max(0f, Math.Min(1f, curStats.critChance));
+                float p1 = Math.Max(0f, Math.Min(1f, nextStats.critChance));
+                float baseCnt = ReadPrefabFloat("Se_R_ShadowOverdrive_Initial", "missileCount", 6f);
+                float addCnt = ReadPrefabFloat("Se_R_ShadowOverdrive_Initial", "addedEmpoweredMissileCount", 3f);
+                float e0 = baseCnt + p0 * addCnt;
+                float e1 = baseCnt + p1 * addCnt;
+                return e0 > 0.001f ? (e1 / e0) : 1f;
+            }
+
+            return 1f;
+        }
+
+        private static float ReadEmpowerProbability(string prefabType, string field, int level, FinalStats stats, float bonusHp)
+        {
+            float pct;
+            if (NativeExpressionEvaluator.TryReadField(null, prefabType, field, level, stats, bonusHp, out pct))
+            {
+                float prob = pct > 1.001f ? (pct * 0.01f) : pct;
+                if (prob < 0f) prob = 0f;
+                if (prob > 1f) prob = 1f;
+                return prob;
+            }
+            float fallback = stats.critChance;
+            if (fallback < 0f) fallback = 0f;
+            if (fallback > 1f) fallback = 1f;
+            return fallback;
+        }
+
+        private static float ReadPrefabFloat(string prefabType, string field, float fallback)
+        {
+            object prefab = NativeExpressionEvaluator.GetResourcePrefab(prefabType);
+            object raw = prefab != null ? NativeExpressionEvaluator.ReadFieldPath(prefab, field) : null;
+            if (raw is float && (float)raw > 0f) return (float)raw;
+            if (raw is int && (int)raw > 0) return (int)raw;
+            return fallback;
         }
 
         internal static float ComputeUnbiasedModifierGainDps(
@@ -856,7 +1042,9 @@ namespace ShapeOfDreamsSkillControl
                     && v0 > 0.0001f)
                 {
                     float ratio = (v1 / v0) * (prof.ProcCountRatio > 0.0001f ? prof.ProcCountRatio : 1f);
-                    if (prof.GemKey == "Gem_R_Frost" && projected.Current.maxHealth > 1f && projected.Next.maxHealth > 1f)
+                    // Only apply Frost MaxHealth fallback when ScalingVector did not already capture MaxHpCoeff (SumMaxHpW <= 1e-6).
+                    if (prof.GemKey == "Gem_R_Frost" && gs.SumMaxHpW <= 1e-6
+                        && projected.Current.maxHealth > 1f && projected.Next.maxHealth > 1f)
                     {
                         ratio *= projected.Next.maxHealth / projected.Current.maxHealth;
                     }
@@ -880,22 +1068,30 @@ namespace ShapeOfDreamsSkillControl
             foreach (KeyValuePair<string, GemEpochStats> kv in epoch.Gems)
             {
                 GemEpochStats g = kv.Value;
-                if (g == null || g.ScalingSamples <= 0) continue;
+                if (g == null) continue;
                 if (!string.IsNullOrEmpty(excludeGemTypeName) && string.Equals(g.GemTypeName, excludeGemTypeName, StringComparison.Ordinal)) continue;
                 float procTot = g.CalibrationIndependentProcOnly;
                 if (procTot <= 0.001f) continue;
 
-                int effLvl = g.ObservedEffectiveLevel > 0 ? g.ObservedEffectiveLevel : 2;
-                float v0, v1;
-                if (!g.TryEvaluateMeanBase(effLvl, projected.Current, curBonusHp, out v0)
-                    || !g.TryEvaluateMeanBase(effLvl, projected.Next, nextBonusHp, out v1)
-                    || v0 <= 0.0001f)
+                GemDescriptor gd = GemRegistry.GetDescriptor(g.GemTypeName);
+                bool isGlobalBasicAtkProc = g.Slot == SkillSlotIds.Unknown && gd != null && gd.IsBasicAttackProc;
+
+                float rStat = 1f;
+                if (g.ScalingSamples > 0)
+                {
+                    int effLvl = g.ObservedEffectiveLevel > 0 ? g.ObservedEffectiveLevel : 2;
+                    float v0, v1;
+                    if (g.TryEvaluateMeanBase(effLvl, projected.Current, curBonusHp, out v0)
+                        && g.TryEvaluateMeanBase(effLvl, projected.Next, nextBonusHp, out v1)
+                        && v0 > 0.0001f)
+                    {
+                        rStat = v1 / v0;
+                    }
+                }
+                else if (!isGlobalBasicAtkProc)
                 {
                     continue;
                 }
-
-                float rStat = v1 / v0;
-                if (Math.Abs(rStat - 1f) <= 0.0001f) continue;
 
                 float pSec = epochSec;
                 SlotEpochStats slotStats;
@@ -904,8 +1100,23 @@ namespace ShapeOfDreamsSkillControl
                     pSec = slotStats.EffectiveSlotSeconds(epochSec);
                 }
                 float pDps = procTot / pSec;
-                float cadence = g.Slot == SkillSlotIds.BasicAttack ? basicAtkSpdRatio : 1f;
-                gain += pDps * (rStat - 1f) * cadence;
+
+                if (isGlobalBasicAtkProc)
+                {
+                    // Shock / Crimson stored at @global (GlobalPeriodicDamage) were NOT scaled by BasicAttack's slot loop:
+                    // apply combined rStat * basicAtkSpdRatio directly (even when rStat == 1f on pure Attack Speed buffs!).
+                    float combined = rStat * basicAtkSpdRatio;
+                    if (Math.Abs(combined - 1f) > 0.0001f)
+                    {
+                        gain += pDps * (combined - 1f);
+                    }
+                }
+                else if (Math.Abs(rStat - 1f) > 0.0001f)
+                {
+                    // BasicAttack-slotted procs (Embertail/Fangs at @slot:100) already got (basicAtkSpdRatio - 1) from BasicAttack slot loop.
+                    float cadence = g.Slot == SkillSlotIds.BasicAttack ? basicAtkSpdRatio : 1f;
+                    gain += pDps * (rStat - 1f) * cadence;
+                }
             }
             return gain;
         }
@@ -982,6 +1193,11 @@ namespace ShapeOfDreamsSkillControl
                     GemEpochStats gs = epoch.FindGem(cg.GemTypeName, cg.BoundSlot);
                     if (gs != null && gs.CalibrationDirectProcTotal > 0.001f)
                     {
+                        // Avoid double-multiplying Gem_R_Frost's MaxHealth scaling when live ScalingVector already recorded MaxHpCoeff (SumMaxHpW > 1e-6).
+                        if (cg.GemTypeName == "Gem_R_Frost" && gs.ScalingSamples > 0 && gs.SumMaxHpW > 1e-6)
+                        {
+                            continue;
+                        }
                         float pSec = epochSec;
                         SlotEpochStats ss;
                         if (gs.Slot != SkillSlotIds.Unknown && epoch.Slots.TryGetValue(gs.Slot, out ss) && ss != null)
@@ -1061,7 +1277,14 @@ namespace ShapeOfDreamsSkillControl
             }
             if (hasCdChange)
             {
-                report.CooldownChange = MetricChange.Create(Loc.T("冷却时间", "Cooldown"), MetricKind.Cooldown, curCooldown, nextCooldown);
+                if (timing.IsUltimate)
+                {
+                    report.CooldownChange = MetricChange.Create(Loc.T("终极充能", "Ult Charge"), MetricKind.Number, curCooldown, nextCooldown);
+                }
+                else
+                {
+                    report.CooldownChange = MetricChange.Create(Loc.T("冷却时间", "Cooldown"), MetricKind.Cooldown, curCooldown, nextCooldown);
+                }
             }
             if (epoch.ActiveCombatSeconds >= 1f)
             {
@@ -1081,21 +1304,23 @@ namespace ShapeOfDreamsSkillControl
             return report;
         }
 
-        private static float SumGemHeal(GemEpochStats slotGs, GemEpochStats globalGs, GemEpochStats primaryGs)
+        private static float SumGemHeal(GemEpochStats slotGs, GemEpochStats globalGs, GemEpochStats basicAtkGs, GemEpochStats primaryGs)
         {
             float total = 0f;
             if (slotGs != null) total += slotGs.EffectiveHealing;
             if (globalGs != null && globalGs != slotGs) total += globalGs.EffectiveHealing;
-            if (total <= 0.001f && primaryGs != null && primaryGs != slotGs && primaryGs != globalGs) total += primaryGs.EffectiveHealing;
+            if (basicAtkGs != null && basicAtkGs != slotGs && basicAtkGs != globalGs) total += basicAtkGs.EffectiveHealing;
+            if (total <= 0.001f && primaryGs != null && primaryGs != slotGs && primaryGs != globalGs && primaryGs != basicAtkGs) total += primaryGs.EffectiveHealing;
             return total;
         }
 
-        private static float SumGemShield(GemEpochStats slotGs, GemEpochStats globalGs, GemEpochStats primaryGs)
+        private static float SumGemShield(GemEpochStats slotGs, GemEpochStats globalGs, GemEpochStats basicAtkGs, GemEpochStats primaryGs)
         {
             float total = 0f;
             if (slotGs != null) total += slotGs.ShieldGranted;
             if (globalGs != null && globalGs != slotGs) total += globalGs.ShieldGranted;
-            if (total <= 0.001f && primaryGs != null && primaryGs != slotGs && primaryGs != globalGs) total += primaryGs.ShieldGranted;
+            if (basicAtkGs != null && basicAtkGs != slotGs && basicAtkGs != globalGs) total += basicAtkGs.ShieldGranted;
+            if (total <= 0.001f && primaryGs != null && primaryGs != slotGs && primaryGs != globalGs && primaryGs != basicAtkGs) total += primaryGs.ShieldGranted;
             return total;
         }
     }

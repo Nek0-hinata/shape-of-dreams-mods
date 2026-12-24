@@ -70,6 +70,7 @@ namespace ShapeOfDreamsSkillControl
 
             double arProd = 1.0;
             double nonZeroArProd = 1.0;
+            double smProd = 1.0;
             int arZeroCount = 0;
             int arActiveCount = 0;
 
@@ -84,12 +85,14 @@ namespace ShapeOfDreamsSkillControl
                 ProcessorStep s = steps[i];
                 double flat = IsFinite(s.FlatDelta) ? s.FlatDelta : 0.0;
                 double raw = SafeFactor(s.RawFactor);
-                double ar = SafeFactor(s.AmpFactor) * SafeFactor(s.RedFactor);
+                double sm = SafeShieldMult(s.ShieldMultFactor);
+                double ar = SafeFactor(s.AmpFactor) * SafeFactor(s.RedFactor) * sm;
                 if (!IsFinite(ar) || ar < 0.0) ar = 1.0;
 
                 sumFlats += flat;
                 rawProd *= raw;
                 arProd *= ar;
+                smProd *= sm;
 
                 if (raw <= 0.000001)
                 {
@@ -129,8 +132,9 @@ namespace ShapeOfDreamsSkillControl
             double modelPre = bothInner * totalOuterMult;
 
             bool anyZero = rawZeroCount > 0 || arZeroCount > 0;
-            double resolveRatio = preDefense > 0.000001 ? ((double)effectiveDamage / preDefense) : 0.0;
-            double cfScale = preDefense > 0.000001 ? resolveRatio : (anyZero ? 1.0 : 0.0);
+            double effectivePreDenom = (double)preDefense * smProd;
+            double resolveRatio = effectivePreDenom > 0.000001 ? ((double)effectiveDamage / effectivePreDenom) : 0.0;
+            double cfScale = effectivePreDenom > 0.000001 ? resolveRatio : (anyZero ? 1.0 : 0.0);
 
             // Symmetric 2-stage Shapley decomposition:
             //   Inner stage (raw vs flat): deltaRawInner + deltaFlatInner == bothInner - baseInner
@@ -158,7 +162,7 @@ namespace ShapeOfDreamsSkillControl
                 ProcessorStep s = steps[i];
                 double flat = IsFinite(s.FlatDelta) ? s.FlatDelta : 0.0;
                 double raw = SafeFactor(s.RawFactor);
-                double ar = SafeFactor(s.AmpFactor) * SafeFactor(s.RedFactor);
+                double ar = SafeFactor(s.AmpFactor) * SafeFactor(s.RedFactor) * SafeShieldMult(s.ShieldMultFactor);
                 if (!IsFinite(ar) || ar < 0.0) ar = 1.0;
 
                 // 1. Exact closed-form counterfactual removal impact.
@@ -268,7 +272,7 @@ namespace ShapeOfDreamsSkillControl
                     double per = residual / arActiveCount;
                     for (int i = 0; i < count; i++)
                     {
-                        double ar = SafeFactor(steps[i].AmpFactor) * SafeFactor(steps[i].RedFactor);
+                        double ar = SafeFactor(steps[i].AmpFactor) * SafeFactor(steps[i].RedFactor) * SafeShieldMult(steps[i].ShieldMultFactor);
                         if (Math.Abs(ar - 1.0) > 0.000001)
                         {
                             StepAttribution a = output[i];
@@ -294,7 +298,7 @@ namespace ShapeOfDreamsSkillControl
             IList<ProcessorStep> steps,
             int stepIndex)
         {
-            if (steps == null || stepIndex < 0 || stepIndex >= steps.Count || postArmor <= 0.000001f) return 0f;
+            if (steps == null || stepIndex < 0 || stepIndex >= steps.Count || postArmor <= 0.000001f || float.IsNaN(postArmor) || float.IsInfinity(postArmor)) return 0f;
 
             if (entryOriginal < 0f || float.IsNaN(entryOriginal) || float.IsInfinity(entryOriginal)) entryOriginal = 0f;
             if (float.IsNaN(entryFlat) || float.IsInfinity(entryFlat)) entryFlat = 0f;
@@ -307,6 +311,7 @@ namespace ShapeOfDreamsSkillControl
             int rawZeroCount = 0;
             double arProd = 1.0;
             double nonZeroArProd = 1.0;
+            double smProd = 1.0;
             int arZeroCount = 0;
 
             for (int i = 0; i < steps.Count; i++)
@@ -314,12 +319,14 @@ namespace ShapeOfDreamsSkillControl
                 ProcessorStep st = steps[i];
                 double flat = IsFinite(st.FlatDelta) ? st.FlatDelta : 0.0;
                 double raw = SafeFactor(st.RawFactor);
-                double ar = SafeFactor(st.AmpFactor) * SafeFactor(st.RedFactor);
+                double sm = SafeShieldMult(st.ShieldMultFactor);
+                double ar = SafeFactor(st.AmpFactor) * SafeFactor(st.RedFactor) * sm;
                 if (!IsFinite(ar) || ar < 0.0) ar = 1.0;
 
                 sumFlats += flat;
                 rawProd *= raw;
                 arProd *= ar;
+                smProd *= sm;
                 if (raw <= 0.000001) rawZeroCount++;
                 else nonZeroRawProd *= raw;
                 if (ar <= 0.000001) arZeroCount++;
@@ -333,7 +340,7 @@ namespace ShapeOfDreamsSkillControl
             ProcessorStep target = steps[stepIndex];
             double tFlat = IsFinite(target.FlatDelta) ? target.FlatDelta : 0.0;
             double tRaw = SafeFactor(target.RawFactor);
-            double tAr = SafeFactor(target.AmpFactor) * SafeFactor(target.RedFactor);
+            double tAr = SafeFactor(target.AmpFactor) * SafeFactor(target.RedFactor) * SafeShieldMult(target.ShieldMultFactor);
             if (!IsFinite(tAr) || tAr < 0.0) tAr = 1.0;
 
             double otherRawProd = tRaw <= 0.000001 ? (rawZeroCount == 1 ? nonZeroRawProd : 0.0) : (rawProd / tRaw);
@@ -341,7 +348,8 @@ namespace ShapeOfDreamsSkillControl
             double withoutInner = Math.Max(0.0, (double)entryOriginal * otherRawProd + (double)entryFlat + sumFlats - tFlat);
             double withoutPre = withoutInner * (entryMult * otherArProd);
 
-            double scale = preDefense > 0.000001f ? ((double)postArmor / preDefense) : (modelPre > 0.000001 ? ((double)postArmor / modelPre) : 1.0);
+            double effectivePreDenom = (double)preDefense * smProd;
+            double scale = effectivePreDenom > 0.000001 ? ((double)postArmor / effectivePreDenom) : (modelPre > 0.000001 ? ((double)postArmor / modelPre) : 1.0);
             return SanitizeFloat((modelPre - withoutPre) * scale);
         }
 
@@ -359,6 +367,12 @@ namespace ShapeOfDreamsSkillControl
         {
             double d = value;
             return IsFinite(d) && d >= 0.0 ? d : 1.0;
+        }
+
+        private static double SafeShieldMult(float value)
+        {
+            double d = value;
+            return IsFinite(d) && d > 0.0001 ? d : 1.0;
         }
 
         private static bool IsFinite(double v)

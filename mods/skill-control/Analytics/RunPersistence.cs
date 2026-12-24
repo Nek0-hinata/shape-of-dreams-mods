@@ -98,12 +98,19 @@ namespace ShapeOfDreamsSkillControl
             if (string.IsNullOrEmpty(_boundRunId) || _ledger.UsesRemoteData) return;
             long rev = _ledger.Revision;
             if (rev == Interlocked.Read(ref _savedRevision)) return;
-            CombatRunFile file = BuildFile(_boundRunId);
-            string path = GetRunPath(_boundRunId);
-            WriteFileAtomic(path, file, rev, 0, true);
-            Interlocked.Exchange(ref _savedRevision, rev);
-            Interlocked.Exchange(ref _queuedRevision, rev);
-            _nextSaveAt = Time.unscaledTime + SaveInterval;
+            try
+            {
+                CombatRunFile file = BuildFile(_boundRunId);
+                string path = GetRunPath(_boundRunId);
+                WriteFileAtomic(path, file, rev, 0, true);
+                Interlocked.Exchange(ref _savedRevision, rev);
+                Interlocked.Exchange(ref _queuedRevision, rev);
+                _nextSaveAt = Time.unscaledTime + SaveInterval;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[ShapeOfDreamsSkillControl] Sync run save failed: " + ex.Message);
+            }
         }
 
         public void Dispose()

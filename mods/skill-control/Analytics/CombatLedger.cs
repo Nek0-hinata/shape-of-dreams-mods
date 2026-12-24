@@ -174,31 +174,39 @@ namespace ShapeOfDreamsSkillControl
                 dSlot.AddDamage(e);
             }
 
+            float eff = SanitizeNonNegative(e.EffectiveDamage);
+            float health = SanitizeNonNegative(e.HealthDamage);
+            float shield = SanitizeNonNegative(e.ShieldDamage);
+            float overkill = SanitizeNonNegative(e.OverkillDamage);
+            float preDef = SanitizeNonNegative(e.PreDefenseDamage);
+            float armorPrev = SanitizeNonNegative(e.ArmorPrevented);
+            float immPrev = SanitizeNonNegative(e.ImmunityPrevented);
+
             _summary.Attempts++;
-            if (e.EffectiveDamage > 0f)
+            if (eff > 0f)
             {
                 _summary.Hits++;
                 if (e.IsCrit) _summary.Crits++;
-                _clock.RecordDamageAt(e.GameTime, e.EffectiveDamage);
+                _clock.RecordDamageAt(e.GameTime, eff);
             }
             if (e.VictimIsBoss)
             {
-                _summary.BossDamage += e.EffectiveDamage;
+                _summary.BossDamage += eff;
                 if (!string.IsNullOrEmpty(e.VictimName)) LastBossName = e.VictimName;
-                if (e.EffectiveDamage > 0f)
+                if (eff > 0f)
                 {
                     if (_bossFirstHitTime < 0f || e.GameTime < _bossFirstHitTime) _bossFirstHitTime = e.GameTime;
                     if (e.GameTime > _bossLastHitTime) _bossLastHitTime = e.GameTime;
                     _summary.BossCombatSeconds = Math.Max(0f, _bossLastHitTime - _bossFirstHitTime);
                 }
             }
-            _summary.EffectiveDamage += e.EffectiveDamage;
-            _summary.HealthDamage += e.HealthDamage;
-            _summary.ShieldDamage += e.ShieldDamage;
-            _summary.OverkillDamage += e.OverkillDamage;
-            _summary.AttemptedDamage += e.PreDefenseDamage;
-            _summary.ArmorPrevented += e.ArmorPrevented;
-            _summary.ImmunityPrevented += e.ImmunityPrevented;
+            _summary.EffectiveDamage += eff;
+            _summary.HealthDamage += health;
+            _summary.ShieldDamage += shield;
+            _summary.OverkillDamage += overkill;
+            _summary.AttemptedDamage += preDef;
+            _summary.ArmorPrevented += armorPrev;
+            _summary.ImmunityPrevented += immPrev;
 
             if (attributions != null && e.Steps != null)
             {
@@ -234,10 +242,16 @@ namespace ShapeOfDreamsSkillControl
 
         public void RecordDamageTaken(TelemetryDamageEvent e, bool trackDelta)
         {
-            _summary.DamageTaken += e.EffectiveDamage;
-            _summary.ShieldAbsorbed += e.ShieldDamage;
-            _summary.TakenArmorPrevented += e.ArmorPrevented;
-            _summary.TakenImmunityPrevented += e.ImmunityPrevented;
+            float eff = SanitizeNonNegative(e.EffectiveDamage);
+            float shield = SanitizeNonNegative(e.ShieldDamage);
+            // Clamp ArmorPrevented for IsNoTracking executes (e.g. Se_Curse_Fragility 9,999,999 hit).
+            float armorPrev = e.IsNoTracking ? 0f : SanitizeNonNegative(e.ArmorPrevented);
+            float immPrev = SanitizeNonNegative(e.ImmunityPrevented);
+
+            _summary.DamageTaken += eff;
+            _summary.ShieldAbsorbed += shield;
+            _summary.TakenArmorPrevented += armorPrev;
+            _summary.TakenImmunityPrevented += immPrev;
 
             string skillKey = (e.Source != null && !string.IsNullOrEmpty(e.Source.SkillKey)) ? e.Source.SkillKey : string.Empty;
             int cfgIdx = e.Source != null ? e.Source.SkillConfigIndex : 0;
@@ -247,28 +261,35 @@ namespace ShapeOfDreamsSkillControl
             string key = e.VictimPlayerKey + "\u001f__taken\u001f" + (e.IsSelfDamage ? "self\u001f" : "ext\u001f") + skillKey;
 
             SupportRow row = GetOrCreateSupport(_support, key, e.VictimPlayerKey, e.VictimPlayerName, skillKey, cfgIdx, secKey, true, e.IsSelfDamage, srcName, techName);
-            row.DamageTaken += e.EffectiveDamage;
-            row.ShieldAbsorbed += e.ShieldDamage;
-            row.ArmorPrevented += e.ArmorPrevented;
-            row.ImmunityPrevented += e.ImmunityPrevented;
+            row.DamageTaken += eff;
+            row.ShieldAbsorbed += shield;
+            row.ArmorPrevented += armorPrev;
+            row.ImmunityPrevented += immPrev;
 
             if (trackDelta)
             {
                 SupportRow dRow = GetOrCreateSupport(PendingDelta.Support, key, e.VictimPlayerKey, e.VictimPlayerName, skillKey, cfgIdx, secKey, true, e.IsSelfDamage, srcName, techName);
-                dRow.DamageTaken += e.EffectiveDamage;
-                dRow.ShieldAbsorbed += e.ShieldDamage;
-                dRow.ArmorPrevented += e.ArmorPrevented;
-                dRow.ImmunityPrevented += e.ImmunityPrevented;
+                dRow.DamageTaken += eff;
+                dRow.ShieldAbsorbed += shield;
+                dRow.ArmorPrevented += armorPrev;
+                dRow.ImmunityPrevented += immPrev;
                 PendingDelta.HasChanges = true;
             }
         }
 
+        private static float SanitizeNonNegative(float v)
+        {
+            return (!float.IsNaN(v) && !float.IsInfinity(v) && v > 0f) ? v : 0f;
+        }
+
         public void RecordHeal(TelemetryHealEvent e, bool trackDelta)
         {
-            _summary.EffectiveHealing += e.EffectiveAmount;
-            _summary.Overhealing += e.OverhealAmount;
-            if (e.IsSelfHeal) _summary.SelfHealing += e.EffectiveAmount;
-            else if (e.HealerIsPlayer && e.TargetIsPlayer) _summary.AllyHealing += e.EffectiveAmount;
+            float eff = SanitizeNonNegative(e.EffectiveAmount);
+            float over = SanitizeNonNegative(e.OverhealAmount);
+            _summary.EffectiveHealing += eff;
+            _summary.Overhealing += over;
+            if (e.IsSelfHeal) _summary.SelfHealing += eff;
+            else if (e.HealerIsPlayer && e.TargetIsPlayer) _summary.AllyHealing += eff;
 
             string pk = e.HealerIsPlayer ? e.Source.PlayerKey : e.TargetPlayerKey;
             string pn = e.HealerIsPlayer ? e.Source.PlayerName : e.TargetPlayerName;
@@ -276,19 +297,19 @@ namespace ShapeOfDreamsSkillControl
             string key = pk + "\u001f" + e.Source.SkillKey + "\u001f" + e.Source.SecondaryKey;
 
             SupportRow row = GetOrCreateSupport(_support, key, pk, pn, e.Source.SkillKey, e.Source.SkillConfigIndex, e.Source.SecondaryKey, false, false, sName, e.Source.TechnicalName);
-            row.EffectiveHeal += e.EffectiveAmount;
-            row.Overheal += e.OverhealAmount;
-            if (e.IsSelfHeal) row.SelfHeal += e.EffectiveAmount;
-            else if (e.HealerIsPlayer && e.TargetIsPlayer) row.AllyHeal += e.EffectiveAmount;
+            row.EffectiveHeal += eff;
+            row.Overheal += over;
+            if (e.IsSelfHeal) row.SelfHeal += eff;
+            else if (e.HealerIsPlayer && e.TargetIsPlayer) row.AllyHeal += eff;
             if (e.IsCrit) row.Crits++;
 
             if (trackDelta)
             {
                 SupportRow dRow = GetOrCreateSupport(PendingDelta.Support, key, pk, pn, e.Source.SkillKey, e.Source.SkillConfigIndex, e.Source.SecondaryKey, false, false, sName, e.Source.TechnicalName);
-                dRow.EffectiveHeal += e.EffectiveAmount;
-                dRow.Overheal += e.OverhealAmount;
-                if (e.IsSelfHeal) dRow.SelfHeal += e.EffectiveAmount;
-                else if (e.HealerIsPlayer && e.TargetIsPlayer) dRow.AllyHeal += e.EffectiveAmount;
+                dRow.EffectiveHeal += eff;
+                dRow.Overheal += over;
+                if (e.IsSelfHeal) dRow.SelfHeal += eff;
+                else if (e.HealerIsPlayer && e.TargetIsPlayer) dRow.AllyHeal += eff;
                 if (e.IsCrit) dRow.Crits++;
                 PendingDelta.HasChanges = true;
             }
@@ -319,7 +340,8 @@ namespace ShapeOfDreamsSkillControl
 
         public void RecordShield(TelemetryShieldEvent e, bool trackDelta)
         {
-            _summary.ShieldGranted += e.GrantedAmount;
+            float granted = SanitizeNonNegative(e.GrantedAmount);
+            _summary.ShieldGranted += granted;
 
             string pk = e.CasterIsPlayer ? e.Source.PlayerKey : e.TargetPlayerKey;
             string pn = e.CasterIsPlayer ? e.Source.PlayerName : e.TargetPlayerName;
@@ -327,12 +349,12 @@ namespace ShapeOfDreamsSkillControl
             string key = pk + "\u001f" + e.Source.SkillKey + "\u001f" + e.Source.SecondaryKey;
 
             SupportRow row = GetOrCreateSupport(_support, key, pk, pn, e.Source.SkillKey, e.Source.SkillConfigIndex, e.Source.SecondaryKey, false, false, sName, e.Source.TechnicalName);
-            row.ShieldGranted += e.GrantedAmount;
+            row.ShieldGranted += granted;
 
             if (trackDelta)
             {
                 SupportRow dRow = GetOrCreateSupport(PendingDelta.Support, key, pk, pn, e.Source.SkillKey, e.Source.SkillConfigIndex, e.Source.SecondaryKey, false, false, sName, e.Source.TechnicalName);
-                dRow.ShieldGranted += e.GrantedAmount;
+                dRow.ShieldGranted += granted;
                 PendingDelta.HasChanges = true;
             }
 
@@ -798,31 +820,35 @@ namespace ShapeOfDreamsSkillControl
 
             bool delta = TrackPendingDeltas;
             bool changed = false;
-            if (e.VictimIsPlayer && (e.EffectiveDamage > 0f || e.ArmorPrevented > 0f || e.ImmunityPrevented > 0f))
+            float eff = SanitizeNonNegative(e.EffectiveDamage);
+            float armorPrev = e.IsNoTracking ? 0f : SanitizeNonNegative(e.ArmorPrevented);
+            float immPrev = SanitizeNonNegative(e.ImmunityPrevented);
+
+            if (e.VictimIsPlayer && (eff > 0f || armorPrev > 0f || immPrev > 0f))
             {
                 _run.RecordDamageTaken(e, delta);
                 _map.RecordDamageTaken(e, delta);
                 _room.RecordDamageTaken(e, delta);
-                if (e.EffectiveDamage > 0f)
+                if (eff > 0f)
                 {
                     AppendRecentIncoming(e);
                 }
                 changed = true;
             }
 
-            if (ShouldIncludeOutgoing(e, cfg) && (e.EffectiveDamage > 0f || e.ImmunityPrevented > 0f || e.IsZeroed))
+            if (ShouldIncludeOutgoing(e, cfg) && (eff > 0f || immPrev > 0f || e.IsZeroed))
             {
                 StepAttribution[] attrs = null;
                 if (e.Steps != null && e.Steps.Count > 0)
                 {
                     attrs = AcquireAttrScratch(e.Steps.Count);
                     AttributionMath.Compute(
-                        e.EntryOriginalAmount,
-                        e.EntryFlat,
-                        e.EntryAmp,
-                        e.EntryRed,
-                        e.PreDefenseDamage,
-                        e.EffectiveDamage,
+                        SanitizeNonNegative(e.EntryOriginalAmount),
+                        IsFinite(e.EntryFlat) ? e.EntryFlat : 0f,
+                        IsFinite(e.EntryAmp) && e.EntryAmp >= 0f ? e.EntryAmp : 1f,
+                        IsFinite(e.EntryRed) && e.EntryRed >= 0f ? e.EntryRed : 1f,
+                        SanitizeNonNegative(e.PreDefenseDamage),
+                        eff,
                         e.Steps,
                         attrs);
                 }
@@ -905,7 +931,7 @@ namespace ShapeOfDreamsSkillControl
             ModConfig cfg = _config();
             if (cfg == null || !cfg.EnableCombatInsight || e == null || e.Source == null) return;
             if (!e.HealerIsPlayer && !e.TargetIsPlayer) return;
-            if (e.EffectiveAmount <= 0f && e.OverhealAmount <= 0f) return;
+            if (SanitizeNonNegative(e.EffectiveAmount) <= 0f && SanitizeNonNegative(e.OverhealAmount) <= 0f) return;
 
             bool delta = TrackPendingDeltas;
             _run.RecordHeal(e, delta);
@@ -921,7 +947,7 @@ namespace ShapeOfDreamsSkillControl
             ModConfig cfg = _config();
             if (cfg == null || !cfg.EnableCombatInsight || e == null || e.Source == null) return;
             if (!e.CasterIsPlayer && !e.TargetIsPlayer) return;
-            if (e.GrantedAmount <= 0f) return;
+            if (SanitizeNonNegative(e.GrantedAmount) <= 0f) return;
 
             bool delta = TrackPendingDeltas;
             _run.RecordShield(e, delta);
@@ -930,6 +956,16 @@ namespace ShapeOfDreamsSkillControl
             Epochs.RecordShield(e);
             UsesRemoteData = false;
             Revision++;
+        }
+
+        private static bool IsFinite(float v)
+        {
+            return !float.IsNaN(v) && !float.IsInfinity(v);
+        }
+
+        private static float SanitizeNonNegative(float v)
+        {
+            return (!float.IsNaN(v) && !float.IsInfinity(v) && v > 0f) ? v : 0f;
         }
 
         public ScopeSummary GetSummary(string scope)
@@ -1272,10 +1308,10 @@ namespace ShapeOfDreamsSkillControl
             item.GameTime = e.GameTime;
             item.SourceKey = e.Source != null ? e.Source.SkillKey : string.Empty;
             item.SourceName = e.Source != null ? e.Source.DisplayName(false, false) : Loc.T("未知来源", "Unknown source");
-            item.Damage = e.EffectiveDamage;
+            item.Damage = SanitizeNonNegative(e.EffectiveDamage);
             item.IsSelfDamage = e.IsSelfDamage;
             item.IsFatal = false;
-            item.HpAfter = e.VictimHpAfter;
+            item.HpAfter = SanitizeNonNegative(e.VictimHpAfter);
             buffer.Add(item);
         }
 

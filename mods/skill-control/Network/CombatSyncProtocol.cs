@@ -306,6 +306,7 @@ namespace ShapeOfDreamsSkillControl
                             w.Write(s.SumApW);
                             w.Write(s.SumArmorW);
                             w.Write(s.SumAddedHpW);
+                            w.Write(s.SumMaxHpW);
                             w.Write(s.SumCritPctW);
                             w.Write(s.SumBaseWL);
                             w.Write(s.SumLvlWL);
@@ -313,6 +314,7 @@ namespace ShapeOfDreamsSkillControl
                             w.Write(s.SumApWL);
                             w.Write(s.SumArmorWL);
                             w.Write(s.SumAddedHpWL);
+                            w.Write(s.SumMaxHpWL);
                             w.Write(s.SumCritPctWL);
                         }
                     }
@@ -351,6 +353,7 @@ namespace ShapeOfDreamsSkillControl
                             w.Write(g.SumApW);
                             w.Write(g.SumArmorW);
                             w.Write(g.SumAddedHpW);
+                            w.Write(g.SumMaxHpW);
                             w.Write(g.SumCritPctW);
                             w.Write(g.SumBaseWL);
                             w.Write(g.SumLvlWL);
@@ -358,6 +361,7 @@ namespace ShapeOfDreamsSkillControl
                             w.Write(g.SumApWL);
                             w.Write(g.SumArmorWL);
                             w.Write(g.SumAddedHpWL);
+                            w.Write(g.SumMaxHpWL);
                             w.Write(g.SumCritPctWL);
                         }
                     }
@@ -443,6 +447,7 @@ namespace ShapeOfDreamsSkillControl
                     s.SumApW = r.ReadDouble();
                     s.SumArmorW = r.ReadDouble();
                     s.SumAddedHpW = r.ReadDouble();
+                    s.SumMaxHpW = r.ReadDouble();
                     s.SumCritPctW = r.ReadDouble();
                     s.SumBaseWL = r.ReadDouble();
                     s.SumLvlWL = r.ReadDouble();
@@ -450,6 +455,7 @@ namespace ShapeOfDreamsSkillControl
                     s.SumApWL = r.ReadDouble();
                     s.SumArmorWL = r.ReadDouble();
                     s.SumAddedHpWL = r.ReadDouble();
+                    s.SumMaxHpWL = r.ReadDouble();
                     s.SumCritPctWL = r.ReadDouble();
                     e.Slots[s.Slot] = s;
                 }
@@ -485,6 +491,7 @@ namespace ShapeOfDreamsSkillControl
                     g.SumApW = r.ReadDouble();
                     g.SumArmorW = r.ReadDouble();
                     g.SumAddedHpW = r.ReadDouble();
+                    g.SumMaxHpW = r.ReadDouble();
                     g.SumCritPctW = r.ReadDouble();
                     g.SumBaseWL = r.ReadDouble();
                     g.SumLvlWL = r.ReadDouble();
@@ -492,6 +499,7 @@ namespace ShapeOfDreamsSkillControl
                     g.SumApWL = r.ReadDouble();
                     g.SumArmorWL = r.ReadDouble();
                     g.SumAddedHpWL = r.ReadDouble();
+                    g.SumMaxHpWL = r.ReadDouble();
                     g.SumCritPctWL = r.ReadDouble();
                     e.Gems[g.GemKey] = g;
                 }

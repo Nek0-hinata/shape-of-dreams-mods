@@ -11,6 +11,7 @@ namespace ShapeOfDreamsSkillControl
         private const float MaxSendBackoffSeconds = 16f;
         private const float VersionMismatchCooldownSeconds = 30f;
         private const float EpochRequestThrottleSeconds = 0.35f;
+        private const float RejectRecoveryCooldownSeconds = 10f;
         private const int MaxConsecutiveRejects = 3;
         private const int FastHelloRetryLimit = 4;
 
@@ -36,6 +37,7 @@ namespace ShapeOfDreamsSkillControl
         private float _lastEpochRequestTime = -100f;
         private float _lastWarnLogTime = -100f;
         private float _nextAllowedSendTime;
+        private float _rejectBackoffUntil;
 
         private long _sequence;
         private long _lastReceivedSequence;
@@ -130,6 +132,7 @@ namespace ShapeOfDreamsSkillControl
             _hasSnapshot = false;
             _lastReceivedSequence = 0;
             _consecutiveRejects = 0;
+            _rejectBackoffUntil = 0f;
             _pendingEpochRequest = false;
             _reassembler.Clear();
 
@@ -203,7 +206,8 @@ namespace ShapeOfDreamsSkillControl
             ScopeSnapshot[] deltas = _ledger.ConsumePendingDeltas();
             if (deltas.Length > 0)
             {
-                if (!BroadcastDeltasToSubscribers(serverActor, deltas, subscribers, now, null))
+                int delivered;
+                if (!BroadcastDeltasToSubscribers(serverActor, deltas, subscribers, now, null, out delivered))
                 {
                     // Delta failed after draining PendingDelta; schedule full snapshot recovery after backoff.
                     _snapshotDirty = true;
@@ -227,17 +231,7 @@ namespace ShapeOfDreamsSkillControl
                 }
             }
 
-            List<PlayerEpochSnapshot> dirtyEpochs = _ledger.Epochs.ConsumeDirtySnapshots();
-            if (dirtyEpochs.Count > 0)
-            {
-                for (int i = 0; i < dirtyEpochs.Count; i++)
-                {
-                    PlayerEpochSnapshot ep = dirtyEpochs[i];
-                    DewPlayer target = FindSubscribedPlayerByKey(ep.PlayerKey);
-                    if (target == null) continue;
-                    SendEpochToPlayer(serverActor, target, ep);
-                }
-            }
+            FlushDirtyEpochsToSubscribers(serverActor);
         }
 
         private void ProcessClientTick()
@@ -263,6 +257,14 @@ namespace ShapeOfDreamsSkillControl
                     SendHello(now);
                 }
                 return;
+            }
+
+            // Reject-recovery cooldown: prevents permanent sync freeze after > MaxConsecutiveRejects.
+            if (_consecutiveRejects >= MaxConsecutiveRejects && now >= _rejectBackoffUntil)
+            {
+                _consecutiveRejects = 0;
+                _rejectBackoffUntil = now + RejectRecoveryCooldownSeconds;
+                RequestFullSnapshot(false);
             }
 
             if (_pendingEpochRequest)
@@ -310,7 +312,7 @@ namespace ShapeOfDreamsSkillControl
                         subscriberCount);
                 }
 
-                // Keep encounters and death recaps aligned after room/map/run resets.
+                // Keep encounters, death recaps, and dirty epochs aligned immediately after room/map/run resets.
                 if (_ledger.EncountersRevision != _lastSyncedEncountersRev)
                 {
                     if (BroadcastEncountersToSubscribers(serverActor, subscriberCount, now))
@@ -325,6 +327,7 @@ namespace ShapeOfDreamsSkillControl
                         _lastSyncedDeathRecapsRev = _ledger.DeathRecapsRevision;
                     }
                 }
+                FlushDirtyEpochsToSubscribers(serverActor);
                 return true;
             }
             catch (Exception ex)
@@ -334,8 +337,15 @@ namespace ShapeOfDreamsSkillControl
             }
         }
 
-        private bool BroadcastDeltasToSubscribers(Actor serverActor, ScopeSnapshot[] deltas, int subscriberCount, float now, DewPlayer excludePlayer)
+        private bool BroadcastDeltasToSubscribers(
+            Actor serverActor,
+            ScopeSnapshot[] deltas,
+            int subscriberCount,
+            float now,
+            DewPlayer excludePlayer,
+            out int delivered)
         {
+            delivered = 0;
             float t0 = Time.realtimeSinceStartup;
             try
             {
@@ -348,15 +358,13 @@ namespace ShapeOfDreamsSkillControl
                     transferId,
                     data);
 
-                int delivered = SendChunksToAllSubscribers(serverActor, chunks, excludePlayer);
+                delivered = SendChunksToAllSubscribers(serverActor, chunks, excludePlayer);
                 if (delivered <= 0)
                 {
-                    if (excludePlayer != null)
+                    if (excludePlayer == null)
                     {
-                        // Only the joining/requesting player is subscribed; their snapshot carries everything cleanly.
-                        return true;
+                        RecordSendFailure(now, "Delta broadcast had 0 reachable subscribers.");
                     }
-                    RecordSendFailure(now, "Delta broadcast had 0 reachable subscribers.");
                     return false;
                 }
 
@@ -376,7 +384,14 @@ namespace ShapeOfDreamsSkillControl
             }
             catch (Exception ex)
             {
-                RecordSendFailure(now, "Delta sync failed: " + ex.Message);
+                if (excludePlayer == null)
+                {
+                    RecordSendFailure(now, "Delta sync failed: " + ex.Message);
+                }
+                else
+                {
+                    LogWarningThrottled(now, "Delta flush for existing subscribers failed: " + ex.Message);
+                }
                 return false;
             }
         }
@@ -445,6 +460,37 @@ namespace ShapeOfDreamsSkillControl
             }
         }
 
+        private void FlushDirtyEpochsToSubscribers(Actor serverActor)
+        {
+            if (serverActor == null || _subscribers.Count == 0) return;
+            List<PlayerEpochSnapshot> dirtyEpochs = _ledger.Epochs.ConsumeDirtySnapshots();
+            if (dirtyEpochs.Count == 0) return;
+            for (int i = 0; i < dirtyEpochs.Count; i++)
+            {
+                PlayerEpochSnapshot ep = dirtyEpochs[i];
+                if (ep != null) BroadcastEpochToSubscribers(serverActor, ep);
+            }
+        }
+
+        private void BroadcastEpochToSubscribers(Actor serverActor, PlayerEpochSnapshot epoch)
+        {
+            if (epoch == null || _subscribers.Count == 0) return;
+            try
+            {
+                string data = CombatSyncProtocol.EncodeEpoch(epoch);
+                CombatSyncPacket[] chunks = CombatSyncProtocol.SplitIntoPackets(
+                    CombatSyncProtocol.PacketEpoch,
+                    epoch.EpochVersion,
+                    NextTransferId(),
+                    data);
+                SendChunksToAllSubscribers(serverActor, chunks);
+            }
+            catch (Exception ex)
+            {
+                LogWarningThrottled(Time.unscaledTime, "Epoch broadcast failed for " + epoch.PlayerKey + ": " + ex.Message);
+            }
+        }
+
         private void SendFullStateToPlayer(Actor serverActor, DewPlayer player)
         {
             if (!IsReachableRemotePlayer(player)) return;
@@ -452,14 +498,19 @@ namespace ShapeOfDreamsSkillControl
             float t0 = Time.realtimeSinceStartup;
             try
             {
-                // Only flush pending deltas to OTHER subscribers if a scope-reset snapshot is NOT already pending.
+                // Flush pending deltas to OTHER subscribers BEFORE capturing full snapshot.
+                // If any other subscriber fails or is transiently !isReady after draining PendingDelta,
+                // mark _snapshotDirty so existing subscribers never silently lose those deltas.
                 if (!_snapshotDirty)
                 {
-                    int subscribers = PruneSubscribers();
+                    PruneSubscribers();
+                    int otherSubscribers = CountOtherSubscribers(player);
                     ScopeSnapshot[] pending = _ledger.ConsumePendingDeltas();
-                    if (pending.Length > 0 && subscribers > 1)
+                    if (pending.Length > 0 && otherSubscribers > 0)
                     {
-                        if (!BroadcastDeltasToSubscribers(serverActor, pending, subscribers - 1, now, player))
+                        int delivered;
+                        if (!BroadcastDeltasToSubscribers(serverActor, pending, otherSubscribers, now, player, out delivered)
+                            || delivered < otherSubscribers)
                         {
                             _snapshotDirty = true;
                         }
@@ -485,8 +536,12 @@ namespace ShapeOfDreamsSkillControl
                         1);
                 }
 
-                PlayerEpochSnapshot ep = _ledger.Epochs.GetSnapshot(IdentityResolver.PlayerKey(player));
-                if (ep != null) SendEpochToPlayer(serverActor, player, ep);
+                // Send ALL players' epochs so co-op clients also see teammates' calibrated tooltips on the Scoreboard.
+                List<PlayerEpochSnapshot> allEpochs = _ledger.Epochs.ExportAllSnapshots();
+                for (int i = 0; i < allEpochs.Count; i++)
+                {
+                    if (allEpochs[i] != null) SendEpochToPlayer(serverActor, player, allEpochs[i]);
+                }
 
                 List<EncounterRecord> encounters = _ledger.GetEncounters();
                 if (encounters.Count > 0)
@@ -601,8 +656,11 @@ namespace ShapeOfDreamsSkillControl
             }
             else if (req.kind == CombatSyncProtocol.ReqPlayerEpoch)
             {
-                PlayerEpochSnapshot ep = _ledger.Epochs.GetSnapshot(IdentityResolver.PlayerKey(sender));
-                if (ep != null) SendEpochToPlayer(serverActor, sender, ep);
+                List<PlayerEpochSnapshot> allEpochs = _ledger.Epochs.ExportAllSnapshots();
+                for (int i = 0; i < allEpochs.Count; i++)
+                {
+                    if (allEpochs[i] != null) SendEpochToPlayer(serverActor, sender, allEpochs[i]);
+                }
             }
         }
 
@@ -652,6 +710,7 @@ namespace ShapeOfDreamsSkillControl
                     _lastReceivedSequence = Math.Max(0L, packet.sequence);
                     _hasSnapshot = true;
                     _consecutiveRejects = 0;
+                    _rejectBackoffUntil = 0f;
                     _helloAttempts = 0;
                     _setStatus(Loc.T("多人战斗统计已同步。", "Multiplayer combat ledger synced."));
                     if (_diagnostics != null)
@@ -667,9 +726,21 @@ namespace ShapeOfDreamsSkillControl
                 {
                     if (!_hasSnapshot || packet.sequence != _lastReceivedSequence + 1)
                     {
-                        // Recover from ANY sequence mismatch (including lower sequence after host restart/migration).
+                        // Recover from ANY sequence mismatch (including lower sequence after host restart/migration),
+                        // with backoff cooldown so > MaxConsecutiveRejects never permanently deadlocks sync.
                         if (_consecutiveRejects < MaxConsecutiveRejects)
                         {
+                            _consecutiveRejects++;
+                            RequestFullSnapshot(false);
+                            if (_consecutiveRejects >= MaxConsecutiveRejects)
+                            {
+                                _rejectBackoffUntil = now + RejectRecoveryCooldownSeconds;
+                            }
+                        }
+                        else if (now >= _rejectBackoffUntil)
+                        {
+                            _consecutiveRejects = 1;
+                            _rejectBackoffUntil = now + RejectRecoveryCooldownSeconds;
                             RequestFullSnapshot(false);
                         }
                         return;
@@ -678,6 +749,7 @@ namespace ShapeOfDreamsSkillControl
                     _ledger.ApplyRemoteDeltas(deltas);
                     _lastReceivedSequence = packet.sequence;
                     _consecutiveRejects = 0;
+                    _rejectBackoffUntil = 0f;
                     if (_diagnostics != null)
                     {
                         _diagnostics.RecordSyncReceive(
@@ -691,12 +763,14 @@ namespace ShapeOfDreamsSkillControl
                 {
                     _ledger.Epochs.ApplyRemoteEpoch(CombatSyncProtocol.DecodeEpoch(completeData));
                     _consecutiveRejects = 0;
+                    _rejectBackoffUntil = 0f;
                 }
                 else if (packet.kind == CombatSyncProtocol.PacketEncounters)
                 {
                     List<EncounterRecord> encounters = CombatSyncProtocol.DecodeEncounters(completeData);
                     _ledger.ApplyRemoteEncounters(encounters);
                     _consecutiveRejects = 0;
+                    _rejectBackoffUntil = 0f;
                     if (_diagnostics != null)
                     {
                         _diagnostics.RecordSyncReceive(
@@ -711,6 +785,7 @@ namespace ShapeOfDreamsSkillControl
                     List<DeathRecapRecord> recaps = CombatSyncProtocol.DecodeDeathRecaps(completeData);
                     _ledger.ApplyRemoteDeathRecaps(recaps);
                     _consecutiveRejects = 0;
+                    _rejectBackoffUntil = 0f;
                     if (_diagnostics != null)
                     {
                         _diagnostics.RecordSyncReceive(
@@ -725,9 +800,21 @@ namespace ShapeOfDreamsSkillControl
             {
                 _consecutiveRejects++;
                 LogWarningThrottled(now, "Sync packet rejected (#" + _consecutiveRejects + "): " + ex.Message);
-                if (_consecutiveRejects <= MaxConsecutiveRejects && !_versionMismatchDetected)
+                if (!_versionMismatchDetected)
                 {
-                    RequestFullSnapshot(false);
+                    if (_consecutiveRejects <= MaxConsecutiveRejects)
+                    {
+                        RequestFullSnapshot(false);
+                        if (_consecutiveRejects == MaxConsecutiveRejects)
+                        {
+                            _rejectBackoffUntil = now + RejectRecoveryCooldownSeconds;
+                        }
+                    }
+                    else if (now >= _rejectBackoffUntil)
+                    {
+                        _rejectBackoffUntil = now + RejectRecoveryCooldownSeconds;
+                        RequestFullSnapshot(false);
+                    }
                 }
             }
         }
@@ -888,6 +975,7 @@ namespace ShapeOfDreamsSkillControl
             _helloAttempts = 0;
             _versionMismatchDetected = false;
             _consecutiveRejects = 0;
+            _rejectBackoffUntil = 0f;
             _pendingEpochRequest = false;
             _lastRequestTime = -100f;
             _lastEpochRequestTime = -100f;
@@ -969,18 +1057,14 @@ namespace ShapeOfDreamsSkillControl
             return _subscribers.Count;
         }
 
-        private DewPlayer FindSubscribedPlayerByKey(string key)
+        private int CountOtherSubscribers(DewPlayer excludePlayer)
         {
-            if (string.IsNullOrEmpty(key) || _subscribers.Count == 0) return null;
+            int count = 0;
             foreach (KeyValuePair<uint, DewPlayer> kv in _subscribers)
             {
-                DewPlayer p = kv.Value;
-                if (IsReachableRemotePlayer(p) && string.Equals(IdentityResolver.PlayerKey(p), key, StringComparison.Ordinal))
-                {
-                    return p;
-                }
+                if (kv.Value != null && kv.Value != excludePlayer) count++;
             }
-            return null;
+            return count;
         }
 
         private static bool IsReachableRemotePlayer(DewPlayer player)

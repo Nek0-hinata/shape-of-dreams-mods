@@ -539,6 +539,21 @@
     "pl-PL": "Światło",
     "tr-TR": "Işık"
   },
+  "光辉上限\u001fLight Max Stack": {
+    "en-US": "Light Max Stack",
+    "zh-CN": "光辉上限",
+    "zh-TW": "光輝上限",
+    "ja-JP": "光最大スタック",
+    "ko-KR": "빛 최대 중첩",
+    "ru-RU": "Макс. стаки света",
+    "de-DE": "Licht-Max.-Stapel",
+    "fr-FR": "Cumuls max Lumière",
+    "es-MX": "Cargas máx. Luz",
+    "it-IT": "Accumuli max Luce",
+    "pt-BR": "Acúm. máx. Luz",
+    "pl-PL": "Maks. ład. Światła",
+    "tr-TR": "Işık Maks. Yük"
+  },
   "光辉增幅\u001fLight Amp": {
     "en-US": "Light Amp",
     "zh-CN": "光辉增幅",
@@ -584,6 +599,21 @@
     "pl-PL": "Darmo",
     "tr-TR": "Ücretsiz"
   },
+  "免费换槽 +{0:0.#}% DPS：{1}\u001fFree swap +{0:0.#}% DPS: {1}": {
+    "en-US": "Free swap +{0:0.#}% DPS: {1}",
+    "zh-CN": "免费换槽 +{0:0.#}% DPS：{1}",
+    "zh-TW": "免費換槽 +{0:0.#}% DPS：{1}",
+    "ja-JP": "無料入替 +{0:0.#}% DPS: {1}",
+    "ko-KR": "무료 교체 +{0:0.#}% DPS: {1}",
+    "ru-RU": "Бесплатная замена +{0:0.#}% DPS: {1}",
+    "de-DE": "Gratis-Tausch +{0:0.#}% DPS: {1}",
+    "fr-FR": "Échange gratuit +{0:0.#}% DPS : {1}",
+    "es-MX": "Cambio gratis +{0:0.#}% DPS: {1}",
+    "it-IT": "Scambio gratis +{0:0.#}% DPS: {1}",
+    "pt-BR": "Troca grátis +{0:0.#}% DPS: {1}",
+    "pl-PL": "Darmowa zamiana +{0:0.#}% DPS: {1}",
+    "tr-TR": "Ücretsiz takas +{0:0.#}% DPS: {1}"
+  },
   "免费换槽 +{0:0.#}% DPS：{1} ({2}→{3})\u001fFree swap +{0:0.#}% DPS: {1} ({2}→{3})": {
     "en-US": "Free swap +{0:0.#}% DPS: {1} ({2}→{3})",
     "zh-CN": "免费换槽 +{0:0.#}% DPS：{1} ({2}→{3})",
@@ -598,6 +628,21 @@
     "pt-BR": "Troca grátis +{0:0.#}% DPS: {1} ({2}→{3})",
     "pl-PL": "Darmowa zamiana +{0:0.#}% DPS: {1} ({2}→{3})",
     "tr-TR": "Ücretsiz takas +{0:0.#}% DPS: {1} ({2}→{3})"
+  },
+  "全局\u001fGlobal": {
+    "en-US": "Global",
+    "zh-CN": "全局",
+    "zh-TW": "全域",
+    "ja-JP": "全体",
+    "ko-KR": "전역",
+    "ru-RU": "Глобально",
+    "de-DE": "Global",
+    "fr-FR": "Global",
+    "es-MX": "Global",
+    "it-IT": "Globale",
+    "pt-BR": "Global",
+    "pl-PL": "Globalny",
+    "tr-TR": "Küresel"
   },
   "全局增益与减益归因\u001fBUILD-WIDE MODIFIER ATTRIBUTION": {
     "en-US": "BUILD-WIDE MODIFIER ATTRIBUTION",
@@ -1079,6 +1124,21 @@
     "pl-PL": "Wch",
     "tr-TR": "Gir"
   },
+  "合并\u001fMerge": {
+    "en-US": "Merge",
+    "zh-CN": "合并",
+    "zh-TW": "合併",
+    "ja-JP": "合成",
+    "ko-KR": "합성",
+    "ru-RU": "Слияние",
+    "de-DE": "Fusion",
+    "fr-FR": "Fusion",
+    "es-MX": "Fusión",
+    "it-IT": "Fusione",
+    "pt-BR": "Fusão",
+    "pl-PL": "Fuzja",
+    "tr-TR": "Birleştir"
+  },
   "合并升级预估\u001fMerge Upgrade": {
     "en-US": "Merge Upgrade",
     "zh-CN": "合并升级预估",
@@ -1198,6 +1258,21 @@
     "pt-BR": "Loja {0} ouro · {1}%/100 ouro",
     "pl-PL": "Sklep {0} zł · {1}%/100 zł",
     "tr-TR": "Mağaza {0}a · {1}%/100a"
+  },
+  "四击周期\u001f4th-Hit Cadence": {
+    "en-US": "4th-Hit Cadence",
+    "zh-CN": "四击周期",
+    "zh-TW": "四擊週期",
+    "ja-JP": "4撃目周期",
+    "ko-KR": "4타 주기",
+    "ru-RU": "Цикл 4-го удара",
+    "de-DE": "4.-Treffer-Takt",
+    "fr-FR": "Cadence 4e coup",
+    "es-MX": "Cadencia 4.º golpe",
+    "it-IT": "Cadenza 4° colpo",
+    "pt-BR": "Cadência 4º golpe",
+    "pl-PL": "Rytm 4. ciosu",
+    "tr-TR": "4. Vuruş Döngüsü"
   },
   "因果构成\u001fCausal": {
     "en-US": "Causal",
@@ -1618,6 +1693,21 @@
     "pt-BR": "Recebido",
     "pl-PL": "Otrzymane",
     "tr-TR": "Alınan"
+  },
+  "寒冷增幅\u001fCold Amp": {
+    "en-US": "Cold Amp",
+    "zh-CN": "寒冷增幅",
+    "zh-TW": "寒冷增幅",
+    "ja-JP": "氷増幅",
+    "ko-KR": "냉기 증폭",
+    "ru-RU": "Усил. холода",
+    "de-DE": "Eis-Verst.",
+    "fr-FR": "Ampl. Froid",
+    "es-MX": "Ampl. Frío",
+    "it-IT": "Ampl. Freddo",
+    "pt-BR": "Ampl. Gelo",
+    "pl-PL": "Wzmoc. Mrozu",
+    "tr-TR": "Soğuk Artışı"
   },
   "对已装备记忆 (+1级) 与精粹进行反事实收益排名。\u001fRanks equipped skills (+1 Lv) & essences by counterfactual gain.": {
     "en-US": "Ranks equipped skills (+1 Lv) & essences by counterfactual gain.",
@@ -2489,6 +2579,21 @@
     "pl-PL": "AD",
     "tr-TR": "SG"
   },
+  "攻击距离\u001fAtk Range": {
+    "en-US": "Atk Range",
+    "zh-CN": "攻击距离",
+    "zh-TW": "攻擊距離",
+    "ja-JP": "攻撃射程",
+    "ko-KR": "공격 사거리",
+    "ru-RU": "Дальность атаки",
+    "de-DE": "Angr.-Reichw.",
+    "fr-FR": "Portée atq",
+    "es-MX": "Alcance atq",
+    "it-IT": "Gittata att",
+    "pt-BR": "Alcance atq",
+    "pl-PL": "Zasięg ataku",
+    "tr-TR": "Saldırı Menzili"
+  },
   "攻速\u001fAtk Spd": {
     "en-US": "Atk Spd",
     "zh-CN": "攻速",
@@ -2743,6 +2848,21 @@
     "pt-BR": "Sem cura ou escudos.",
     "pl-PL": "Brak leczenia i tarcz.",
     "tr-TR": "Henüz iyileşme/kalkan yok."
+  },
+  "暗影上限\u001fDark Max Stack": {
+    "en-US": "Dark Max Stack",
+    "zh-CN": "暗影上限",
+    "zh-TW": "暗影上限",
+    "ja-JP": "闇最大スタック",
+    "ko-KR": "암흑 최대 중첩",
+    "ru-RU": "Макс. стаки тьмы",
+    "de-DE": "Dunkel-Max.-Stapel",
+    "fr-FR": "Cumuls max Ombre",
+    "es-MX": "Cargas máx. Oscuridad",
+    "it-IT": "Accumuli max Oscurità",
+    "pt-BR": "Acúm. máx. Trevas",
+    "pl-PL": "Maks. ład. Mroku",
+    "tr-TR": "Karanlık Maks. Yük"
   },
   "暗影增幅\u001fDark Amp": {
     "en-US": "Dark Amp",
@@ -3794,6 +3914,21 @@
     "pl-PL": "s",
     "tr-TR": "sn"
   },
+  "移速\u001fMove Spd": {
+    "en-US": "Move Spd",
+    "zh-CN": "移速",
+    "zh-TW": "移速",
+    "ja-JP": "移動速度",
+    "ko-KR": "이동 속도",
+    "ru-RU": "Скор. передв.",
+    "de-DE": "Beweg.-Tempo",
+    "fr-FR": "Vit. dép.",
+    "es-MX": "Vel. mov.",
+    "it-IT": "Vel. mov.",
+    "pt-BR": "Vel. mov.",
+    "pl-PL": "Pręd. ruchu",
+    "tr-TR": "Hareket Hızı"
+  },
   "等待战斗结算数据\u001fWaiting for combat data": {
     "en-US": "Waiting for combat data",
     "zh-CN": "等待战斗结算数据",
@@ -3823,6 +3958,21 @@
     "pt-BR": "Nv.",
     "pl-PL": "Poz.",
     "tr-TR": "Sv."
+  },
+  "等级上限\u001fMax Level": {
+    "en-US": "Max Level",
+    "zh-CN": "等级上限",
+    "zh-TW": "等級上限",
+    "ja-JP": "最大レベル",
+    "ko-KR": "최대 레벨",
+    "ru-RU": "Макс. уровень",
+    "de-DE": "Max.-Stufe",
+    "fr-FR": "Niveau max",
+    "es-MX": "Nivel máx.",
+    "it-IT": "Livello max",
+    "pt-BR": "Nível máx.",
+    "pl-PL": "Maks. poziom",
+    "tr-TR": "Maks. Seviye"
   },
   "精粹\u001f Ess": {
     "en-US": " Ess",
@@ -3899,6 +4049,21 @@
     "pl-PL": "Podgląd zamiany esencji",
     "tr-TR": "Öz Değişim Önizlemesi"
   },
+  "精粹槽位\u001fEssence Slot": {
+    "en-US": "Essence Slot",
+    "zh-CN": "精粹槽位",
+    "zh-TW": "精粹槽位",
+    "ja-JP": "エッセンス枠",
+    "ko-KR": "정수 슬롯",
+    "ru-RU": "Слот эссенции",
+    "de-DE": "Essenz-Slot",
+    "fr-FR": "Slot d'essence",
+    "es-MX": "Ranura esencia",
+    "it-IT": "Slot essenza",
+    "pt-BR": "Slot essência",
+    "pl-PL": "Gniazdo esencji",
+    "tr-TR": "Öz Yuvası"
+  },
   "精粹直伤触发变化\u001fEssence proc damage": {
     "en-US": "Essence proc damage",
     "zh-CN": "精粹直伤触发变化",
@@ -3943,6 +4108,21 @@
     "pt-BR": "Nv",
     "pl-PL": "poz.",
     "tr-TR": "Sv"
+  },
+  "终极充能\u001fUlt Charge": {
+    "en-US": "Ult Charge",
+    "zh-CN": "终极充能",
+    "zh-TW": "終極充能",
+    "ja-JP": "究極チャージ",
+    "ko-KR": "궁극기 충전",
+    "ru-RU": "Заряд ульты",
+    "de-DE": "Ult-Ladung",
+    "fr-FR": "Charge ultime",
+    "es-MX": "Carga definitiva",
+    "it-IT": "Carica suprema",
+    "pt-BR": "Carga suprema",
+    "pl-PL": "Ładunek ulta",
+    "tr-TR": "Ulti Dolumu"
   },
   "绑定技能单次命中\u001fBound hit total": {
     "en-US": "Bound hit total",
@@ -4724,6 +4904,36 @@
     "pl-PL": "Unik",
     "tr-TR": "Kaç."
   },
+  "闪避充能\u001fDodge Charge": {
+    "en-US": "Dodge Charge",
+    "zh-CN": "闪避充能",
+    "zh-TW": "閃避充能",
+    "ja-JP": "回避チャージ",
+    "ko-KR": "회피 충전",
+    "ru-RU": "Заряды рывка",
+    "de-DE": "Ausw.-Ladung",
+    "fr-FR": "Charge esquive",
+    "es-MX": "Carga esquiva",
+    "it-IT": "Carica schivata",
+    "pt-BR": "Carga esquiva",
+    "pl-PL": "Ładunek uniku",
+    "tr-TR": "Kaçınma Yükü"
+  },
+  "闪避冷却\u001fDodge CD": {
+    "en-US": "Dodge CD",
+    "zh-CN": "闪避冷却",
+    "zh-TW": "閃避冷卻",
+    "ja-JP": "回避CD",
+    "ko-KR": "회피 쿨다운",
+    "ru-RU": "КД рывка",
+    "de-DE": "Ausw.-CD",
+    "fr-FR": "CD esquive",
+    "es-MX": "CD esquiva",
+    "it-IT": "CD schivata",
+    "pt-BR": "CD esquiva",
+    "pl-PL": "CD uniku",
+    "tr-TR": "Kaçınma BS"
+  },
   "防\u001fD": {
     "en-US": "D",
     "zh-CN": "防",
@@ -4753,6 +4963,21 @@
     "pt-BR": "Mitigado",
     "pl-PL": "Zredukowano",
     "tr-TR": "Azaltılan"
+  },
+  "附带友方治疗\u001fAlly heal": {
+    "en-US": "Ally heal",
+    "zh-CN": "附带友方治疗",
+    "zh-TW": "附帶友方治療",
+    "ja-JP": "味方回復",
+    "ko-KR": "아군 치유",
+    "ru-RU": "Лечение союзн.",
+    "de-DE": "Verbünd.-Heil.",
+    "fr-FR": "Soin allié",
+    "es-MX": "Curación aliado",
+    "it-IT": "Cura alleato",
+    "pt-BR": "Cura aliado",
+    "pl-PL": "Leczenie soj.",
+    "tr-TR": "Dost iyileş."
   },
   "附带护盾\u001fBarrier": {
     "en-US": "Barrier",

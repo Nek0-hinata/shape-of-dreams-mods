@@ -51,6 +51,8 @@ namespace ShapeOfDreamsSkillControl
         private int _activeTab = TabCausality;
         private int _capturingHotkeyKind; // 0 = none, 1 = toggle window, 2 = reset stats
         private int _lastHotkeyCancelFrame = -1;
+        private const float AdvisorCombatRefreshInterval = 1.5f;
+        private float _nextAdvisorCombatRefresh;
 
         // Visual dirty tracking (prevents per-frame drag snap-back)
         private bool _visualDirty = true;
@@ -141,7 +143,7 @@ namespace ShapeOfDreamsSkillControl
                     _causalityView.OnScopeChanged();
                     _supportView.ResetScrolls();
                     RefreshButtons();
-                    RefreshDynamicData(true);
+                    RefreshDynamicDataInternal(true, true);
                 });
             }
 
@@ -152,7 +154,7 @@ namespace ShapeOfDreamsSkillControl
                 _mod.ResetCombatStats();
                 _advisorView.InvalidateCache();
                 RefreshButtons();
-                RefreshDynamicData(true);
+                RefreshDynamicDataInternal(true, true);
             });
             _closeBtn = UiFactory.Button("CloseBtn", header.transform, "×", 17f, 32f, 26f, delegate { SetVisible(false); });
 
@@ -423,7 +425,7 @@ namespace ShapeOfDreamsSkillControl
                 _skillControlView.RefreshControlsFromConfig();
                 _settingsView.RefreshControlsFromConfig();
                 RefreshButtons();
-                RefreshDynamicData(true);
+                RefreshDynamicDataInternal(true, true);
             }
             if (VisibilityChanged != null) VisibilityChanged(visible);
         }
@@ -507,20 +509,45 @@ namespace ShapeOfDreamsSkillControl
             // Re-apply detail font scale to newly rebuilt Settings / SkillControl controls.
             UiFactory.ApplyFontScale(_root, _mod.Config.DetailWindowFontSize);
 
-            if (IsVisible) RefreshDynamicData(true);
+            if (IsVisible) RefreshDynamicDataInternal(true, true);
         }
 
         public void RefreshDynamicData(bool revisionChanged)
         {
+            RefreshDynamicDataInternal(revisionChanged, false);
+        }
+
+        private void RefreshDynamicDataInternal(bool revisionChanged, bool explicitUserAction)
+        {
             if (!IsVisible) return;
             UpdateStatusText();
-            if (_activeTab == TabCausality) _causalityView.Refresh(revisionChanged);
-            else if (_activeTab == TabAdvisor) _advisorView.Refresh(revisionChanged);
-            else if (_activeTab == TabSupport) _supportView.Refresh();
-            else if (_activeTab == TabSkillControl) _skillControlView.RefreshStats();
+
+            bool advisorRendered = false;
+            if (_activeTab == TabCausality)
+            {
+                _causalityView.Refresh(revisionChanged);
+            }
+            else if (_activeTab == TabAdvisor)
+            {
+                float now = Time.unscaledTime;
+                bool forceAdvisor = explicitUserAction || (revisionChanged && now >= _nextAdvisorCombatRefresh);
+                advisorRendered = _advisorView.Refresh(forceAdvisor);
+                if (advisorRendered || forceAdvisor)
+                {
+                    _nextAdvisorCombatRefresh = now + AdvisorCombatRefreshInterval;
+                }
+            }
+            else if (_activeTab == TabSupport)
+            {
+                _supportView.Refresh();
+            }
+            else if (_activeTab == TabSkillControl)
+            {
+                _skillControlView.RefreshStats();
+            }
 
             // Apply configured workbench font scale to any lazily pooled cards created during refresh.
-            if (revisionChanged && Math.Abs(_mod.Config.DetailWindowFontSize - 14f) > 0.1f)
+            if ((revisionChanged || advisorRendered) && Math.Abs(_mod.Config.DetailWindowFontSize - 14f) > 0.1f)
             {
                 UiFactory.ApplyFontScale(_pages[_activeTab], _mod.Config.DetailWindowFontSize);
             }
@@ -544,7 +571,7 @@ namespace ShapeOfDreamsSkillControl
             else if (_activeTab == TabSettings) _settingsView.RefreshControlsFromConfig();
 
             RefreshButtons();
-            RefreshDynamicData(true);
+            RefreshDynamicDataInternal(true, true);
         }
 
         internal void ToggleHotkeyCapture(int kind)

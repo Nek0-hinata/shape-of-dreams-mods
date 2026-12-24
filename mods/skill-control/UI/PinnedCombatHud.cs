@@ -577,7 +577,8 @@ namespace ShapeOfDreamsSkillControl
             int dust = 0;
             try { dust = local.dreamDust; } catch { }
 
-            string key = pk + ":" + epVer + ":" + dust + ":" + cfg.AdvisorGemQualityStep + ":" + cfg.AdvisorSortMode + ":" + Loc.CurrentLanguage();
+            string sampleBucket = CausalityTabView.BuildCalibrationSampleBucket(ep);
+            string key = pk + ":" + epVer + ":" + sampleBucket + ":" + dust + ":" + cfg.AdvisorGemQualityStep + ":" + cfg.AdvisorSortMode + ":" + Loc.CurrentLanguage();
             if (!string.Equals(key, _miniGoalCacheKey, StringComparison.Ordinal))
             {
                 _miniGoalCacheKey = key;
@@ -792,9 +793,10 @@ namespace ShapeOfDreamsSkillControl
                     e.S2 = r.ShieldAbsorbed / r.TotalValue;
                     e.S3 = r.DamageTaken / r.TotalValue;
                     e.SupportRow = r;
+                    Hero supOwnerHero = ResolveHeroForPlayerKey(r.PlayerKey, liveHero);
                     e.IconInfo = r.IsTakenRow
                         ? new UiIconInfo { RarityColor = r.IsSelfDamage ? UiTheme.Gold : UiTheme.Negative, FallbackGlyph = Loc.T("防", "D") }
-                        : UiIconCache.ResolveSkill(!string.IsNullOrEmpty(r.SkillKey) ? r.SkillKey : r.TechnicalName, r.SkillConfigIndex, liveHero);
+                        : UiIconCache.ResolveSkill(!string.IsNullOrEmpty(r.SkillKey) ? r.SkillKey : r.TechnicalName, r.SkillConfigIndex, supOwnerHero);
                     list.Add(e);
                 }
                 return list;
@@ -841,7 +843,7 @@ namespace ShapeOfDreamsSkillControl
             return list;
         }
 
-        private static Hero ResolveHeroForPlayerKey(string playerKey, Hero fallbackLocalHero)
+        internal static Hero ResolveHeroForPlayerKey(string playerKey, Hero fallbackLocalHero)
         {
             try
             {
@@ -855,6 +857,11 @@ namespace ShapeOfDreamsSkillControl
                             return p.hero;
                         }
                     }
+                }
+                if (!string.IsNullOrEmpty(playerKey) && DewPlayer.local != null
+                    && !string.Equals(IdentityResolver.PlayerKey(DewPlayer.local), playerKey, StringComparison.Ordinal))
+                {
+                    return null;
                 }
             }
             catch

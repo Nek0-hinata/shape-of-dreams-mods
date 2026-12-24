@@ -192,45 +192,63 @@ namespace ShapeOfDreamsSkillControl
             SkillSlot = s.SkillSlot;
             GemQuality = Math.Max(GemQuality, s.GemQuality);
 
+            float eff = SanitizeNonNegative(e.EffectiveDamage);
+            float health = SanitizeNonNegative(e.HealthDamage);
+            float shield = SanitizeNonNegative(e.ShieldDamage);
+            float overkill = SanitizeNonNegative(e.OverkillDamage);
+            float preDef = SanitizeNonNegative(e.PreDefenseDamage);
+            float armorPrev = SanitizeNonNegative(e.ArmorPrevented);
+            float immPrev = SanitizeNonNegative(e.ImmunityPrevented);
+
             Attempts++;
-            EffectiveDamage += e.EffectiveDamage;
-            HealthDamage += e.HealthDamage;
-            ShieldDamage += e.ShieldDamage;
-            OverkillDamage += e.OverkillDamage;
-            AttemptedDamage += e.PreDefenseDamage;
-            ArmorPrevented += e.ArmorPrevented;
-            ImmunityPrevented += e.ImmunityPrevented;
-            if (e.EffectiveDamage > 0f)
+            EffectiveDamage += eff;
+            HealthDamage += health;
+            ShieldDamage += shield;
+            OverkillDamage += overkill;
+            AttemptedDamage += preDef;
+            ArmorPrevented += armorPrev;
+            ImmunityPrevented += immPrev;
+            if (eff > 0f)
             {
                 Hits++;
-                if (e.EffectiveDamage > MaxHit) MaxHit = e.EffectiveDamage;
+                if (eff > MaxHit) MaxHit = eff;
                 if (e.IsCrit) Crits++;
             }
 
-            if (e.DamageType == "Physical") PhysicalDamage += e.EffectiveDamage;
-            else if (e.DamageType == "Magic") MagicDamage += e.EffectiveDamage;
-            else if (e.DamageType == "Pure") PureDamage += e.EffectiveDamage;
-            else OtherDamage += e.EffectiveDamage;
+            if (e.DamageType == "Physical") PhysicalDamage += eff;
+            else if (e.DamageType == "Magic") MagicDamage += eff;
+            else if (e.DamageType == "Pure") PureDamage += eff;
+            else OtherDamage += eff;
 
-            if (e.Element == "Fire") FireDamage += e.EffectiveDamage;
-            else if (e.Element == "Cold") ColdDamage += e.EffectiveDamage;
-            else if (e.Element == "Light") LightDamage += e.EffectiveDamage;
-            else if (e.Element == "Dark") DarkDamage += e.EffectiveDamage;
+            if (e.Element == "Fire") FireDamage += eff;
+            else if (e.Element == "Cold") ColdDamage += eff;
+            else if (e.Element == "Light") LightDamage += eff;
+            else if (e.Element == "Dark") DarkDamage += eff;
 
             if (e.Scaling.HasData)
             {
-                FormulaBase += e.Scaling.Base;
-                FormulaLevel += e.Scaling.Level;
-                FormulaAd += e.Scaling.AttackDamage;
-                FormulaAp += e.Scaling.AbilityPower;
-                FormulaArmor += e.Scaling.Armor;
-                FormulaBonusHp += e.Scaling.BonusHealth;
-                FormulaCrit += e.Scaling.CritChance;
-                FormulaTotal += e.Scaling.ScaledTotal;
-                float prev = e.Scaling.EvaluatePreviousLevel();
-                DirectLevelGain += (e.Scaling.ScaledTotal - prev);
+                float sTotal = SanitizeNonNegative(e.Scaling.ScaledTotal);
+                FormulaBase += SanitizeNonNegative(e.Scaling.Base);
+                FormulaLevel += SanitizeNonNegative(e.Scaling.Level);
+                FormulaAd += SanitizeNonNegative(e.Scaling.AttackDamage);
+                FormulaAp += SanitizeNonNegative(e.Scaling.AbilityPower);
+                FormulaArmor += SanitizeNonNegative(e.Scaling.Armor);
+                FormulaBonusHp += SanitizeNonNegative(e.Scaling.BonusHealth) + SanitizeNonNegative(e.Scaling.MaxHealth);
+                FormulaCrit += SanitizeNonNegative(e.Scaling.CritChance);
+                FormulaTotal += sTotal;
+                float prev = SanitizeNonNegative(e.Scaling.EvaluatePreviousLevel());
+                float lvlGain = sTotal - prev;
+                if (!float.IsNaN(lvlGain) && !float.IsInfinity(lvlGain))
+                {
+                    DirectLevelGain += lvlGain;
+                }
                 FormulaSamples++;
             }
+        }
+
+        private static float SanitizeNonNegative(float v)
+        {
+            return (!float.IsNaN(v) && !float.IsInfinity(v) && v > 0f) ? v : 0f;
         }
 
         public void Merge(DamageSourceRow d)
@@ -337,7 +355,8 @@ namespace ShapeOfDreamsSkillControl
             RootSkillConfigIndex = s.RootSkillConfigIndex;
             RootSkillSlot = s.RootSkillSlot;
 
-            float dmg = e.EffectiveDamage;
+            float dmg = (!float.IsNaN(e.EffectiveDamage) && !float.IsInfinity(e.EffectiveDamage) && e.EffectiveDamage > 0f)
+                ? e.EffectiveDamage : 0f;
             if (!s.IsReactionProc)
             {
                 DirectDamage += dmg;
@@ -374,7 +393,10 @@ namespace ShapeOfDreamsSkillControl
             RootSkillName = s.RootSkillName;
             RootSkillConfigIndex = s.RootSkillConfigIndex;
             RootSkillSlot = s.RootSkillSlot;
-            EffectiveHealing += e.EffectiveAmount;
+            if (!float.IsNaN(e.EffectiveAmount) && !float.IsInfinity(e.EffectiveAmount) && e.EffectiveAmount > 0f)
+            {
+                EffectiveHealing += e.EffectiveAmount;
+            }
         }
 
         public void AddShield(TelemetryShieldEvent e)
@@ -387,7 +409,10 @@ namespace ShapeOfDreamsSkillControl
             RootSkillName = s.RootSkillName;
             RootSkillConfigIndex = s.RootSkillConfigIndex;
             RootSkillSlot = s.RootSkillSlot;
-            ShieldGranted += e.GrantedAmount;
+            if (!float.IsNaN(e.GrantedAmount) && !float.IsInfinity(e.GrantedAmount) && e.GrantedAmount > 0f)
+            {
+                ShieldGranted += e.GrantedAmount;
+            }
         }
 
         public void Merge(CausalSlotRow d)

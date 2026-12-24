@@ -201,12 +201,33 @@ namespace ShapeOfDreamsSkillControl
             int nextLevel,
             FinalStats nextStats)
         {
+            float curBonusHp = ResolveBonusHealth(skill, curStats);
+            float nextBonusHp = ResolveBonusHealth(skill, nextStats);
+            return ReadSkillExpressions(skill, curLevel, curStats, curBonusHp, nextLevel, nextStats, nextBonusHp);
+        }
+
+        public static List<EvaluatedDescExpr> ReadSkillExpressions(
+            SkillTrigger skill,
+            int curLevel,
+            FinalStats curStats,
+            float curBonusHp,
+            int nextLevel,
+            FinalStats nextStats,
+            float nextBonusHp)
+        {
             if (skill == null) return new List<EvaluatedDescExpr>();
             try
             {
                 string key = DewLocalization.GetSkillKey(skill.GetType());
-                IReadOnlyList<LocaleNode> nodes = DewLocalization.GetSkillDescription(key, skill.currentConfigIndex);
-                return ReadDescriptionNodes(nodes, skill, curLevel, curStats, nextLevel, nextStats, 1f);
+                int cfgIdx = skill.currentConfigIndex;
+                IReadOnlyList<LocaleNode> nodes = DewLocalization.GetSkillDescription(key, cfgIdx);
+                List<EvaluatedDescExpr> list = ReadDescriptionNodes(nodes, skill, curLevel, curStats, curBonusHp, nextLevel, nextStats, nextBonusHp, 1f);
+                if (list.Count == 0 && cfgIdx != 0)
+                {
+                    IReadOnlyList<LocaleNode> fallbackNodes = DewLocalization.GetSkillDescription(key, 0);
+                    list = ReadDescriptionNodes(fallbackNodes, skill, curLevel, curStats, curBonusHp, nextLevel, nextStats, nextBonusHp, 1f);
+                }
+                return list;
             }
             catch
             {
@@ -221,6 +242,20 @@ namespace ShapeOfDreamsSkillControl
             int nextQuality,
             FinalStats nextStats)
         {
+            float curBonusHp = ResolveBonusHealth(gem, curStats);
+            float nextBonusHp = ResolveBonusHealth(gem, nextStats);
+            return ReadGemExpressions(gem, curQuality, curStats, curBonusHp, nextQuality, nextStats, nextBonusHp);
+        }
+
+        public static List<EvaluatedDescExpr> ReadGemExpressions(
+            Gem gem,
+            int curQuality,
+            FinalStats curStats,
+            float curBonusHp,
+            int nextQuality,
+            FinalStats nextStats,
+            float nextBonusHp)
+        {
             if (gem == null) return new List<EvaluatedDescExpr>();
             try
             {
@@ -228,7 +263,7 @@ namespace ShapeOfDreamsSkillControl
                 IReadOnlyList<LocaleNode> nodes = DewLocalization.GetGemDescription(key);
                 int curLvl = Math.Max(1, curQuality) + 1;
                 int nextLvl = Math.Max(1, nextQuality) + 1;
-                return ReadDescriptionNodes(nodes, gem, curLvl, curStats, nextLvl, nextStats, 1f);
+                return ReadDescriptionNodes(nodes, gem, curLvl, curStats, curBonusHp, nextLvl, nextStats, nextBonusHp, 1f);
             }
             catch
             {
@@ -243,6 +278,22 @@ namespace ShapeOfDreamsSkillControl
             FinalStats curStats,
             int nextLevel,
             FinalStats nextStats,
+            float starStrength)
+        {
+            float curBonusHp = ResolveBonusHealth(contextObject, curStats);
+            float nextBonusHp = ResolveBonusHealth(contextObject, nextStats);
+            return ReadDescriptionNodes(nodes, contextObject, curLevel, curStats, curBonusHp, nextLevel, nextStats, nextBonusHp, starStrength);
+        }
+
+        public static List<EvaluatedDescExpr> ReadDescriptionNodes(
+            IReadOnlyList<LocaleNode> nodes,
+            object contextObject,
+            int curLevel,
+            FinalStats curStats,
+            float curBonusHp,
+            int nextLevel,
+            FinalStats nextStats,
+            float nextBonusHp,
             float starStrength)
         {
             List<EvaluatedDescExpr> list = new List<EvaluatedDescExpr>();
@@ -274,8 +325,8 @@ namespace ShapeOfDreamsSkillControl
                 ExpressionData exp = node.expressionData;
                 float curVal;
                 float nextVal;
-                if (!TryEvaluateExpression(exp, contextObject, curLevel, curStats, starStrength, out curVal)) continue;
-                if (!TryEvaluateExpression(exp, contextObject, nextLevel, nextStats, starStrength, out nextVal)) continue;
+                if (!TryEvaluateExpression(exp, contextObject, curLevel, curStats, curBonusHp, starStrength, out curVal)) continue;
+                if (!TryEvaluateExpression(exp, contextObject, nextLevel, nextStats, nextBonusHp, starStrength, out nextVal)) continue;
 
                 string fmt = exp.format ?? string.Empty;
                 bool isPercent = fmt.StartsWith("P", StringComparison.OrdinalIgnoreCase) || fmt.IndexOf('%') >= 0;
@@ -284,7 +335,7 @@ namespace ShapeOfDreamsSkillControl
                 // Detect trailing standalone "%" text node (e.g. "{value}%" in localized templates)
                 if (!isPercent && i + 1 < nodes.Count && nodes[i + 1] != null && nodes[i + 1].type == LocaleNodeType.Text)
                 {
-                    string nextTxt = nodes[i + 1].textData ?? string.Empty;
+                    string nextTxt = StripRichTextTags(nodes[i + 1].textData ?? string.Empty);
                     string trimmed = nextTxt.TrimStart();
                     if (trimmed.StartsWith("%", StringComparison.Ordinal))
                     {
@@ -319,6 +370,19 @@ namespace ShapeOfDreamsSkillControl
             float starStrength,
             out float result)
         {
+            float bonusHp = ResolveBonusHealth(contextObject, stats);
+            return TryEvaluateExpression(exp, contextObject, level, stats, bonusHp, starStrength, out result);
+        }
+
+        public static bool TryEvaluateExpression(
+            ExpressionData exp,
+            object contextObject,
+            int level,
+            FinalStats stats,
+            float explicitBonusHp,
+            float starStrength,
+            out float result)
+        {
             result = 0f;
             if (exp == null || exp.nodes == null || exp.nodes.Count == 0) return false;
 
@@ -329,7 +393,7 @@ namespace ShapeOfDreamsSkillControl
 
             level = Math.Max(1, level);
             StringBuilder expr = new StringBuilder(64);
-            float bonusHp = ResolveBonusHealth(contextObject, stats);
+            float bonusHp = Math.Max(0f, explicitBonusHp);
 
             for (int i = 0; i < exp.nodes.Count; i++)
             {
@@ -434,14 +498,33 @@ namespace ShapeOfDreamsSkillControl
             {
                 if (target == null || string.IsNullOrEmpty(parts[i])) return null;
                 FieldInfo field = null;
+                PropertyInfo prop = null;
                 Type t = target.GetType();
-                while (t != null && field == null)
+                while (t != null && field == null && prop == null)
                 {
                     field = t.GetField(parts[i], BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+                    if (field == null)
+                    {
+                        PropertyInfo p = t.GetProperty(parts[i], BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+                        if (p != null && p.GetIndexParameters().Length == 0)
+                        {
+                            prop = p;
+                        }
+                    }
                     t = t.BaseType;
                 }
-                if (field == null) return null;
-                try { target = field.GetValue(target); } catch { return null; }
+                if (field != null)
+                {
+                    try { target = field.GetValue(target); } catch { return null; }
+                }
+                else if (prop != null)
+                {
+                    try { target = prop.GetValue(target, null); } catch { return null; }
+                }
+                else
+                {
+                    return null;
+                }
             }
             return target;
         }
@@ -628,7 +711,16 @@ namespace ShapeOfDreamsSkillControl
             }
             if (raw is StarScalingValue)
             {
-                result = ((StarScalingValue)raw).GetValue(level, starStrength);
+                int? prev = ScalingValue.levelOverride;
+                try
+                {
+                    ScalingValue.levelOverride = null;
+                    result = ((StarScalingValue)raw).GetValue(level, starStrength);
+                }
+                finally
+                {
+                    ScalingValue.levelOverride = prev;
+                }
                 return IsFinite(result);
             }
             if (raw is int[])
@@ -675,23 +767,64 @@ namespace ShapeOfDreamsSkillControl
             return !float.IsNaN(x) && !float.IsInfinity(x);
         }
 
-        private static string BuildNeighborText(IReadOnlyList<LocaleNode> nodes, int index)
+        internal static string StripRichTextTags(string text)
         {
-            StringBuilder sb = new StringBuilder(64);
-            if (index > 0 && nodes[index - 1] != null && nodes[index - 1].type == LocaleNodeType.Text)
+            if (string.IsNullOrEmpty(text) || text.IndexOf('<') < 0) return text ?? string.Empty;
+            StringBuilder sb = new StringBuilder(text.Length);
+            bool inTag = false;
+            for (int i = 0; i < text.Length; i++)
             {
-                string prev = nodes[index - 1].textData ?? string.Empty;
-                if (prev.Length > 24) prev = prev.Substring(prev.Length - 24);
-                sb.Append(prev);
-            }
-            sb.Append(' ');
-            if (index + 1 < nodes.Count && nodes[index + 1] != null && nodes[index + 1].type == LocaleNodeType.Text)
-            {
-                string next = nodes[index + 1].textData ?? string.Empty;
-                if (next.Length > 24) next = next.Substring(0, 24);
-                sb.Append(next);
+                char c = text[i];
+                if (c == '<')
+                {
+                    inTag = true;
+                    continue;
+                }
+                if (c == '>')
+                {
+                    if (inTag)
+                    {
+                        inTag = false;
+                        continue;
+                    }
+                }
+                if (!inTag) sb.Append(c);
             }
             return sb.ToString();
+        }
+
+        private static string BuildNeighborText(IReadOnlyList<LocaleNode> nodes, int index)
+        {
+            StringBuilder prevSb = new StringBuilder(32);
+            for (int i = index - 1; i >= 0 && prevSb.Length < 24; i--)
+            {
+                LocaleNode n = nodes[i];
+                if (n == null) continue;
+                if (n.type == LocaleNodeType.Expression) break;
+                if (n.type != LocaleNodeType.Text) continue;
+                string cleaned = StripRichTextTags(n.textData ?? string.Empty);
+                if (cleaned.Length == 0) continue;
+                if (prevSb.Length == 0) prevSb.Append(cleaned);
+                else prevSb.Insert(0, cleaned);
+            }
+            string prev = prevSb.ToString();
+            if (prev.Length > 24) prev = prev.Substring(prev.Length - 24);
+
+            StringBuilder nextSb = new StringBuilder(32);
+            for (int i = index + 1; i < nodes.Count && nextSb.Length < 24; i++)
+            {
+                LocaleNode n = nodes[i];
+                if (n == null) continue;
+                if (n.type == LocaleNodeType.Expression) break;
+                if (n.type != LocaleNodeType.Text) continue;
+                string cleaned = StripRichTextTags(n.textData ?? string.Empty);
+                if (cleaned.Length == 0) continue;
+                nextSb.Append(cleaned);
+            }
+            string next = nextSb.ToString();
+            if (next.Length > 24) next = next.Substring(0, 24);
+
+            return prev + " " + next;
         }
     }
 }

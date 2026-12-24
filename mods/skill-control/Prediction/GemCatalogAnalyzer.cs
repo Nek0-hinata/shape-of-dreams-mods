@@ -15,6 +15,13 @@ namespace ShapeOfDreamsSkillControl
         public bool IsAmountChain;
         public bool IsOtherTarget;
 
+        public bool IsGlobalModifier;
+        public bool IsGlobalProc;
+        public bool IsBasicAttackProc;
+        public bool TriggersOnCast;
+        public bool HealOnlyInternalCooldown;
+        public bool UltimateOnlyCdr;
+
         /// <summary>-1 none, 0 Fire, 1 Cold, 2 Light, 3 Dark, -2 Invert.</summary>
         public int ConvertElement = -1;
         /// <summary>-1 none, 0 Fire, 1 Cold, 2 Light, 3 Dark.</summary>
@@ -47,7 +54,11 @@ namespace ShapeOfDreamsSkillControl
         public float? CurShieldValue;
         public float? NextShieldValue;
 
+        public float? CurBuffValue;
+        public float? NextBuffValue;
+
         public float? LightAmpOverride;
+        public float? LightAmpOverrideNext;
 
         public int AddedChargesCur;
         public int AddedChargesNext;
@@ -60,6 +71,11 @@ namespace ShapeOfDreamsSkillControl
         public bool HasGlobalEffect
         {
             get { return Scope == GemEffectScope.Global || Scope == GemEffectScope.Hybrid; }
+        }
+
+        public float EffectiveDamageIcdSeconds
+        {
+            get { return HealOnlyInternalCooldown ? 0f : InternalCooldownSeconds; }
         }
     }
 
@@ -75,14 +91,18 @@ namespace ShapeOfDreamsSkillControl
         private const float DefaultOmegaChargeFraction = 0.5f;
         private const float DefaultDirenessMissingFraction = 0.5f;
         private const float DefaultPanicUptime = 0.5f;
+        private const float DefaultParanoiaUptime = 0.5f;
+        private const float DefaultFlowLightEventsPerCycle = 2.0f;
+        private const float DefaultMetalKillsPerSecond = 0.25f;
 
         /// <summary>
         /// IL verified (Gem_R_Shock::get_currentHitCount): FloorToInt((critChance + 0.1f) / critChanceForAdditionalHit) + baseHitCount.
+        /// Live v1.3+ prefab defaults: baseHitCount = 2, critChanceForAdditionalHit = 0.20f.
         /// </summary>
         public static int EstimateShockHitCount(Gem gem, float critChance)
         {
-            int baseCount = 3;
-            float perCrit = 0.25f;
+            int baseCount = 2;
+            float perCrit = 0.20f;
             if (gem != null)
             {
                 object bObj = NativeExpressionEvaluator.ReadFieldPath(gem, "baseHitCount");
@@ -115,6 +135,25 @@ namespace ShapeOfDreamsSkillControl
             PlayerEpochSnapshot epoch,
             Hero hero)
         {
+            if (gem == null) return new GemUpgradeProfile();
+            if (hero == null && DewPlayer.local != null) hero = DewPlayer.local.hero;
+            object bonusCtx = gem.owner != null ? (object)gem : (object)hero;
+            float curBonusHp = NativeExpressionEvaluator.ResolveBonusHealth(bonusCtx, curStats);
+            float nextBonusHp = NativeExpressionEvaluator.ResolveBonusHealth(bonusCtx, nextStats);
+            return Analyze(gem, curQ, nextQ, curStats, nextStats, curBonusHp, nextBonusHp, epoch, hero);
+        }
+
+        public static GemUpgradeProfile Analyze(
+            Gem gem,
+            int curQ,
+            int nextQ,
+            FinalStats curStats,
+            FinalStats nextStats,
+            float curBonusHp,
+            float nextBonusHp,
+            PlayerEpochSnapshot epoch,
+            Hero hero)
+        {
             GemUpgradeProfile p = new GemUpgradeProfile();
             if (gem == null) return p;
 
@@ -128,9 +167,6 @@ namespace ShapeOfDreamsSkillControl
             p.NextEffectiveLevel = l1;
 
             if (hero == null && DewPlayer.local != null) hero = DewPlayer.local.hero;
-            object bonusCtx = gem.owner != null ? (object)gem : (object)hero;
-            float curBonusHp = NativeExpressionEvaluator.ResolveBonusHealth(bonusCtx, curStats);
-            float nextBonusHp = NativeExpressionEvaluator.ResolveBonusHealth(bonusCtx, nextStats);
 
             GemDescriptor desc = GemRegistry.GetDescriptor(key);
             if (desc != null)
@@ -143,14 +179,36 @@ namespace ShapeOfDreamsSkillControl
                 p.HealIsExcessOnly = desc.HealIsExcessOnly;
                 p.IsAmountChain = desc.IsAmountChain;
                 p.IsOtherTarget = desc.IsOtherTarget;
+                p.IsGlobalModifier = desc.IsGlobalModifier;
+                p.IsGlobalProc = desc.IsGlobalProc;
+                p.IsBasicAttackProc = desc.IsBasicAttackProc;
+                p.TriggersOnCast = desc.TriggersOnCast;
+                p.HealOnlyInternalCooldown = desc.HealOnlyInternalCooldown;
                 p.ConvertElement = desc.ConvertElement;
                 p.SynergyElement = desc.SynergyElement;
-                p.InternalCooldownSeconds = desc.InternalCooldownSeconds;
+
+                float liveIcd = desc.InternalCooldownSeconds;
+                try
+                {
+                    if (gem.isCooldownEnabled && gem.maxCooldown > 0.05f)
+                    {
+                        liveIcd = gem.maxCooldown;
+                    }
+                    else if (key == "Gem_E_Reflex")
+                    {
+                        object icdObj = NativeExpressionEvaluator.ReadFieldPath(gem, "internalCooldownTime");
+                        if (icdObj is float && (float)icdObj > 0.05f) liveIcd = (float)icdObj;
+                    }
+                }
+                catch
+                {
+                }
+                p.InternalCooldownSeconds = liveIcd;
 
                 ExtractCooldown(gem, desc, q0, q1, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, epoch, hero, p);
                 ExtractModifier(gem, desc, q0, q1, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, epoch, hero, p);
                 ExtractProc(gem, desc, q0, q1, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, p);
-                ExtractSupport(gem, desc, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, p);
+                ExtractSupport(gem, desc, q0, q1, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, p);
             }
             else
             {
@@ -163,7 +221,8 @@ namespace ShapeOfDreamsSkillControl
                 && !p.CurFlatBonus.HasValue
                 && !p.IsBurstChargeOnly
                 && !p.CurHealValue.HasValue
-                && !p.CurShieldValue.HasValue)
+                && !p.CurShieldValue.HasValue
+                && !p.CurBuffValue.HasValue)
             {
                 ScanFallbackScalingFields(gem, key, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, p);
             }
@@ -194,8 +253,10 @@ namespace ShapeOfDreamsSkillControl
                 case GemCooldownKind.SkillHaste:
                     if (ReadFieldPair(gem, null, desc.CooldownField, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, out a, out b))
                     {
-                        p.OldCdFactor = 1f / Math.Max(0.05f, 1f + a * 0.01f);
-                        p.NewCdFactor = 1f / Math.Max(0.05f, 1f + b * 0.01f);
+                        // Gem_L_Paranoia grants skillHaste for 6s after taking damage (uptime-weighted like Se_Gem_R_Panic).
+                        float uptime = desc.IsUptimeWeightedHaste ? DefaultParanoiaUptime : 1f;
+                        p.OldCdFactor = 1f / Math.Max(0.05f, 1f + a * uptime * 0.01f);
+                        p.NewCdFactor = 1f / Math.Max(0.05f, 1f + b * uptime * 0.01f);
                     }
                     return;
 
@@ -275,7 +336,130 @@ namespace ShapeOfDreamsSkillControl
                         p.NewCdFactor = 1f / Math.Max(0.05f, 1f + b * DefaultPanicUptime * 0.01f);
                     }
                     return;
+
+                case GemCooldownKind.FlatRefundOnEvent:
+                    ExtractFlatRefundCooldown(gem, desc, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, epoch, p);
+                    return;
             }
+        }
+
+        private static void ExtractFlatRefundCooldown(
+            Gem gem,
+            GemDescriptor desc,
+            int l0,
+            int l1,
+            FinalStats curStats,
+            FinalStats nextStats,
+            float curBonusHp,
+            float nextBonusHp,
+            PlayerEpochSnapshot epoch,
+            GemUpgradeProfile p)
+        {
+            float a, b;
+            bool ok = !string.IsNullOrEmpty(desc.CooldownCompanionType)
+                ? ReadFieldPair(null, desc.CooldownCompanionType, desc.CooldownField, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, out a, out b)
+                : ReadFieldPair(gem, null, desc.CooldownField, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, out a, out b);
+            if (!ok) return;
+
+            if (desc.GemTypeName == "Gem_R_Epiphany")
+            {
+                // IL verified (Gem_R_Epiphany::get_refundCooldownRatio / OnCastComplete):
+                // refundCooldownRatio = 1 - 1/(1 + GetValue(refundAmount)) -> remaining fraction = 1/(1 + r),
+                // ONLY applies when bound skill.type == SkillType.Ultimate!
+                p.UltimateOnlyCdr = true;
+                if (gem.skill != null && gem.skill.type != SkillType.Ultimate)
+                {
+                    return;
+                }
+                p.OldCdFactor = 1f / Math.Max(0.05f, 1f + Math.Max(0f, a));
+                p.NewCdFactor = 1f / Math.Max(0.05f, 1f + Math.Max(0f, b));
+                return;
+            }
+
+            if (desc.GemTypeName == "Gem_R_Flow")
+            {
+                // IL verified (Gem_R_Flow::OnOwnerDealDamage):
+                // On any Light damage, refunds reduceRatio * procCoeff * (isUlt ? ultRatio(0.4) : 1f).
+                float ultRatio = 0.4f;
+                object urObj = NativeExpressionEvaluator.ReadFieldPath(gem, "ultRatio");
+                if (urObj is float && (float)urObj > 0.01f) ultRatio = (float)urObj;
+                bool isUlt = gem.skill != null && gem.skill.type == SkillType.Ultimate;
+                float mult = isUlt ? ultRatio : 1f;
+                p.OldCdFactor = 1f / Math.Max(0.05f, 1f + Math.Max(0f, a) * mult * DefaultFlowLightEventsPerCycle);
+                p.NewCdFactor = 1f / Math.Max(0.05f, 1f + Math.Max(0f, b) * mult * DefaultFlowLightEventsPerCycle);
+                return;
+            }
+
+            if (desc.GemTypeName == "Gem_E_Obsidian")
+            {
+                // IL verified (Se_Gem_E_Obsidian_EmpowerAttack): once per cast, empowered attack refunds reducedCooldown flat seconds.
+                float baseCd = 6f;
+                if (gem.skill != null && gem.skill.type != SkillType.Ultimate)
+                {
+                    float readCd = PredictionEngine.GetSkillCooldownOnLevel(gem.skill, Math.Max(1, gem.skill.level));
+                    if (readCd > 0.25f) baseCd = readCd;
+                }
+                float r0 = Math.Max(0f, a) / baseCd;
+                float r1 = Math.Max(0f, b) / baseCd;
+                float f0 = r0 < 0.85f ? (1f - r0) : (0.15f / (1f + (r0 - 0.85f)));
+                float f1 = r1 < 0.85f ? (1f - r1) : (0.15f / (1f + (r1 - 0.85f)));
+                p.OldCdFactor = Math.Max(0.05f, f0);
+                p.NewCdFactor = Math.Max(0.05f, f1);
+                return;
+            }
+
+            if (desc.GemTypeName == "Gem_E_Fangs")
+            {
+                // IL verified (Gem_E_Fangs::EntityEventOnAttackHit): on crit basic attack, refunds cooldownReductionOnCrit flat seconds.
+                // Continuous rate: cooldown decays at (1 + lambda * r) sec/sec => T_eff / C = 1 / (1 + lambda * r).
+                float baRate0 = EstimateBasicAttackRate(epoch, curStats);
+                float asRatio = (curStats.attackSpeedMultiplier > 0.01f && nextStats.attackSpeedMultiplier > 0.01f)
+                    ? (nextStats.attackSpeedMultiplier / curStats.attackSpeedMultiplier)
+                    : 1f;
+                float crit0 = Math.Max(0.25f, Math.Min(1f, curStats.critChance));
+                float crit1 = Math.Max(0.25f, Math.Min(1f, nextStats.critChance));
+                float lambda0 = baRate0 * crit0;
+                float lambda1 = baRate0 * asRatio * crit1;
+                p.OldCdFactor = 1f / Math.Max(0.05f, 1f + Math.Max(0f, a) * lambda0);
+                p.NewCdFactor = 1f / Math.Max(0.05f, 1f + Math.Max(0f, b) * lambda1);
+                return;
+            }
+
+            if (desc.GemTypeName == "Gem_R_Momentum")
+            {
+                // IL verified (Gem_R_Momentum::ReduceCooldown): on attack-effect triggered, refunds reductionAmount * strength flat seconds.
+                float baRate0 = EstimateBasicAttackRate(epoch, curStats);
+                float asRatio = (curStats.attackSpeedMultiplier > 0.01f && nextStats.attackSpeedMultiplier > 0.01f)
+                    ? (nextStats.attackSpeedMultiplier / curStats.attackSpeedMultiplier)
+                    : 1f;
+                p.OldCdFactor = 1f / Math.Max(0.05f, 1f + Math.Max(0f, a) * baRate0);
+                p.NewCdFactor = 1f / Math.Max(0.05f, 1f + Math.Max(0f, b) * baRate0 * asRatio);
+                return;
+            }
+
+            if (desc.GemTypeName == "Gem_E_Metal")
+            {
+                // IL verified (Gem_E_Metal::KillCallback): on enemy kill, refunds cooldownReduction flat seconds.
+                p.OldCdFactor = 1f / Math.Max(0.05f, 1f + Math.Max(0f, a) * DefaultMetalKillsPerSecond);
+                p.NewCdFactor = 1f / Math.Max(0.05f, 1f + Math.Max(0f, b) * DefaultMetalKillsPerSecond);
+                return;
+            }
+        }
+
+        private static float EstimateBasicAttackRate(PlayerEpochSnapshot epoch, FinalStats stats)
+        {
+            if (epoch != null && epoch.Slots != null)
+            {
+                SlotEpochStats ba;
+                if (epoch.Slots.TryGetValue(SkillSlotIds.BasicAttack, out ba) && ba != null && ba.DirectHits >= 3)
+                {
+                    float sec = ba.EffectiveSlotSeconds(Math.Max(1f, epoch.ActiveCombatSeconds));
+                    float rate = ba.DirectHits / sec;
+                    if (rate >= 0.3f && rate <= 12f) return rate;
+                }
+            }
+            float atkSpd = stats.attackSpeedMultiplier > 0.1f ? stats.attackSpeedMultiplier : 1f;
+            return 1.2f * atkSpd;
         }
 
         private static void ExtractModifier(
@@ -306,10 +490,11 @@ namespace ShapeOfDreamsSkillControl
                     }
                     if (!string.IsNullOrEmpty(desc.ModifierSecondaryField))
                     {
-                        float la;
-                        if (NativeExpressionEvaluator.TryReadField(gem, null, desc.ModifierSecondaryField, l0, curStats, curBonusHp, out la))
+                        float la0, la1;
+                        if (ReadFieldPair(gem, null, desc.ModifierSecondaryField, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, out la0, out la1))
                         {
-                            p.LightAmpOverride = la;
+                            p.LightAmpOverride = la0;
+                            p.LightAmpOverrideNext = la1;
                         }
                     }
                     return;
@@ -529,13 +714,24 @@ namespace ShapeOfDreamsSkillControl
                 {
                     if (desc.GemTypeName == "Gem_C_Charcoal")
                     {
-                        // Charcoal picks fireDamage when bound skill is Fire, otherwise normalDamage
-                        int elem = gem.skill != null ? ColdStartSolver.InferElementFromTags((int)gem.skill.tags) : -1;
-                        if (elem == GemRegistry.ElementFire)
+                        // Charcoal picks fireDamage when bound skill is Fire (incl. multi-element St_R_Smite), otherwise normalDamage
+                        bool isFire = gem.skill != null && ColdStartSolver.TagsMatchElement((int)gem.skill.tags, GemRegistry.ElementFire);
+                        if (isFire)
                         {
                             a = a2;
                             b = b2;
                         }
+                    }
+                    else if (desc.GemTypeName == "Gem_R_Wound")
+                    {
+                        // IL verified (Se_Gem_R_Wound_Wounded::OwnerAttacked): explodeStage=3 deals (explodeStage-1)=2x hitDamage + 1x explodeDamage.
+                        int explodeStage = 3;
+                        object prefab = NativeExpressionEvaluator.GetResourcePrefab("Se_Gem_R_Wound_Wounded");
+                        object stObj = prefab != null ? NativeExpressionEvaluator.ReadFieldPath(prefab, "explodeStage") : null;
+                        if (stObj is int && (int)stObj >= 2) explodeStage = (int)stObj;
+                        int hitRepeats = Math.Max(1, explodeStage - 1);
+                        a = a * hitRepeats + a2;
+                        b = b * hitRepeats + b2;
                     }
                     else
                     {
@@ -545,13 +741,24 @@ namespace ShapeOfDreamsSkillControl
                 }
             }
 
-            // Optional quality-scaling hit count / fire rate on Gem (Blade.baseCount, Scorched.maxCount, SolarEye.totalStack, Thunder.maxCharge, Insight.maxHitCount, Spiral.shootSpeed)
+            // Optional quality-scaling hit count / fire rate on Gem (Blade.baseCount, Scorched.maxCount, Thunder.maxCharge, Insight.maxHitCount, Spiral.shootSpeed)
             if (!string.IsNullOrEmpty(desc.ProcCountFieldOnGem))
             {
                 float c0, c1;
                 if (ReadFieldPair(gem, null, desc.ProcCountFieldOnGem, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, out c0, out c1)
                     && c0 > 0.001f && c1 > 0.001f)
                 {
+                    if (desc.GemTypeName == "Gem_R_Spiral")
+                    {
+                        // IL verified (Gem_R_Spiral::ActiveLogicUpdate): shootSpeed clamped to maxShootSpeed.
+                        object maxObj = NativeExpressionEvaluator.ReadFieldPath(gem, "maxShootSpeed");
+                        if (maxObj is float && (float)maxObj > 0.001f)
+                        {
+                            float maxSpd = (float)maxObj;
+                            if (c0 > maxSpd) c0 = maxSpd;
+                            if (c1 > maxSpd) c1 = maxSpd;
+                        }
+                    }
                     a *= c0;
                     b *= c1;
                     p.ProcCountRatio *= (c1 / c0);
@@ -593,6 +800,8 @@ namespace ShapeOfDreamsSkillControl
         private static void ExtractSupport(
             Gem gem,
             GemDescriptor desc,
+            int q0,
+            int q1,
             int l0,
             int l1,
             FinalStats curStats,
@@ -609,6 +818,13 @@ namespace ShapeOfDreamsSkillControl
                     : ReadFieldPair(gem, null, desc.HealField, l0, l1, curStats, nextStats, curBonusHp, nextBonusHp, out a, out b);
                 if (ok)
                 {
+                    if (desc.GemTypeName == "Gem_U_SoulPrison")
+                    {
+                        // IL verified (Se_Gem_U_SoulPrison_DeathInterrupt::<OnCreate>b__3_1):
+                        // Heal(healPerQuality).ApplyRawMultiplier(gem.quality)
+                        a *= Math.Max(1, q0);
+                        b *= Math.Max(1, q1);
+                    }
                     p.CurHealValue = a;
                     p.NextHealValue = b;
                 }
@@ -624,6 +840,13 @@ namespace ShapeOfDreamsSkillControl
                     p.CurShieldValue = a;
                     p.NextShieldValue = b;
                 }
+            }
+
+            if (desc.ScalesWithAbyssChance)
+            {
+                // IL verified (Gem_R_Abyss::get_atkEffectChance): 1 - 1 / (1 + quality * 0.0075f)
+                p.CurBuffValue = 1f - 1f / (1f + q0 * 0.0075f);
+                p.NextBuffValue = 1f - 1f / (1f + q1 * 0.0075f);
             }
         }
 

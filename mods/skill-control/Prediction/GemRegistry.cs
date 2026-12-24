@@ -74,6 +74,21 @@ namespace ShapeOfDreamsSkillControl
         public bool IsConditionalMod;
         public bool HasQualityScalingStats;
 
+        /// <summary>True when the essence's damage/taken-damage modifier hooks owner globally rather than bound skill only (Apathy, Flexibility).</summary>
+        public bool IsGlobalModifier;
+        /// <summary>True when the essence's proc triggers globally (take-dmg, take-heal, periodic, basic-attack) rather than on bound skill hits/casts.</summary>
+        public bool IsGlobalProc;
+        /// <summary>True when the essence's proc scales with Basic Attack cadence / Attack Speed (Embertail, Fangs, Crimson, Shock).</summary>
+        public bool IsBasicAttackProc;
+        /// <summary>True when the essence's slot-local proc triggers on skill cast rather than on each damage hit.</summary>
+        public bool TriggersOnCast;
+        /// <summary>True when InternalCooldownSeconds applies only to the heal hook, not the damage proc (GlacialCore).</summary>
+        public bool HealOnlyInternalCooldown;
+        /// <summary>True when SkillHaste is conditional/duration-limited (e.g. Paranoia 6s after taking damage) rather than 100% permanent.</summary>
+        public bool IsUptimeWeightedHaste;
+        /// <summary>True when the essence scales with Gem_R_Abyss's hyperbolic attack-effect chance 1 - 1/(1 + quality * 0.0075f).</summary>
+        public bool ScalesWithAbyssChance;
+
         /// <summary>-1 none, 0 Fire, 1 Cold, 2 Light, 3 Dark, -2 Invert.</summary>
         public int ConvertElement;
         /// <summary>-1 none, 0 Fire, 1 Cold, 2 Light, 3 Dark.</summary>
@@ -346,14 +361,17 @@ namespace ShapeOfDreamsSkillControl
             d.HealPrefabType = "Se_Gem_Regeneration";
             d.HealField = "healPerTick";
 
-            // 11. Gem_C_Responsibility: OnCastCompleteBeforePrepare -> totalDamage
+            // 11. Gem_C_Responsibility: OnCastCompleteBeforePrepare (8s ICD) -> totalDamage
             d = Reg("Gem_C_Responsibility", GemEffectScope.SlotLocal);
             d.ProcDamageField = "totalDamage";
+            d.InternalCooldownSeconds = 8f;
+            d.TriggersOnCast = true;
 
             // 12. Gem_C_Sharp: OnCastComplete -> Ai_Gem_C_Sharp_Arrow[arrowDamage]
             d = Reg("Gem_C_Sharp", GemEffectScope.SlotLocal);
             d.ProcPrefabType = "Ai_Gem_C_Sharp_Arrow";
             d.ProcDamageField = "arrowDamage";
+            d.TriggersOnCast = true;
 
             // 13. Gem_C_Shatter: Every 8s empowered cast -> dmgAmp (dmgAmpLight on Light)
             d = Reg("Gem_C_Shatter", GemEffectScope.SlotLocal);
@@ -385,11 +403,13 @@ namespace ShapeOfDreamsSkillControl
             d.IsConditionalMod = true;
             d.ProcPrefabType = "Ai_Gem_C_Vengence_Projectile";
             d.ProcDamageField = "damage";
+            d.IsGlobalProc = true;
 
             // 17. Gem_C_Void: OnCastComplete -> Ai_Gem_C_Void_Explosion[damage]
             d = Reg("Gem_C_Void", GemEffectScope.SlotLocal);
             d.ProcPrefabType = "Ai_Gem_C_Void_Explosion";
             d.ProcDamageField = "damage";
+            d.TriggersOnCast = true;
 
             // 18. Gem_C_Wind: OnCastComplete -> Se_Gem_C_Wind[hasteAmount]
             d = Reg("Gem_C_Wind", GemEffectScope.SlotLocal);
@@ -404,12 +424,14 @@ namespace ShapeOfDreamsSkillControl
             d.ProcDamageField = "dmgFactor";
             d.BuffPrefabType = "Se_E_Aftershock_Armor";
             d.BuffField = "armorPerHit";
+            d.TriggersOnCast = true;
 
-            // 20. Gem_E_Apathy: HYBRID (global -25% damage + bound skill Cold hit -> Se_Gem_E_Apathy_Armor[addedArmorAmount])
+            // 20. Gem_E_Apathy: HYBRID (global -25% damage on owner.dealtDamageProcessor + bound skill Cold hit -> Se_Gem_E_Apathy_Armor[addedArmorAmount])
             d = Reg("Gem_E_Apathy", GemEffectScope.Hybrid);
             d.ModifierKind = GemModifierKind.Reduction;
             d.ModifierField = "reducedDamageRatio";
             d.IsReductionMod = true;
+            d.IsGlobalModifier = true;
             d.SynergyElement = ElementCold;
             d.BuffPrefabType = "Se_Gem_E_Apathy_Armor";
             d.BuffField = "addedArmorAmount";
@@ -433,6 +455,8 @@ namespace ShapeOfDreamsSkillControl
             d.HealPrefabType = "Ai_Gem_E_Crimson";
             d.HealField = "healPerHit";
             d.SynergyElement = ElementDark;
+            d.IsGlobalProc = true;
+            d.IsBasicAttackProc = true;
 
             // 24. Gem_E_Direness: OnEquipSkill missing-HP cooldown reduction up to maxReducedRatio at 50% HP
             d = Reg("Gem_E_Direness", GemEffectScope.SlotLocal);
@@ -452,28 +476,34 @@ namespace ShapeOfDreamsSkillControl
             d.RequiresCdr = true;
             d.ProcPrefabType = "Ai_Gem_E_Fangs_Projectile";
             d.ProcDamageField = "damage";
+            d.IsGlobalProc = true;
+            d.IsBasicAttackProc = true;
 
-            // 27. Gem_E_Fever: OnDealDamage -> Se_Gem_E_Fever_LivingBomb -> Ai_Gem_E_Fever_Explosion[dmgFactor]
+            // 27. Gem_E_Fever: OnDealDamage (Fire-gated) -> Se_Gem_E_Fever_LivingBomb -> Ai_Gem_E_Fever_Explosion[dmgFactor]
             d = Reg("Gem_E_Fever", GemEffectScope.SlotLocal);
             d.ProcPrefabType = "Ai_Gem_E_Fever_Explosion";
             d.ProcDamageField = "dmgFactor";
+            d.SynergyElement = ElementFire;
 
-            // 28. Gem_E_Flexibility: Slot-dependent (requires bound skill full charges to stagger taken damage by dmgDivideAmount)
+            // 28. Gem_E_Flexibility: Slot-dependent (global takenDamageProcessor requires bound skill on CD to stagger taken damage by dmgDivideAmount)
             d = Reg("Gem_E_Flexibility", GemEffectScope.SlotLocal);
             d.BuffField = "dmgDivideAmount";
+            d.IsGlobalModifier = true;
 
             // 29. Gem_E_Insensitivity: OnCastComplete -> Ai_Gem_E_Insensitivity_Bomb[dmgFactor]
             d = Reg("Gem_E_Insensitivity", GemEffectScope.SlotLocal);
             d.ProcPrefabType = "Ai_Gem_E_Insensitivity_Bomb";
             d.ProcDamageField = "dmgFactor";
+            d.TriggersOnCast = true;
 
-            // 30. Gem_E_Insight: OnDealDamage -> Ai_Gem_E_Insight_Damage[damage] (maxHitCount) + Se_Gem_E_Insight_Buff[gainedAbilityHaste]
+            // 30. Gem_E_Insight: OnDealDamage (3s ICD) -> Ai_Gem_E_Insight_Damage[damage] (maxHitCount) + Se_Gem_E_Insight_Buff[gainedAbilityHaste]
             d = Reg("Gem_E_Insight", GemEffectScope.SlotLocal);
             d.ProcPrefabType = "Ai_Gem_E_Insight_Damage";
             d.ProcDamageField = "damage";
             d.ProcCountFieldOnGem = "maxHitCount";
             d.BuffPrefabType = "Se_Gem_E_Insight_Buff";
             d.BuffField = "gainedAbilityHaste";
+            d.InternalCooldownSeconds = 3f;
 
             // 31. Gem_E_Inversion: OnEquipSkill cooldownMultiplier = 1f + cooldownAmp (INCREASES CD!) + dmgAmp + element invert
             d = Reg("Gem_E_Inversion", GemEffectScope.SlotLocal);
@@ -505,6 +535,7 @@ namespace ShapeOfDreamsSkillControl
             d.CooldownCompanionType = "Se_Gem_E_Obsidian_EmpowerAttack";
             d.CooldownField = "reducedCooldown";
             d.RequiresCdr = true;
+            d.TriggersOnCast = true;
 
             // 35. Gem_E_Omega: Finality — stacks while bound skill off CD up to maxChargeCount, empowers cast by maxChargeAmount
             d = Reg("Gem_E_Omega", GemEffectScope.SlotLocal);
@@ -513,10 +544,10 @@ namespace ShapeOfDreamsSkillControl
             d.ModifierSecondaryField = "maxChargeCount";
             d.IsConditionalMod = true;
 
-            // 36. Gem_E_Opportunity: OnCastComplete reduces OTHER skills' cooldown by reductionAmount
+            // 36. Gem_E_Opportunity: OnCastComplete (8s ICD) reduces Dodge (HeroSkill.Movement) cooldown by reductionAmount (0 bound-skill CDR)
             d = Reg("Gem_E_Opportunity", GemEffectScope.SlotLocal);
-            d.CooldownKind = GemCooldownKind.FlatRefundOnEvent;
-            d.CooldownField = "reductionAmount";
+            d.BuffField = "reductionAmount";
+            d.InternalCooldownSeconds = 8f;
 
             // 37. Gem_E_OurStory_Completed: GLOBAL (+statPercentage% AD/AP & dodgeEffectAmp)
             d = Reg("Gem_E_OurStory_Completed", GemEffectScope.Global);
@@ -545,23 +576,27 @@ namespace ShapeOfDreamsSkillControl
             d.BuffPrefabType = "Ai_Gem_E_Predation_Pickup";
             d.BuffField = "addedHealth";
 
-            // 42. Gem_E_Protection: OnCastComplete -> Se_Gem_E_Protection[armorAmount, armorDuration]
+            // 42. Gem_E_Protection: OnCastComplete (5s ICD) -> Se_Gem_E_Protection[armorAmount, armorDuration]
             d = Reg("Gem_E_Protection", GemEffectScope.SlotLocal);
             d.BuffPrefabType = "Se_Gem_E_Protection";
             d.BuffField = "armorAmount";
+            d.InternalCooldownSeconds = 5f;
 
-            // 43. Gem_E_Reflex: GLOBAL (on-take-damage Ai_Gem_E_Reflex_IceJet[dmgFactor] + Se_Gem_E_Reflex_ArmorBonus[armorFlatAmount])
+            // 43. Gem_E_Reflex: GLOBAL (on-take-damage 0.4s ICD Ai_Gem_E_Reflex_IceJet[dmgFactor] + Se_Gem_E_Reflex_ArmorBonus[armorFlatAmount])
             d = Reg("Gem_E_Reflex", GemEffectScope.Global);
             d.ProcPrefabType = "Ai_Gem_E_Reflex_IceJet";
             d.ProcDamageField = "dmgFactor";
             d.BuffPrefabType = "Se_Gem_E_Reflex_ArmorBonus";
             d.BuffField = "armorFlatAmount";
+            d.InternalCooldownSeconds = 0.4f;
+            d.IsGlobalProc = true;
 
             // 44. Gem_E_Thunder: HYBRID (global any-skill-cast charges up to maxCharge -> released on bound skill cast via Ai_Gem_E_Thunder[damage])
             d = Reg("Gem_E_Thunder", GemEffectScope.Hybrid);
             d.ProcPrefabType = "Ai_Gem_E_Thunder";
             d.ProcDamageField = "damage";
             d.ProcCountFieldOnGem = "maxCharge";
+            d.TriggersOnCast = true;
 
             // 45. Gem_E_Twilight: HYBRID (global basic attacks -> Dark + bound skill consumes 3+ Dark stacks for dmgPerStack & healPerStack)
             d = Reg("Gem_E_Twilight", GemEffectScope.Hybrid);
@@ -613,6 +648,8 @@ namespace ShapeOfDreamsSkillControl
             d.ProcPrefabType = "Ai_Gem_L_Embertail_Projectile";
             d.ProcDamageField = "damage";
             d.SynergyElement = ElementFire;
+            d.IsGlobalProc = true;
+            d.IsBasicAttackProc = true;
 
             // 53. Gem_L_HeartOfGold: Slot-local (bound skill cast spends 3% gold -> ampPerHundredGold * (gold/100))
             d = Reg("Gem_L_HeartOfGold", GemEffectScope.SlotLocal);
@@ -632,28 +669,33 @@ namespace ShapeOfDreamsSkillControl
             d = Reg("Gem_L_MetalCrystal", GemEffectScope.Global);
             d.BuffField = "healthBonusPercentage";
 
-            // 57. Gem_L_Paranoia: HYBRID (global take-dmg trigger -> grants bound skill skillHaste & auto-casts bound skill)
+            // 57. Gem_L_Paranoia: HYBRID (global take-dmg trigger -> grants bound skill skillHaste for 6s & auto-casts bound skill)
             d = Reg("Gem_L_Paranoia", GemEffectScope.Hybrid);
             d.CooldownKind = GemCooldownKind.SkillHaste;
             d.CooldownField = "skillHaste";
             d.RequiresCdr = true;
+            d.IsUptimeWeightedHaste = true;
 
             // 58. Gem_L_Perfect: GLOBAL (6 quality-scaling permanent stats)
             d = Reg("Gem_L_Perfect", GemEffectScope.Global);
             d.HasQualityScalingStats = true;
 
-            // 59. Gem_L_PureWhite: OnCastCompleteBeforePrepare -> Ai_Gem_L_PureWhite_Projectile[damageMultiplier] (SetAmountOrigin)
+            // 59. Gem_L_PureWhite: OnCastCompleteBeforePrepare (10s ICD) -> Ai_Gem_L_PureWhite_Projectile[damageMultiplier] (SetAmountOrigin, 3 + Light stacks)
             d = Reg("Gem_L_PureWhite", GemEffectScope.SlotLocal);
             d.ProcPrefabType = "Ai_Gem_L_PureWhite_Projectile";
             d.ProcDamageField = "damageMultiplier";
             d.IsAmountChain = true;
+            d.SynergyElement = ElementLight;
+            d.InternalCooldownSeconds = 10f;
+            d.TriggersOnCast = true;
 
-            // 60. Gem_L_SolarEye: OnCastComplete -> Ai_Gem_L_SolarEye[dmgFactor] (totalStack)
-            d = Reg("Gem_L_SolarEye", GemEffectScope.SlotLocal);
+            // 60. Gem_L_SolarEye: HYBRID (global +100% Fire DoT via statBonus + OnCastComplete 20s ICD -> Ai_Gem_L_SolarEye[dmgFactor])
+            d = Reg("Gem_L_SolarEye", GemEffectScope.Hybrid);
             d.ProcPrefabType = "Ai_Gem_L_SolarEye";
             d.ProcDamageField = "dmgFactor";
-            d.ProcCountFieldOnGem = "totalStack";
             d.SynergyElement = ElementFire;
+            d.InternalCooldownSeconds = 20f;
+            d.TriggersOnCast = true;
 
             // 61. Gem_L_Supersymmetry: GLOBAL (MaxHP=1, shieldHpRatio shield, castDamageHpRatio self-shield cost)
             d = Reg("Gem_L_Supersymmetry", GemEffectScope.Global);
@@ -665,13 +707,16 @@ namespace ShapeOfDreamsSkillControl
             d.ProcDamageField = "damage";
             d.ShieldPrefabType = "Ai_Gem_L_SuppressedArcanum";
             d.ShieldField = "shieldAmount";
+            d.TriggersOnCast = true;
 
             // ================= RARE (37) =================
 
-            // 63. Gem_R_Abyss: OnEquipSkill Dark conversion + OnDealDamage attack-effect proc on 3+ Dark stacks
+            // 63. Gem_R_Abyss: OnEquipSkill Dark conversion + OnDealDamage attack-effect proc on 3+ Dark stacks (chance = 1 - 1/(1 + q*0.0075))
             d = Reg("Gem_R_Abyss", GemEffectScope.SlotLocal);
             d.ConvertElement = ElementDark;
             d.SynergyElement = ElementDark;
+            d.BuffField = "atkEffectChance";
+            d.ScalesWithAbyssChance = true;
 
             // 64. Gem_R_Accuracy: OnDealDamage distant enemy -> Ai_Gem_R_Accuracy_Projectile[damageRatio] (OnEquipGem is range FX only)
             d = Reg("Gem_R_Accuracy", GemEffectScope.SlotLocal);
@@ -680,9 +725,9 @@ namespace ShapeOfDreamsSkillControl
             d.IsAmountChain = true;
             d.IsOtherTarget = false;
 
-            // 65. Gem_R_Adventure: Slot-dependent (upgrades sibling gems in the SAME skill slot on room load + gold)
+            // 65. Gem_R_Adventure: Slot-dependent (upgrades sibling gems in the SAME skill slot on room load + quality-scaling goldAmount)
             d = Reg("Gem_R_Adventure", GemEffectScope.SlotLocal);
-            d.BuffField = "upgradeGemAmount";
+            d.BuffField = "goldAmount";
 
             // 66. Gem_R_Blade: OnDealDamage (2s per-enemy CD) -> Ai_Gem_R_Blade[dmgFactor] x baseCount
             d = Reg("Gem_R_Blade", GemEffectScope.SlotLocal);
@@ -703,10 +748,12 @@ namespace ShapeOfDreamsSkillControl
             d.HealField = "healMaxHpRatio";
             d.InternalCooldownSeconds = 4f;
 
-            // 69. Gem_R_Celestial: OnCastCompleteBeforePrepare -> Ai_Gem_R_Celestial[starDamage]
+            // 69. Gem_R_Celestial: OnCastCompleteBeforePrepare (8s ICD) -> Ai_Gem_R_Celestial[starDamage]
             d = Reg("Gem_R_Celestial", GemEffectScope.SlotLocal);
             d.ProcPrefabType = "Ai_Gem_R_Celestial";
             d.ProcDamageField = "starDamage";
+            d.InternalCooldownSeconds = 8f;
+            d.TriggersOnCast = true;
 
             // 70. Gem_R_Composure: OnCastComplete -> Se_R_Composure_Buff[critBonus]
             d = Reg("Gem_R_Composure", GemEffectScope.SlotLocal);
@@ -735,11 +782,13 @@ namespace ShapeOfDreamsSkillControl
             d = Reg("Gem_R_Dusk", GemEffectScope.SlotLocal);
             d.ProcPrefabType = "Ai_Gem_R_Dusk_Projectile";
             d.ProcDamageField = "damage";
+            d.TriggersOnCast = true;
 
             // 75. Gem_R_Epiphany: OnCastComplete -> Se_Gem_R_Epiphany_ApBuff[apEmpowerAmount] + Ultimate refundAmount (10s CD)
             d = Reg("Gem_R_Epiphany", GemEffectScope.SlotLocal);
             d.CooldownKind = GemCooldownKind.FlatRefundOnEvent;
             d.CooldownField = "refundAmount";
+            d.RequiresCdr = true;
             d.BuffPrefabType = "Se_Gem_R_Epiphany_ApBuff";
             d.BuffField = "apEmpowerAmount";
             d.InternalCooldownSeconds = 10f;
@@ -762,6 +811,7 @@ namespace ShapeOfDreamsSkillControl
             d.ProcPrefabType = "Ai_Gem_R_Glaciate";
             d.ProcDamageField = "damage";
             d.SynergyElement = ElementCold;
+            d.TriggersOnCast = true;
 
             // 79. Gem_R_Glass: HYBRID (global in-combat shield->heal healByShieldRatio + bound skill healAmpPerColdSkill)
             d = Reg("Gem_R_Glass", GemEffectScope.Hybrid);
@@ -772,6 +822,7 @@ namespace ShapeOfDreamsSkillControl
             d = Reg("Gem_R_Hedgehog", GemEffectScope.Hybrid);
             d.ProcPrefabType = "Se_Gem_R_Hedgehog_Aura";
             d.ProcDamageField = "dmgFactor";
+            d.TriggersOnCast = true;
 
             // 81. Gem_R_Insatiable: OnCastComplete -> Se_Gem_R_Insatiable[healAmount, bonusAttackDamagePercentage]
             d = Reg("Gem_R_Insatiable", GemEffectScope.SlotLocal);
@@ -780,13 +831,15 @@ namespace ShapeOfDreamsSkillControl
             d.BuffPrefabType = "Se_Gem_R_Insatiable";
             d.BuffField = "bonusAttackDamagePercentage";
 
-            // 82. Gem_R_Lava: OnCastCompleteBeforePrepare -> Ai_R_Lava_LavaField[dmgFactor] + Se_R_Lava_Debuff[fireDamageAmp]
+            // 82. Gem_R_Lava: OnCastCompleteBeforePrepare (4s ICD, Fire-gated) -> Ai_R_Lava_LavaField[dmgFactor] + Se_R_Lava_Debuff[fireDamageAmp]
             d = Reg("Gem_R_Lava", GemEffectScope.SlotLocal);
             d.ProcPrefabType = "Ai_R_Lava_LavaField";
             d.ProcDamageField = "dmgFactor";
             d.BuffPrefabType = "Se_R_Lava_Debuff";
             d.BuffField = "fireDamageAmp";
             d.SynergyElement = ElementFire;
+            d.InternalCooldownSeconds = 4f;
+            d.TriggersOnCast = true;
 
             // 83. Gem_R_Lightweight: OnEquipSkill skillHaste + -40% damageReduction
             d = Reg("Gem_R_Lightweight", GemEffectScope.SlotLocal);
@@ -821,13 +874,15 @@ namespace ShapeOfDreamsSkillControl
             d.BuffPrefabType = "Se_Gem_R_Panic";
             d.BuffField = "speedAmount";
 
-            // 88. Gem_R_Purity: OnCastComplete cleanses elemental stacks -> healPerElemental
+            // 88. Gem_R_Purity: OnCastComplete (4s ICD) cleanses elemental stacks -> healPerElemental
             d = Reg("Gem_R_Purity", GemEffectScope.SlotLocal);
             d.HealField = "healPerElemental";
+            d.InternalCooldownSeconds = 4f;
 
-            // 89. Gem_R_Rejuvenation: OnCastCompleteBeforePrepare -> conversionRatio heal over time
+            // 89. Gem_R_Rejuvenation: OnCastCompleteBeforePrepare (15s ICD) -> conversionRatio heal over time
             d = Reg("Gem_R_Rejuvenation", GemEffectScope.SlotLocal);
             d.HealField = "conversionRatio";
+            d.InternalCooldownSeconds = 15f;
 
             // 90. Gem_R_Ricochet: OnEquipSkill ricochets dmg/heal with ricochetChance (1 - 1/(1+q*0.01)) * Ai_Gem_R_Ricochet[ricochetRatio]
             d = Reg("Gem_R_Ricochet", GemEffectScope.SlotLocal);
@@ -848,12 +903,15 @@ namespace ShapeOfDreamsSkillControl
             d.ProcDamageField = "dmgFactor";
             d.ProcCountFieldOnGem = "maxCount";
             d.SynergyElement = ElementFire;
+            d.TriggersOnCast = true;
 
             // 93. Gem_R_Shock: GLOBAL (every 4th basic attack -> Ai_Gem_R_Shock_Lightning[chainDamage])
             d = Reg("Gem_R_Shock", GemEffectScope.Global);
             d.ProcPrefabType = "Ai_Gem_R_Shock_Lightning";
             d.ProcDamageField = "chainDamage";
             d.SynergyElement = ElementLight;
+            d.IsGlobalProc = true;
+            d.IsBasicAttackProc = true;
 
             // 94. Gem_R_Slippery: HYBRID (global +10% move speed + bound skill dmgPerMoveSpeedRatio * bonus move speed)
             d = Reg("Gem_R_Slippery", GemEffectScope.Hybrid);
@@ -866,6 +924,7 @@ namespace ShapeOfDreamsSkillControl
             d.ProcPrefabType = "Ai_Gem_R_Snow_Projectile";
             d.ProcDamageField = "damage";
             d.SynergyElement = ElementCold;
+            d.IsGlobalProc = true;
 
             // 96. Gem_R_Spiral: GLOBAL (ActiveLogicUpdate periodic fireballs Ai_Gem_R_Spiral_Fireball[damage] at shootSpeed)
             d = Reg("Gem_R_Spiral", GemEffectScope.Global);
@@ -873,11 +932,14 @@ namespace ShapeOfDreamsSkillControl
             d.ProcDamageField = "damage";
             d.ProcCountFieldOnGem = "shootSpeed";
             d.SynergyElement = ElementFire;
+            d.IsGlobalProc = true;
 
-            // 97. Gem_R_Stillness: OnCastCompleteBeforePrepare -> Ai_Gem_R_Stillness[damage]
+            // 97. Gem_R_Stillness: OnCastCompleteBeforePrepare (5s ICD) -> Ai_Gem_R_Stillness[damage]
             d = Reg("Gem_R_Stillness", GemEffectScope.SlotLocal);
             d.ProcPrefabType = "Ai_Gem_R_Stillness";
             d.ProcDamageField = "damage";
+            d.InternalCooldownSeconds = 5f;
+            d.TriggersOnCast = true;
 
             // 98. Gem_R_Wealth: OnEquipSkill killGold
             d = Reg("Gem_R_Wealth", GemEffectScope.SlotLocal);
@@ -904,6 +966,8 @@ namespace ShapeOfDreamsSkillControl
             d.ProcDamageField = "healToDamageRatio";
             d.SynergyElement = ElementCold;
             d.InternalCooldownSeconds = 5f;
+            d.IsGlobalProc = true;
+            d.HealOnlyInternalCooldown = true;
 
             // 102. Gem_U_GuidingCompass_Charged: GLOBAL (quest/rift utility)
             Reg("Gem_U_GuidingCompass_Charged", GemEffectScope.Global);
@@ -911,10 +975,12 @@ namespace ShapeOfDreamsSkillControl
             // 103. Gem_U_GuidingCompass_NotCharged: GLOBAL (charge tracker -> transforms into Charged)
             Reg("Gem_U_GuidingCompass_NotCharged", GemEffectScope.Global);
 
-            // 104. Gem_U_LastStarlight: OnCastComplete -> Ai_Gem_U_LastStarlight[tickDamage]
+            // 104. Gem_U_LastStarlight: OnCastComplete (15s ICD) -> Ai_Gem_U_LastStarlight[tickDamage]
             d = Reg("Gem_U_LastStarlight", GemEffectScope.SlotLocal);
             d.ProcPrefabType = "Ai_Gem_U_LastStarlight";
             d.ProcDamageField = "tickDamage";
+            d.InternalCooldownSeconds = 15f;
+            d.TriggersOnCast = true;
 
             // 105. Gem_U_SoulPrison: GLOBAL (death-interrupt save -> Se_Gem_U_SoulPrison_DeathInterrupt[healPerQuality, invulTime])
             d = Reg("Gem_U_SoulPrison", GemEffectScope.Global);

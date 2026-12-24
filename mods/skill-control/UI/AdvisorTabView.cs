@@ -181,7 +181,7 @@ namespace ShapeOfDreamsSkillControl
             UiFactory.SetButtonSelected(_advSortRoiBtn, byRoi);
         }
 
-        public void Refresh(bool force)
+        public bool Refresh(bool force)
         {
             DewPlayer player = DewPlayer.local;
             Hero hero = player != null ? player.hero : null;
@@ -191,7 +191,7 @@ namespace ShapeOfDreamsSkillControl
                 HidePools();
                 _advisorEmptyNote.gameObject.SetActive(true);
                 _advisorEmptyNote.text = Loc.T("进入对局后自动对全身记忆与精粹进行收益排名。", "Enter a run to rank all equipped skills & essences.");
-                return;
+                return false;
             }
 
             string pk = IdentityResolver.PlayerKey(player);
@@ -205,7 +205,7 @@ namespace ShapeOfDreamsSkillControl
                 + _mod.Config.AdvisorGemQualityStep + ":" + _mod.Config.AdvisorSortMode + ":" + Loc.CurrentLanguage();
             if (!force && string.Equals(key, _lastRenderKey, StringComparison.Ordinal))
             {
-                return;
+                return false;
             }
             _lastRenderKey = key;
 
@@ -218,7 +218,7 @@ namespace ShapeOfDreamsSkillControl
                 HidePools();
                 _advisorEmptyNote.gameObject.SetActive(true);
                 _advisorEmptyNote.text = Loc.T("当前没有可评估的已装备记忆或精粹。", "No equipped skills or essences available to rank.");
-                return;
+                return true;
             }
             _advisorEmptyNote.gameObject.SetActive(false);
 
@@ -427,7 +427,10 @@ namespace ShapeOfDreamsSkillControl
                 av.Bg.color = isBest ? new Color(0.11f, 0.125f, 0.145f, 0.96f) : (i % 2 == 0 ? UiTheme.SurfaceCard : UiTheme.SurfaceCardAlt);
                 av.Outline.enabled = isBest;
                 av.Rank.text = isBest ? "★ #1" : ("#" + (i + 1));
-                av.Rank.fontSize = isBest ? 15f : 13.5f;
+                float rankBaseSize = isBest ? 15f : 13.5f;
+                av.Rank.fontSize = rankBaseSize;
+                UiFontSizeTag rankTag = av.Rank.GetComponent<UiFontSizeTag>();
+                if (rankTag != null) rankTag.BaseSize = rankBaseSize;
                 av.Rank.color = isBest ? UiTheme.Gold : (i < 3 ? UiTheme.Accent : UiTheme.TextMuted);
 
                 UiFactory.ApplyIcon(av.IconBorder, av.Icon, av.Glyph, UiIconCache.ResolveUpgrade(rec, hero));
@@ -479,6 +482,13 @@ namespace ShapeOfDreamsSkillControl
             }
             if (!calHeaderShown) _advCalHeader.gameObject.SetActive(false);
             if (!coldHeaderShown) _advColdHeader.gameObject.SetActive(false);
+
+            // Ensure newly pooled Advisor/Swap cards receive configured font scale even when revisionChanged == false.
+            if (_content != null && Math.Abs(_mod.Config.DetailWindowFontSize - 14f) > 0.1f)
+            {
+                UiFactory.ApplyFontScale(_content.gameObject, _mod.Config.DetailWindowFontSize);
+            }
+            return true;
         }
 
         private void HidePools()
@@ -517,7 +527,14 @@ namespace ShapeOfDreamsSkillControl
             }
             if (rep.CooldownChange != null && rep.CooldownChange.HasChange)
             {
-                parts.Add(string.Format("CD {0:0.##}→{1:0.##}s", rep.CooldownChange.Current, rep.CooldownChange.Next));
+                if (rep.CooldownChange.Kind == MetricKind.Cooldown)
+                {
+                    parts.Add(string.Format("CD {0:0.##}→{1:0.##}s", rep.CooldownChange.Current, rep.CooldownChange.Next));
+                }
+                else
+                {
+                    parts.Add(string.Format("{0} {1:0.##}→{2:0.##}", rep.CooldownChange.Label, rep.CooldownChange.Current, rep.CooldownChange.Next));
+                }
             }
             if (rep.DustRoiPercentPer100.HasValue && rep.DreamDustCost > 0)
             {

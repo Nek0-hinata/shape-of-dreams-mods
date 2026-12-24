@@ -52,12 +52,43 @@ namespace ShapeOfDreamsSkillControl
             // so clients (where status.finalStatsProcessors is empty) and servers produce
             // exact incremental deltas with zero SyncVar mutation and zero phantom jumps.
             bool hasSupersymmetry;
-            FinalStats simCurrent = ComputeFinalStatsPure(hero, status, default(BonusStats), out hasSupersymmetry);
+            FinalStats simCurrent = ComputeFinalStatsPure(hero, status, default(BonusStats), 0, out hasSupersymmetry);
             bool hasSupersymmetryNext;
-            FinalStats simNext = ComputeFinalStatsPure(hero, status, delta, out hasSupersymmetryNext);
+            FinalStats simNext = ComputeFinalStatsPure(hero, status, delta, 0, out hasSupersymmetryNext);
 
             result.Next = ApplySimulatedDelta(result.Current, simCurrent, simNext, hasSupersymmetry || hasSupersymmetryNext);
-            result.NextBonusHealth = CalculateBonusHealth(result.Next.maxHealth, result.Next.maxHealthWithoutBonus, status.bonusStats + delta);
+            result.NextBonusHealth = GetEffectiveBonusHealth(status, result.Next, delta);
+            result.HasAnyStatChange = HasDifference(result.Current, result.Next)
+                || Math.Abs(result.NextBonusHealth - result.CurrentBonusHealth) > 0.05f;
+            return result;
+        }
+
+        /// <summary>
+        /// Projects the hero's FinalStats after gaining extraLevels hero levels (e.g. Corrupted Chaos MaxLevel immediate +1 level).
+        /// </summary>
+        public static ProjectedStats ProjectHeroLevelDelta(Hero hero, int extraLevels)
+        {
+            ProjectedStats result = new ProjectedStats();
+            if (hero == null || hero.Status == null) return result;
+
+            EntityStatus status = hero.Status;
+            result.Current = status.finalStats;
+            result.CurrentBonusHealth = GetEffectiveBonusHealth(status, result.Current);
+
+            if (extraLevels == 0)
+            {
+                result.Next = result.Current;
+                result.NextBonusHealth = result.CurrentBonusHealth;
+                return result;
+            }
+
+            bool hasSupersymmetry;
+            FinalStats simCurrent = ComputeFinalStatsPure(hero, status, default(BonusStats), 0, out hasSupersymmetry);
+            bool hasSupersymmetryNext;
+            FinalStats simNext = ComputeFinalStatsPure(hero, status, default(BonusStats), extraLevels, out hasSupersymmetryNext);
+
+            result.Next = ApplySimulatedDelta(result.Current, simCurrent, simNext, hasSupersymmetry || hasSupersymmetryNext);
+            result.NextBonusHealth = CalculateBonusHealth(result.Next.maxHealth, result.Next.maxHealthWithoutBonus, status.bonusStats);
             result.HasAnyStatChange = HasDifference(result.Current, result.Next)
                 || Math.Abs(result.NextBonusHealth - result.CurrentBonusHealth) > 0.05f;
             return result;
@@ -152,6 +183,19 @@ namespace ShapeOfDreamsSkillControl
             BonusStats delta = new BonusStats();
             if (gem == null) return delta;
 
+            // IL verified (Gem::OnEquipGem): applies serialized Gem.statBonus when Gem.enableStatBonus == true
+            // (used by Gem_L_Embertail & Gem_L_SolarEye for +100% Fire DoT fireEffectAmpFlat).
+            try
+            {
+                if (gem.enableStatBonus && gem.statBonus != null)
+                {
+                    delta = delta + gem.statBonus;
+                }
+            }
+            catch
+            {
+            }
+
             string key = gem.GetType().Name;
             EntityStatus status = hero != null ? hero.Status : null;
             FinalStats stats = status != null ? status.finalStats : default(FinalStats);
@@ -219,6 +263,27 @@ namespace ShapeOfDreamsSkillControl
                     delta.maxHealthPercentage += v;
                 }
             }
+            else if (key == "Gem_R_Slippery")
+            {
+                // IL verified (Se_Gem_R_Slippery::OnCreate): DoSpeed(moveSpeedBonus=10f) adds multiplicative totalSpeed.
+                float speedBonus = 10f;
+                float readSpeed;
+                if (NativeExpressionEvaluator.TryReadField(null, "Se_Gem_R_Slippery", "moveSpeedBonus", lvl, stats, bonusHp, out readSpeed) && readSpeed > 0.01f)
+                {
+                    speedBonus = readSpeed;
+                }
+                if (status != null)
+                {
+                    float mult = (100f + status.totalSpeed + speedBonus) / Math.Max(1f, 100f + status.totalSpeed);
+                    int lvlScale = Math.Max(0, status.level - 1);
+                    float curBaseMsPct = 100f + status.scalingStats.movementSpeedPercentage * lvlScale + status.bonusStats.movementSpeedPercentage;
+                    delta.movementSpeedPercentage += curBaseMsPct * (mult - 1f);
+                }
+                else
+                {
+                    delta.movementSpeedPercentage += speedBonus;
+                }
+            }
             return delta;
         }
 
@@ -252,6 +317,77 @@ namespace ShapeOfDreamsSkillControl
             return delta;
         }
 
+        /// <summary>
+        /// Exact IL-verified mapping from Se_Shrine_Chaos_StatBonus::AddCorruptedBonus to hero BonusStats delta.
+        /// Reads live values from prefab when available, falling back to Se_Shrine_Chaos_StatBonus::.ctor() defaults.
+        /// </summary>
+        public static BonusStats MapCorruptedChaosRewardToBonusStats(
+            CorruptedChaosRewardType rewardType,
+            Se_Shrine_Chaos_StatBonus prefab)
+        {
+            BonusStats delta = new BonusStats();
+            switch (rewardType)
+            {
+                case CorruptedChaosRewardType.CritChance:
+                    delta.critChanceFlat += prefab != null ? prefab.critChanceBonus : 0.2f;
+                    break;
+                case CorruptedChaosRewardType.FireAmp:
+                    delta.fireEffectAmpFlat += prefab != null ? prefab.fireAmpBonus : 0.3f;
+                    break;
+                case CorruptedChaosRewardType.ColdAmp:
+                    delta.coldEffectAmpFlat += prefab != null ? prefab.coldAmpBonus : 0.25f;
+                    break;
+                case CorruptedChaosRewardType.MovSpdSkillHaste:
+                    delta.movementSpeedPercentage += prefab != null ? prefab.speedPercentageBonus : 5f;
+                    delta.abilityHasteFlat += prefab != null ? prefab.abilHasteBonus : 5f;
+                    break;
+                case CorruptedChaosRewardType.AttackRange:
+                    delta.attackRangeFlat += prefab != null ? prefab.attackRangeBonus : 0.5f;
+                    break;
+                case CorruptedChaosRewardType.EveryFourAttackBonus:
+                    delta.everyFourAttackStartIndexFlat += prefab != null ? prefab.startIndexBonus : 1;
+                    break;
+            }
+            return delta;
+        }
+
+        public static BonusStats SubtractBonusStats(BonusStats a, BonusStats b)
+        {
+            BonusStats r = new BonusStats();
+            r.attackDamageFlat = a.attackDamageFlat - b.attackDamageFlat;
+            r.attackDamagePercentage = a.attackDamagePercentage - b.attackDamagePercentage;
+            r.abilityPowerFlat = a.abilityPowerFlat - b.abilityPowerFlat;
+            r.abilityPowerPercentage = a.abilityPowerPercentage - b.abilityPowerPercentage;
+            r.maxHealthFlat = a.maxHealthFlat - b.maxHealthFlat;
+            r.maxHealthPercentage = a.maxHealthPercentage - b.maxHealthPercentage;
+            r.maxManaFlat = a.maxManaFlat - b.maxManaFlat;
+            r.maxManaPercentage = a.maxManaPercentage - b.maxManaPercentage;
+            r.healthRegenFlat = a.healthRegenFlat - b.healthRegenFlat;
+            r.healthRegenPercentage = a.healthRegenPercentage - b.healthRegenPercentage;
+            r.manaRegenFlat = a.manaRegenFlat - b.manaRegenFlat;
+            r.manaRegenPercentage = a.manaRegenPercentage - b.manaRegenPercentage;
+            r.attackSpeedPercentage = a.attackSpeedPercentage - b.attackSpeedPercentage;
+            r.critAmpFlat = a.critAmpFlat - b.critAmpFlat;
+            r.critAmpPercentage = a.critAmpPercentage - b.critAmpPercentage;
+            r.critChanceFlat = a.critChanceFlat - b.critChanceFlat;
+            r.critChancePercentage = a.critChancePercentage - b.critChancePercentage;
+            r.abilityHasteFlat = a.abilityHasteFlat - b.abilityHasteFlat;
+            r.abilityHastePercentage = a.abilityHastePercentage - b.abilityHastePercentage;
+            r.tenacityFlat = a.tenacityFlat - b.tenacityFlat;
+            r.tenacityPercentage = a.tenacityPercentage - b.tenacityPercentage;
+            r.attackRangeFlat = a.attackRangeFlat - b.attackRangeFlat;
+            r.attackRangePercentage = a.attackRangePercentage - b.attackRangePercentage;
+            r.movementSpeedPercentage = a.movementSpeedPercentage - b.movementSpeedPercentage;
+            r.fireEffectAmpFlat = a.fireEffectAmpFlat - b.fireEffectAmpFlat;
+            r.coldEffectAmpFlat = a.coldEffectAmpFlat - b.coldEffectAmpFlat;
+            r.lightEffectAmpFlat = a.lightEffectAmpFlat - b.lightEffectAmpFlat;
+            r.darkEffectAmpFlat = a.darkEffectAmpFlat - b.darkEffectAmpFlat;
+            r.armorFlat = a.armorFlat - b.armorFlat;
+            r.armorPercentage = a.armorPercentage - b.armorPercentage;
+            r.everyFourAttackStartIndexFlat = a.everyFourAttackStartIndexFlat - b.everyFourAttackStartIndexFlat;
+            return r;
+        }
+
         private static float ReadGemRuntimeValue(PlayerEpochSnapshot epoch, Gem gem, string suffix, float fallback)
         {
             if (epoch == null || epoch.ServerRuntimeValues == null || gem == null) return fallback;
@@ -263,7 +399,8 @@ namespace ShapeOfDreamsSkillControl
 
         /// <summary>
         /// Computes effective bonus health matching EntityStatus.GetBonusHealth(),
-        /// preserving flat bonus HP even when Gem_L_Supersymmetry overrides maxHealth to 1.
+        /// preserving flat bonus HP under Gem_L_Supersymmetry (maxHealth == 1)
+        /// without ever leaking stale live status.bonusStats into projected stats.
         /// </summary>
         public static float GetEffectiveBonusHealth(EntityStatus status, FinalStats stats)
         {
@@ -271,7 +408,8 @@ namespace ShapeOfDreamsSkillControl
             {
                 try
                 {
-                    if (Math.Abs(stats.maxHealth - status.finalStats.maxHealth) < 0.5f)
+                    if (Math.Abs(stats.maxHealth - status.finalStats.maxHealth) < 0.5f
+                        && Math.Abs(stats.maxHealthWithoutBonus - status.finalStats.maxHealthWithoutBonus) < 0.5f)
                     {
                         return Math.Max(0f, status.GetBonusHealth());
                     }
@@ -279,9 +417,29 @@ namespace ShapeOfDreamsSkillControl
                 catch
                 {
                 }
+                // Whenever Supersymmetry is inactive (maxHealth > 1), F + M*(1 - 1/P) == M - B identically;
+                // NEVER call CalculateBonusHealth with stale status.bonusStats on projected stats!
+                if (stats.maxHealth > 1.01f)
+                {
+                    return Math.Max(0f, stats.maxHealth - stats.maxHealthWithoutBonus);
+                }
                 return CalculateBonusHealth(stats.maxHealth, stats.maxHealthWithoutBonus, status.bonusStats);
             }
             return Math.Max(0f, stats.maxHealth - stats.maxHealthWithoutBonus);
+        }
+
+        /// <summary>
+        /// Computes projected effective bonus health from status.bonusStats + extraDelta
+        /// (exact for both normal heroes and Gem_L_Supersymmetry maxHealth == 1).
+        /// </summary>
+        public static float GetEffectiveBonusHealth(EntityStatus status, FinalStats stats, BonusStats extraDelta)
+        {
+            if (IsZeroDelta(extraDelta))
+            {
+                return GetEffectiveBonusHealth(status, stats);
+            }
+            BonusStats totalBonus = status != null ? (status.bonusStats + extraDelta) : extraDelta;
+            return CalculateBonusHealth(stats.maxHealth, stats.maxHealthWithoutBonus, totalBonus);
         }
 
         /// <summary>
@@ -361,7 +519,7 @@ namespace ShapeOfDreamsSkillControl
             next.maxHealth = hasSupersymmetry
                 ? 1f
                 : Mathf.Max(1f, liveCurrent.maxHealth + (simNext.maxHealth - simCurrent.maxHealth));
-            next.maxHealthWithoutBonus = liveCurrent.maxHealthWithoutBonus;
+            next.maxHealthWithoutBonus = Mathf.Max(1f, liveCurrent.maxHealthWithoutBonus + (simNext.maxHealthWithoutBonus - simCurrent.maxHealthWithoutBonus));
             next.maxMana = liveCurrent.maxMana + (simNext.maxMana - simCurrent.maxMana);
             next.healthRegen = Mathf.Max(0f, liveCurrent.healthRegen + (simNext.healthRegen - simCurrent.healthRegen));
             next.manaRegen = liveCurrent.manaRegen + (simNext.manaRegen - simCurrent.manaRegen);
@@ -383,13 +541,14 @@ namespace ShapeOfDreamsSkillControl
             Hero hero,
             EntityStatus status,
             BonusStats extra,
+            int extraLevels,
             out bool hasSupersymmetry)
         {
             hasSupersymmetry = false;
             BaseStats baseS = status.baseStats;
             BonusStats scale = status.scalingStats;
             BonusStats bonus = status.bonusStats + extra;
-            int lvlScale = Math.Max(0, status.level - 1);
+            int lvlScale = Math.Max(0, status.level + extraLevels - 1);
 
             FinalStats s = new FinalStats();
             s.attackDamage = baseS.attackDamage;
@@ -587,18 +746,24 @@ namespace ShapeOfDreamsSkillControl
         {
             value = 0f;
             if (star == null || field == null) return false;
+            int? prevOverride = ScalingValue.levelOverride;
             try
             {
                 object raw = field.GetValue(star);
                 if (raw is StarScalingValue)
                 {
                     StarScalingValue ssv = (StarScalingValue)raw;
+                    ScalingValue.levelOverride = null;
                     value = ssv.GetValue(Math.Max(1, star.effectiveLevel), star.strength);
                     return !float.IsNaN(value) && !float.IsInfinity(value);
                 }
             }
             catch
             {
+            }
+            finally
+            {
+                ScalingValue.levelOverride = prevOverride;
             }
             return false;
         }

@@ -288,6 +288,7 @@ namespace ShapeOfDreamsSkillControl
                 string title = r.DisplayName(includePlayer);
                 v.Left.text = (i + 1) + ". " + title;
 
+                Hero ownerHero = PinnedCombatHud.ResolveHeroForPlayerKey(r.PlayerKey, liveHero);
                 if (isOutput)
                 {
                     v.Bg.color = i % 2 == 0 ? UiTheme.SurfaceCard : UiTheme.SurfaceCardAlt;
@@ -298,7 +299,7 @@ namespace ShapeOfDreamsSkillControl
                         Loc.T("有效疗", "H"), UiFactory.FormatAmount(r.EffectiveHeal),
                         Loc.T("过", "OH"), UiFactory.FormatAmount(r.Overheal),
                         Loc.T("盾", "S"), UiFactory.FormatAmount(r.ShieldGranted));
-                    UiFactory.ApplyIcon(v.IconBorder, v.Icon, v.Glyph, UiIconCache.ResolveSkill(!string.IsNullOrEmpty(r.SkillKey) ? r.SkillKey : r.TechnicalName, r.SkillConfigIndex, liveHero));
+                    UiFactory.ApplyIcon(v.IconBorder, v.Icon, v.Glyph, UiIconCache.ResolveSkill(!string.IsNullOrEmpty(r.SkillKey) ? r.SkillKey : r.TechnicalName, r.SkillConfigIndex, ownerHero));
                     float scale = Mathf.Clamp01(outVal / maxVal);
                     float d = Math.Max(0.01f, outVal);
                     float c0 = scale * r.EffectiveHeal / d;
@@ -321,7 +322,7 @@ namespace ShapeOfDreamsSkillControl
                         Loc.T("盾吸", "Abs"), UiFactory.FormatAmount(r.ShieldAbsorbed),
                         Loc.T("甲/免", "Mit"), UiFactory.FormatAmount(r.ArmorPrevented + r.ImmunityPrevented));
                     UiIconInfo defIcon = r.IsSelfDamage
-                        ? UiIconCache.ResolveSkill(!string.IsNullOrEmpty(r.SkillKey) ? r.SkillKey : r.TechnicalName, r.SkillConfigIndex, liveHero)
+                        ? UiIconCache.ResolveSkill(!string.IsNullOrEmpty(r.SkillKey) ? r.SkillKey : r.TechnicalName, r.SkillConfigIndex, ownerHero)
                         : new UiIconInfo { RarityColor = UiTheme.Negative, FallbackGlyph = Loc.T("防", "D") };
                     if (r.IsSelfDamage && defIcon.Icon == null)
                     {

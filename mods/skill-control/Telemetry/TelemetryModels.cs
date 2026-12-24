@@ -45,6 +45,7 @@ namespace ShapeOfDreamsSkillControl
         public float AbilityPower;
         public float Armor;
         public float BonusHealth;
+        public float MaxHealth;
         public float CritChance;
         public float ScalingMultiplier;
         public float ExtraMultiplier;
@@ -56,6 +57,7 @@ namespace ShapeOfDreamsSkillControl
         public float ApCoeff;
         public float ArmorCoeff;
         public float AddedHpCoeff;
+        public float MaxHpCoeff;
         public float CritPctCoeff;
         public int LevelingMode;
         public float AddedMultPerLevel;
@@ -134,6 +136,75 @@ namespace ShapeOfDreamsSkillControl
             return vec;
         }
 
+        public static ScalingVector FromMaxHealthRatioScaling(
+            ScalingValue sv,
+            Entity statEntity,
+            int level)
+        {
+            if (ScalingValue.levelOverride.HasValue)
+            {
+                level = ScalingValue.levelOverride.Value;
+            }
+            level = Math.Max(1, level);
+
+            float maxHp = 0f;
+            try
+            {
+                if (statEntity != null && statEntity.Status != null)
+                {
+                    maxHp = Math.Max(0f, statEntity.Status.maxHealth);
+                }
+            }
+            catch
+            {
+            }
+            if (float.IsNaN(maxHp) || float.IsInfinity(maxHp)) maxHp = 0f;
+
+            float mult = sv.GetScalingMultiplier(level);
+            float addedPerLvl = sv.GetAddedScalingMultiplierPerLevel();
+
+            ScalingVector vec = new ScalingVector();
+            vec.HasData = true;
+            vec.EffectiveLevel = level;
+            vec.MaxHpCoeff = sv.baseValue;
+            vec.LevelingMode = (int)sv.leveling;
+            vec.AddedMultPerLevel = addedPerLvl;
+            vec.ScalingMultiplier = mult;
+            vec.ExtraMultiplier = 1f;
+            vec.MaxHealth = sv.baseValue * maxHp * mult;
+            vec.ScaledTotal = vec.MaxHealth;
+            return vec;
+        }
+
+        public static ScalingVector FromFlatMaxHealthRatio(float hpRatio, Entity statEntity)
+        {
+            if (float.IsNaN(hpRatio) || float.IsInfinity(hpRatio) || hpRatio < 0f) hpRatio = 0f;
+            float maxHp = 0f;
+            try
+            {
+                if (statEntity != null && statEntity.Status != null)
+                {
+                    maxHp = Math.Max(0f, statEntity.Status.maxHealth);
+                }
+            }
+            catch
+            {
+            }
+            if (float.IsNaN(maxHp) || float.IsInfinity(maxHp)) maxHp = 0f;
+
+            ScalingVector vec = new ScalingVector();
+            vec.HasData = true;
+            vec.EffectiveLevel = 1;
+            vec.MaxHpCoeff = hpRatio;
+            vec.LevelingMode = 0;
+            vec.AddedMultPerLevel = 0f;
+            vec.ScalingMultiplier = 1f;
+            vec.ExtraMultiplier = 1f;
+            vec.MaxHealth = hpRatio * maxHp;
+            vec.ScaledTotal = vec.MaxHealth;
+            return vec;
+        }
+
         public ScalingVector WithAdjustedFactor(float factor)
         {
             if (!HasData || float.IsNaN(factor) || float.IsInfinity(factor) || factor < 0f)
@@ -148,6 +219,7 @@ namespace ShapeOfDreamsSkillControl
             copy.AbilityPower *= factor;
             copy.Armor *= factor;
             copy.BonusHealth *= factor;
+            copy.MaxHealth *= factor;
             copy.CritChance *= factor;
             copy.ScaledTotal *= factor;
             return copy;
@@ -166,7 +238,7 @@ namespace ShapeOfDreamsSkillControl
             {
                 return ScaledTotal;
             }
-            float baseSumWithoutLevel = (Base + AttackDamage + AbilityPower + Armor + BonusHealth + CritChance) / curCombined;
+            float baseSumWithoutLevel = (Base + AttackDamage + AbilityPower + Armor + BonusHealth + MaxHealth + CritChance) / curCombined;
             float prevSum = baseSumWithoutLevel + LvlCoeff * prev;
             return prevSum * prevMult * ExtraMultiplier;
         }
@@ -182,6 +254,7 @@ namespace ShapeOfDreamsSkillControl
         public float FlatDelta;
         public float AmpFactor;
         public float RedFactor;
+        public float ShieldMultFactor;
         public float BeforeAmount;
         public float AfterAmount;
         public int GemInstanceId;
