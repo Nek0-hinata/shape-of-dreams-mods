@@ -43,34 +43,83 @@ namespace ShapeOfDreamsSkillControl
 
             ModConfig cfg = _mod.Config;
 
+            // Top full-width card: Progressive Experience Tier Preset + Independent Tooltip Depth
+            GameObject tierCard = MakeCard(_content, Loc.T("体验层级预设 · 递进式提示", "Experience Tier · Progressive Hints"));
+
+            GameObject tierRow = UiFactory.Horizontal("TierRow", tierCard.transform, 8f, new RectOffset(4, 4, 2, 2), TextAnchor.MiddleLeft);
+            UiFactory.SetLayout(tierRow, -1f, 30f, 1f, 0f);
+            Button tierLiteBtn = UiFactory.Button("TierLite", tierRow.transform, ExperienceTiers.Label(ExperienceTiers.Lite), 12f, -1f, 28f, null);
+            Button tierStdBtn = UiFactory.Button("TierStd", tierRow.transform, ExperienceTiers.Label(ExperienceTiers.Standard), 12f, -1f, 28f, null);
+            Button tierExpBtn = UiFactory.Button("TierExp", tierRow.transform, ExperienceTiers.Label(ExperienceTiers.Expert), 12f, -1f, 28f, null);
+
+            TextMeshProUGUI tierDesc = UiFactory.Text("TierDesc", tierCard.transform, string.Empty, 11.5f, TextAlignmentOptions.MidlineLeft, UiTheme.TextMuted, false, true);
+            UiFactory.SetLayout(tierDesc.gameObject, -1f, -1f, 1f, 0f);
+
+            GameObject tipRow = UiFactory.Horizontal("TooltipDepthRow", tierCard.transform, 6f, new RectOffset(4, 4, 2, 2), TextAnchor.MiddleLeft);
+            UiFactory.SetLayout(tipRow, -1f, 28f, 1f, 0f);
+            TextMeshProUGUI tipLbl = UiFactory.Text("Lbl", tipRow.transform, Loc.T("悬浮窗提示深度（可单独微调）", "Tooltip detail level (override)"), 12f, TextAlignmentOptions.MidlineLeft, UiTheme.Text, false, false);
+            tipLbl.enableAutoSizing = true;
+            tipLbl.fontSizeMin = 9.5f;
+            tipLbl.fontSizeMax = 12f;
+            LayoutElement tipLe = UiFactory.SetLayout(tipLbl.gameObject, 200f, -1f, 0.45f, 0f);
+            tipLe.minWidth = 140f;
+            Button tipLiteBtn = UiFactory.Button("TipLite", tipRow.transform, Loc.T("L1 精简", "L1 Lite"), 11.5f, -1f, 24f, null);
+            Button tipStdBtn = UiFactory.Button("TipStd", tipRow.transform, Loc.T("L2 标准", "L2 Std"), 11.5f, -1f, 24f, null);
+            Button tipExpBtn = UiFactory.Button("TipExp", tipRow.transform, Loc.T("L3 详尽", "L3 Full"), 11.5f, -1f, 24f, null);
+
+            Action<string> applyTier = delegate(string t)
+            {
+                if (_suppress) return;
+                cfg.ApplyExperienceTier(t);
+                _mod.Ui.NotifyConfigChanged();
+                _host.OnExperienceTierChanged();
+            };
+            tierLiteBtn.onClick.AddListener(delegate { applyTier(ExperienceTiers.Lite); });
+            tierStdBtn.onClick.AddListener(delegate { applyTier(ExperienceTiers.Standard); });
+            tierExpBtn.onClick.AddListener(delegate { applyTier(ExperienceTiers.Expert); });
+
+            Action<string> setTipDepth = delegate(string lvl)
+            {
+                if (_suppress) return;
+                cfg.TooltipDetailLevel = lvl;
+                _mod.Ui.NotifyConfigChanged();
+                _host.OnTooltipDetailChanged();
+                RefreshControlsFromConfig();
+            };
+            tipLiteBtn.onClick.AddListener(delegate { setTipDepth(ExperienceTiers.Lite); });
+            tipStdBtn.onClick.AddListener(delegate { setTipDepth(ExperienceTiers.Standard); });
+            tipExpBtn.onClick.AddListener(delegate { setTipDepth(ExperienceTiers.Expert); });
+
+            _refreshBindings.Add(delegate
+            {
+                UiFactory.SetButtonSelected(tierLiteBtn, cfg.ExperienceTier == ExperienceTiers.Lite);
+                UiFactory.SetButtonSelected(tierStdBtn, cfg.ExperienceTier == ExperienceTiers.Standard);
+                UiFactory.SetButtonSelected(tierExpBtn, cfg.ExperienceTier == ExperienceTiers.Expert);
+                tierDesc.text = ExperienceTiers.Description(cfg.ExperienceTier);
+                UiFactory.SetButtonSelected(tipLiteBtn, cfg.TooltipDetailLevel == ExperienceTiers.Lite);
+                UiFactory.SetButtonSelected(tipStdBtn, cfg.TooltipDetailLevel == ExperienceTiers.Standard);
+                UiFactory.SetButtonSelected(tipExpBtn, cfg.TooltipDetailLevel == ExperienceTiers.Expert);
+            });
+
+            // Core 2-column settings (always visible across all tiers)
             GameObject twoCols = UiFactory.Horizontal("TwoCols", _content, 10f, null, TextAnchor.UpperLeft);
             GameObject colL = UiFactory.Vertical("ColL", twoCols.transform, 6f, null, TextAnchor.UpperLeft);
             UiFactory.SetLayout(colL, -1f, -1f, 0.5f, 0f);
             GameObject colR = UiFactory.Vertical("ColR", twoCols.transform, 6f, null, TextAnchor.UpperLeft);
             UiFactory.SetLayout(colR, -1f, -1f, 0.5f, 0f);
 
-            // Left card: Telemetry & Prediction
-            GameObject c1 = MakeCard(colL.transform, Loc.T("遥测与预测引擎", "Telemetry & Prediction"));
+            // Left core card: Core Insight & Hints
+            GameObject c1 = MakeCard(colL.transform, Loc.T("核心分析与提示", "Core Insight & Hints"));
             AddToggle(c1.transform, Loc.T("启用战斗数据收集", "Enable combat telemetry"), delegate { return cfg.EnableCombatInsight; }, delegate(bool v) { cfg.EnableCombatInsight = v; _mod.Ui.NotifyConfigChanged(); });
             AddToggle(c1.transform, Loc.T("升级弹窗显示收益预测", "Show upgrade impact preview"), delegate { return cfg.ShowUpgradeImpactPreview; }, delegate(bool v) { cfg.ShowUpgradeImpactPreview = v; });
             AddToggle(c1.transform, Loc.T("升级弹窗显示全身顺位徽章", "Show Tooltip build-rank badge"), delegate { return cfg.ShowTooltipRankBadge; }, delegate(bool v) { cfg.ShowTooltipRankBadge = v; });
             AddToggle(c1.transform, Loc.T("掉落/商店精粹显示最佳槽位", "Show ground essence socket advice"), delegate { return cfg.ShowGroundGemAdvice; }, delegate(bool v) { cfg.ShowGroundGemAdvice = v; });
-            AddToggle(c1.transform, Loc.T("显示构筑诊断雷达", "Show build diagnostic radar"), delegate { return cfg.ShowBuildDiagnostics; }, delegate(bool v) { cfg.ShowBuildDiagnostics = v; });
             AddToggle(c1.transform, Loc.T("普通悬浮窗显示实测数据", "Show live synergy preview"), delegate { return cfg.ShowBuildSynergyPreview; }, delegate(bool v) { cfg.ShowBuildSynergyPreview = v; });
-            AddToggle(c1.transform, Loc.T("记录处理器归因", "Track processor attributions"), delegate { return cfg.TrackProcessorContributions; }, delegate(bool v) { cfg.TrackProcessorContributions = v; });
-            AddToggle(c1.transform, Loc.T("记录公式缩放向量", "Track formula scaling vectors"), delegate { return cfg.TrackFormulaBreakdown; }, delegate(bool v) { cfg.TrackFormulaBreakdown = v; });
-            AddToggle(c1.transform, Loc.T("计入 NoTracking 伤害", "Include NoTracking damage"), delegate { return cfg.IncludeNoTrackingDamage; }, delegate(bool v) { cfg.IncludeNoTrackingDamage = v; });
-            AddToggle(c1.transform, Loc.T("计入环境伤害", "Include environment damage"), delegate { return cfg.IncludeEnvironmentDamage; }, delegate(bool v) { cfg.IncludeEnvironmentDamage = v; });
-            AddToggle(c1.transform, Loc.T("计入友军伤害", "Include friendly damage"), delegate { return cfg.IncludeFriendlyDamage; }, delegate(bool v) { cfg.IncludeFriendlyDamage = v; });
-            AddToggle(c1.transform, Loc.T("计入可破坏物伤害", "Include prop damage"), delegate { return cfg.IncludePropDamage; }, delegate(bool v) { cfg.IncludePropDamage = v; });
-            AddToggle(c1.transform, Loc.T("多人显示玩家名", "Show player names"), delegate { return cfg.IncludePlayerName; }, delegate(bool v) { cfg.IncludePlayerName = v; });
-            AddToggle(c1.transform, Loc.T("显示技术类型名", "Show technical names"), delegate { return cfg.ShowTechnicalSourceNames; }, delegate(bool v) { cfg.ShowTechnicalSourceNames = v; });
+            AddToggle(c1.transform, Loc.T("显示构筑诊断雷达", "Show build diagnostic radar"), delegate { return cfg.ShowBuildDiagnostics; }, delegate(bool v) { cfg.ShowBuildDiagnostics = v; });
             AddSlider(c1.transform, Loc.T("工作台字号", "Workbench font size"), 11f, 22f, true, "0", delegate { return cfg.DetailWindowFontSize; }, delegate(float v) { cfg.DetailWindowFontSize = v; _mod.Ui.NotifyConfigChanged(); });
-            AddSlider(c1.transform, Loc.T("详情最大行数", "Detail max rows"), 10f, 120f, true, "0", delegate { return cfg.DetailRows; }, delegate(float v) { cfg.DetailRows = Mathf.RoundToInt(v); });
-            AddSlider(c1.transform, Loc.T("联机同步间隔 (秒)", "Sync interval (s)"), 1f, 5f, false, "0.0", delegate { return cfg.MultiplayerSyncInterval; }, delegate(float v) { cfg.MultiplayerSyncInterval = v; });
 
-            // Right card: Language, Hotkeys & HUD
-            GameObject c2 = MakeCard(colR.transform, Loc.T("语言、快捷键与 HUD", "Language, Hotkeys & HUD"));
+            // Right core card: Language, Hotkeys & Core HUD
+            GameObject c2 = MakeCard(colR.transform, Loc.T("语言、快捷键与常用 HUD", "Language, Hotkeys & HUD"));
 
             // 13-Language popup picker row
             GameObject langRow = UiFactory.Horizontal("LangRow", c2.transform, 6f, new RectOffset(4, 4, 2, 2), TextAnchor.MiddleLeft);
@@ -122,11 +171,54 @@ namespace ShapeOfDreamsSkillControl
             AddToggle(c2.transform, Loc.T("显示常驻悬浮 HUD", "Show pinned HUD"), delegate { return cfg.ShowPinnedPanel; }, delegate(bool v) { cfg.ShowPinnedPanel = v; _mod.Ui.NotifyConfigChanged(); });
             AddToggle(c2.transform, Loc.T("设置页实时预览 HUD", "Live preview HUD while editing"), delegate { return _liveHudPreview; }, delegate(bool v) { _liveHudPreview = v; _mod.Ui.NotifyConfigChanged(); });
             AddToggle(c2.transform, Loc.T("锁定 HUD 位置（防误拖）", "Lock HUD position"), delegate { return cfg.HudLocked; }, delegate(bool v) { cfg.HudLocked = v; _mod.Ui.NotifyConfigChanged(); });
-            AddToggle(c2.transform, Loc.T("锁定 HUD 时点击穿透", "Click-through HUD when locked"), delegate { return cfg.HudLockedClickThrough; }, delegate(bool v) { cfg.HudLockedClickThrough = v; _mod.Ui.NotifyConfigChanged(); });
             AddToggle(c2.transform, Loc.T("脱战自动淡化 HUD", "Fade HUD out of combat"), delegate { return cfg.HudOutOfCombatFade; }, delegate(bool v) { cfg.HudOutOfCombatFade = v; _mod.Ui.NotifyConfigChanged(); });
-            AddToggle(c2.transform, Loc.T("极简 HUD 固定 #1 升级目标", "Pin #1 upgrade goal on Mini HUD"), delegate { return cfg.PinTopUpgradeOnMiniHud; }, delegate(bool v) { cfg.PinTopUpgradeOnMiniHud = v; _mod.Ui.NotifyConfigChanged(); });
+            AddSlider(c2.transform, Loc.T("HUD 不透明度", "HUD opacity"), 0.30f, 0.98f, false, "0.00", delegate { return cfg.PanelOpacity; }, delegate(float v) { cfg.PanelOpacity = v; _mod.Ui.NotifyConfigChanged(); });
 
-            GameObject modeRow = UiFactory.Horizontal("BarColorRow", c2.transform, 6f, new RectOffset(4, 4, 2, 2), TextAnchor.MiddleLeft);
+            GameObject resetPosRow = UiFactory.Horizontal("ResetPos", c2.transform, 8f, new RectOffset(4, 4, 6, 2), TextAnchor.MiddleLeft);
+            UiFactory.SetLayout(resetPosRow, -1f, 28f, 1f, 0f);
+            UiFactory.Button("ResetHudPos", resetPosRow.transform, Loc.T("重置 HUD 到右上默认位", "Reset HUD Position"), 11.5f, -1f, 26f, delegate
+            {
+                cfg.HasHudPosition = false;
+                cfg.HudLocked = false;
+                _mod.Ui.NotifyConfigChanged();
+                RefreshControlsFromConfig();
+                _mod.SetStatus(Loc.T("HUD 已恢复默认右上位置。", "HUD position reset."));
+                _host.UpdateStatusText();
+            });
+            UiFactory.Button("ResetWinPos", resetPosRow.transform, Loc.T("重置工作台布局", "Reset Window"), 11.5f, -1f, 26f, delegate
+            {
+                _host.ResetWindowLayout();
+            });
+
+            // Collapsible Advanced Settings toggle bar + symmetrical 2-column advanced drawer
+            Button advToggleBtn = UiFactory.Button("AdvToggleBtn", _content, string.Empty, 12f, -1f, 28f, null);
+            UiFactory.SetLayout(advToggleBtn.gameObject, -1f, 28f, 1f, 0f);
+
+            GameObject advTwoCols = UiFactory.Horizontal("AdvTwoCols", _content, 10f, null, TextAnchor.UpperLeft);
+            GameObject advColL = UiFactory.Vertical("AdvColL", advTwoCols.transform, 6f, null, TextAnchor.UpperLeft);
+            UiFactory.SetLayout(advColL, -1f, -1f, 0.5f, 0f);
+            GameObject advColR = UiFactory.Vertical("AdvColR", advTwoCols.transform, 6f, null, TextAnchor.UpperLeft);
+            UiFactory.SetLayout(advColR, -1f, -1f, 0.5f, 0f);
+
+            // Advanced Left: Telemetry & Debug
+            GameObject cAdv1 = MakeCard(advColL.transform, Loc.T("高级遥测与调试", "Advanced Telemetry & Debug"));
+            AddToggle(cAdv1.transform, Loc.T("记录处理器归因", "Track processor attributions"), delegate { return cfg.TrackProcessorContributions; }, delegate(bool v) { cfg.TrackProcessorContributions = v; });
+            AddToggle(cAdv1.transform, Loc.T("记录公式缩放向量", "Track formula scaling vectors"), delegate { return cfg.TrackFormulaBreakdown; }, delegate(bool v) { cfg.TrackFormulaBreakdown = v; });
+            AddToggle(cAdv1.transform, Loc.T("计入 NoTracking 伤害", "Include NoTracking damage"), delegate { return cfg.IncludeNoTrackingDamage; }, delegate(bool v) { cfg.IncludeNoTrackingDamage = v; });
+            AddToggle(cAdv1.transform, Loc.T("计入环境伤害", "Include environment damage"), delegate { return cfg.IncludeEnvironmentDamage; }, delegate(bool v) { cfg.IncludeEnvironmentDamage = v; });
+            AddToggle(cAdv1.transform, Loc.T("计入友军伤害", "Include friendly damage"), delegate { return cfg.IncludeFriendlyDamage; }, delegate(bool v) { cfg.IncludeFriendlyDamage = v; });
+            AddToggle(cAdv1.transform, Loc.T("计入可破坏物伤害", "Include prop damage"), delegate { return cfg.IncludePropDamage; }, delegate(bool v) { cfg.IncludePropDamage = v; });
+            AddToggle(cAdv1.transform, Loc.T("多人显示玩家名", "Show player names"), delegate { return cfg.IncludePlayerName; }, delegate(bool v) { cfg.IncludePlayerName = v; });
+            AddToggle(cAdv1.transform, Loc.T("显示技术类型名", "Show technical names"), delegate { return cfg.ShowTechnicalSourceNames; }, delegate(bool v) { cfg.ShowTechnicalSourceNames = v; });
+            AddSlider(cAdv1.transform, Loc.T("详情最大行数", "Detail max rows"), 10f, 120f, true, "0", delegate { return cfg.DetailRows; }, delegate(float v) { cfg.DetailRows = Mathf.RoundToInt(v); });
+            AddSlider(cAdv1.transform, Loc.T("联机同步间隔 (秒)", "Sync interval (s)"), 1f, 5f, false, "0.0", delegate { return cfg.MultiplayerSyncInterval; }, delegate(float v) { cfg.MultiplayerSyncInterval = v; });
+
+            // Advanced Right: HUD Fine Tuning
+            GameObject cAdv2 = MakeCard(advColR.transform, Loc.T("高级 HUD 细调", "Advanced HUD Tuning"));
+            AddToggle(cAdv2.transform, Loc.T("锁定 HUD 时点击穿透", "Click-through HUD when locked"), delegate { return cfg.HudLockedClickThrough; }, delegate(bool v) { cfg.HudLockedClickThrough = v; _mod.Ui.NotifyConfigChanged(); });
+            AddToggle(cAdv2.transform, Loc.T("极简 HUD 固定 #1 升级目标", "Pin #1 upgrade goal on Mini HUD"), delegate { return cfg.PinTopUpgradeOnMiniHud; }, delegate(bool v) { cfg.PinTopUpgradeOnMiniHud = v; _mod.Ui.NotifyConfigChanged(); });
+
+            GameObject modeRow = UiFactory.Horizontal("BarColorRow", cAdv2.transform, 6f, new RectOffset(4, 4, 2, 2), TextAnchor.MiddleLeft);
             UiFactory.SetLayout(modeRow, -1f, 28f, 1f, 0f);
             TextMeshProUGUI mcLbl = UiFactory.Text("Lbl", modeRow.transform, Loc.T("HUD 进度条配色", "HUD Bar Colors"), 12.5f, TextAlignmentOptions.MidlineLeft, UiTheme.Text, false, false);
             mcLbl.enableAutoSizing = true;
@@ -145,28 +237,30 @@ namespace ShapeOfDreamsSkillControl
                 UiFactory.SetButtonSelected(cType, !isCausal);
             });
 
-            AddSlider(c2.transform, Loc.T("HUD 宽度", "HUD width"), 340f, 680f, true, "0", delegate { return cfg.PanelWidth; }, delegate(float v) { cfg.PanelWidth = v; _mod.Ui.NotifyConfigChanged(); });
-            AddSlider(c2.transform, Loc.T("HUD 不透明度", "HUD opacity"), 0.30f, 0.98f, false, "0.00", delegate { return cfg.PanelOpacity; }, delegate(float v) { cfg.PanelOpacity = v; _mod.Ui.NotifyConfigChanged(); });
-            AddSlider(c2.transform, Loc.T("脱战淡化透明度", "Out-of-combat HUD opacity"), 0.10f, 0.90f, false, "0.00", delegate { return cfg.HudOutOfCombatOpacity; }, delegate(float v) { cfg.HudOutOfCombatOpacity = v; _mod.Ui.NotifyConfigChanged(); });
-            AddSlider(c2.transform, Loc.T("HUD 最大行数", "HUD max rows"), 3f, 14f, true, "0", delegate { return cfg.PanelRows; }, delegate(float v) { cfg.PanelRows = Mathf.RoundToInt(v); _mod.Ui.NotifyConfigChanged(); });
+            AddSlider(cAdv2.transform, Loc.T("HUD 宽度", "HUD width"), 340f, 680f, true, "0", delegate { return cfg.PanelWidth; }, delegate(float v) { cfg.PanelWidth = v; _mod.Ui.NotifyConfigChanged(); });
+            AddSlider(cAdv2.transform, Loc.T("脱战淡化透明度", "Out-of-combat HUD opacity"), 0.10f, 0.90f, false, "0.00", delegate { return cfg.HudOutOfCombatOpacity; }, delegate(float v) { cfg.HudOutOfCombatOpacity = v; _mod.Ui.NotifyConfigChanged(); });
+            AddSlider(cAdv2.transform, Loc.T("HUD 最大行数", "HUD max rows"), 3f, 14f, true, "0", delegate { return cfg.PanelRows; }, delegate(float v) { cfg.PanelRows = Mathf.RoundToInt(v); _mod.Ui.NotifyConfigChanged(); });
 
-            GameObject resetPosRow = UiFactory.Horizontal("ResetPos", c2.transform, 8f, new RectOffset(4, 4, 6, 2), TextAnchor.MiddleLeft);
-            UiFactory.SetLayout(resetPosRow, -1f, 28f, 1f, 0f);
-            UiFactory.Button("ResetHudPos", resetPosRow.transform, Loc.T("重置 HUD 到右上默认位", "Reset HUD Position"), 11.5f, -1f, 26f, delegate
+            Action syncAdvDrawer = delegate
             {
-                cfg.HasHudPosition = false;
-                cfg.HudLocked = false;
-                _mod.Ui.NotifyConfigChanged();
-                RefreshControlsFromConfig();
-                _mod.SetStatus(Loc.T("HUD 已恢复默认右上位置。", "HUD position reset."));
-                _host.UpdateStatusText();
-            });
-            UiFactory.Button("ResetWinPos", resetPosRow.transform, Loc.T("重置工作台布局", "Reset Window"), 11.5f, -1f, 26f, delegate
+                bool exp = cfg.ExpandAdvancedSettings;
+                advTwoCols.SetActive(exp);
+                UiFactory.SetButtonText(advToggleBtn, exp
+                    ? Loc.T("▼ 收起高级设置（遥测归因 / 过滤 / HUD 细调）", "▼ Hide Advanced Settings (Telemetry / Filters / HUD)")
+                    : Loc.T("▶ 展开高级设置（遥测归因 / 过滤 / HUD 细调）", "▶ Show Advanced Settings (Telemetry / Filters / HUD)"));
+                UiFactory.SetButtonSelected(advToggleBtn, exp);
+                RectTransform crt = _content as RectTransform;
+                if (crt != null) LayoutRebuilder.ForceRebuildLayoutImmediate(crt);
+            };
+            advToggleBtn.onClick.AddListener(delegate
             {
-                _host.ResetWindowLayout();
+                if (_suppress) return;
+                cfg.ExpandAdvancedSettings = !cfg.ExpandAdvancedSettings;
+                syncAdvDrawer();
             });
+            _refreshBindings.Add(syncAdvDrawer);
 
-            // Always sync button highlights immediately after rebuild so BarCausal/BarType stay selected!
+            // Always sync button highlights & advanced drawer state immediately after rebuild.
             RefreshControlsFromConfig();
             RefreshHotkeyButtons(capturingKind);
         }

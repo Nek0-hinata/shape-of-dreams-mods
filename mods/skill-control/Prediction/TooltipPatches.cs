@@ -404,7 +404,7 @@ namespace ShapeOfDreamsSkillControl
                                 delta, -1, out rankSkillDelta, out rankGemDelta, out rankSortMode);
                             mod.Predictor.AttachBuildRank(player, skill.GetInstanceID(), true, report, rankSkillDelta, rankGemDelta, rankSortMode);
                         }
-                        TooltipMarkerHelper.Append(__instance, TooltipRenderer.Render(report));
+                        TooltipMarkerHelper.Append(__instance, TooltipRenderer.Render(report, mod.Config.TooltipDetailLevel));
                     }
                     return;
                 }
@@ -428,7 +428,7 @@ namespace ShapeOfDreamsSkillControl
                                 -1, qDelta, out rankSkillDelta, out rankGemDelta, out rankSortMode);
                             mod.Predictor.AttachBuildRank(player, gem.GetInstanceID(), false, report, rankSkillDelta, rankGemDelta, rankSortMode);
                         }
-                        TooltipMarkerHelper.Append(__instance, TooltipRenderer.Render(report));
+                        TooltipMarkerHelper.Append(__instance, TooltipRenderer.Render(report, mod.Config.TooltipDetailLevel));
                     }
                 }
             }
@@ -462,11 +462,11 @@ namespace ShapeOfDreamsSkillControl
                 // Enhancement #6: Live Drag-Equip swap comparison (ShowSkillEquipTooltip sets [prevSkill, newSkill], objIndex == 1).
                 if (objs != null && objs.Count == 2 && __instance.objIndex == 1 && objs[0] is SkillTrigger && objs[1] is SkillTrigger)
                 {
-                    if (mod.Config.ShowBuildSynergyPreview && DewPlayer.local != null && DewPlayer.local.hero != null)
+                    if ((mod.Config.ShowBuildSynergyPreview || mod.Config.ShowUpgradeImpactPreview) && DewPlayer.local != null && DewPlayer.local.hero != null)
                     {
                         SkillTrigger prevSkill = (SkillTrigger)objs[0];
                         ImpactReport swapRep = mod.Predictor.EvaluateSkillEquipDelta(DewPlayer.local, prevSkill, skill);
-                        TooltipMarkerHelper.Append(__instance, TooltipRenderer.Render(swapRep));
+                        TooltipMarkerHelper.Append(__instance, TooltipRenderer.Render(swapRep, mod.Config.TooltipDetailLevel));
                     }
                     return;
                 }
@@ -501,7 +501,7 @@ namespace ShapeOfDreamsSkillControl
                                     toLvl - fromLvl, -1, out rankSkillDelta, out rankGemDelta, out rankSortMode);
                                 mod.Predictor.AttachBuildRank(DewPlayer.local, skill.GetInstanceID(), true, upReport, rankSkillDelta, rankGemDelta, rankSortMode);
                             }
-                            TooltipMarkerHelper.Append(__instance, TooltipRenderer.Render(upReport));
+                            TooltipMarkerHelper.Append(__instance, TooltipRenderer.Render(upReport, mod.Config.TooltipDetailLevel));
                         }
                         return;
                     }
@@ -513,7 +513,7 @@ namespace ShapeOfDreamsSkillControl
                 // P1-12: Resolve true owner player (supports Scoreboard teammate tooltips!).
                 DewPlayer ownerPlayer = TooltipMarkerHelper.ResolveOwnerPlayer(skill.owner, objs);
                 ImpactReport report = mod.Predictor.InspectSkill(ownerPlayer, skill);
-                TooltipMarkerHelper.Append(__instance, TooltipRenderer.Render(report));
+                TooltipMarkerHelper.Append(__instance, TooltipRenderer.Render(report, mod.Config.TooltipDetailLevel));
             }
             catch
             {
@@ -544,12 +544,12 @@ namespace ShapeOfDreamsSkillControl
                 // Enhancement #6: Live Drag-Equip swap/merge comparison (ShowGemEquipTooltip sets [targetSkill, prevGem, newGem], objIndex == 2).
                 if (objs != null && objs.Count == 3 && __instance.objIndex == 2 && objs[0] is SkillTrigger)
                 {
-                    if (mod.Config.ShowBuildSynergyPreview && DewPlayer.local != null && DewPlayer.local.hero != null)
+                    if ((mod.Config.ShowBuildSynergyPreview || mod.Config.ShowUpgradeImpactPreview) && DewPlayer.local != null && DewPlayer.local.hero != null)
                     {
                         SkillTrigger targetSkill = (SkillTrigger)objs[0];
                         Gem prevGem = objs[1] as Gem;
                         ImpactReport dragRep = mod.Predictor.EvaluateGemEquipDelta(DewPlayer.local, targetSkill, prevGem, gem);
-                        TooltipMarkerHelper.Append(__instance, TooltipRenderer.Render(dragRep));
+                        TooltipMarkerHelper.Append(__instance, TooltipRenderer.Render(dragRep, mod.Config.TooltipDetailLevel));
                     }
                     return;
                 }
@@ -584,7 +584,7 @@ namespace ShapeOfDreamsSkillControl
                                     -1, toQ - fromQ, out rankSkillDelta, out rankGemDelta, out rankSortMode);
                                 mod.Predictor.AttachBuildRank(DewPlayer.local, gem.GetInstanceID(), false, upReport, rankSkillDelta, rankGemDelta, rankSortMode);
                             }
-                            TooltipMarkerHelper.Append(__instance, TooltipRenderer.Render(upReport));
+                            TooltipMarkerHelper.Append(__instance, TooltipRenderer.Render(upReport, mod.Config.TooltipDetailLevel));
                         }
                         return;
                     }
@@ -598,7 +598,7 @@ namespace ShapeOfDreamsSkillControl
                         int overrideQuality = (objs != null && objs.Count >= 2 && objs[1] is int) ? (int)objs[1] : -1;
                         int shopGoldCost = TooltipMarkerHelper.TryResolveActiveShopGoldCost(DewPlayer.local, gem, overrideQuality);
                         GroundGemAdvice advice = mod.Predictor.EvaluateGroundGem(DewPlayer.local, gem, overrideQuality, shopGoldCost);
-                        TooltipMarkerHelper.Append(__instance, TooltipRenderer.RenderGroundGemAdvice(advice));
+                        TooltipMarkerHelper.Append(__instance, TooltipRenderer.RenderGroundGemAdvice(advice, mod.Config.TooltipDetailLevel));
                     }
                     return;
                 }
@@ -608,7 +608,7 @@ namespace ShapeOfDreamsSkillControl
                 // P1-12: Resolve true owner player (supports Scoreboard teammate tooltips!).
                 DewPlayer ownerPlayer = TooltipMarkerHelper.ResolveOwnerPlayer(gem.owner, objs);
                 ImpactReport report = mod.Predictor.InspectGem(ownerPlayer, gem);
-                TooltipMarkerHelper.Append(__instance, TooltipRenderer.Render(report));
+                TooltipMarkerHelper.Append(__instance, TooltipRenderer.Render(report, mod.Config.TooltipDetailLevel));
             }
             catch
             {
@@ -636,7 +636,7 @@ namespace ShapeOfDreamsSkillControl
                 DewPlayer player = DewPlayer.local;
                 if (player == null || player.hero == null) return;
                 ImpactReport report = mod.Predictor.PredictChaosReward(player, d);
-                string block = TooltipRenderer.RenderChaosReward(report);
+                string block = TooltipRenderer.RenderChaosReward(report, mod.Config.TooltipDetailLevel);
                 if (!string.IsNullOrEmpty(block))
                 {
                     TooltipMarkerHelper.AppendToTmp(__instance.descText, block);
@@ -668,7 +668,7 @@ namespace ShapeOfDreamsSkillControl
                 DewPlayer player = DewPlayer.local;
                 if (player == null || player.hero == null) return;
                 ImpactReport report = mod.Predictor.PredictCorruptedChaosReward(player, type, index);
-                string block = TooltipRenderer.RenderChaosReward(report);
+                string block = TooltipRenderer.RenderChaosReward(report, mod.Config.TooltipDetailLevel);
                 if (!string.IsNullOrEmpty(block))
                 {
                     TooltipMarkerHelper.AppendToTmp(__instance.descText, block);
@@ -704,7 +704,7 @@ namespace ShapeOfDreamsSkillControl
                 if (gem == null || ActorCheck.IsNullOrInactive(gem)) return;
 
                 GroundGemAdvice advice = mod.Predictor.EvaluateGroundGem(player, gem, -1, -1);
-                string block = TooltipRenderer.RenderCompactGroundGemAdvice(advice);
+                string block = TooltipRenderer.RenderCompactGroundGemAdvice(advice, mod.Config.TooltipDetailLevel);
                 if (!string.IsNullOrEmpty(block))
                 {
                     TooltipMarkerHelper.AppendToTmp(__instance.shortText, block);

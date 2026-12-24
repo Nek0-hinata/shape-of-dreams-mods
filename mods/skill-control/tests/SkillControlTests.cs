@@ -110,6 +110,7 @@ namespace ShapeOfDreamsSkillControl.Tests
                 new SuiteEntry("Suite 13: Live-QA Regressions (Monster Taken, Incoming Mit, Non-CJK)", RunSuite13_LiveQaRegressions),
                 new SuiteEntry("Suite 14: Option A Theoretical Optimum (S1-S7 & A1-A3)", RunSuite14_OptionATheoreticalOptimum),
                 new SuiteEntry("Suite 15: Release-Grade Audit Regressions", RunSuite15_ReleaseGradeAuditRegressions),
+                new SuiteEntry("Suite 16: Progressive Experience Tiers & 3-Level Tooltips", RunSuite16_ProgressiveExperienceTiers),
             };
 
             int totalSuitesRun = 0;
@@ -2305,7 +2306,7 @@ namespace ShapeOfDreamsSkillControl.Tests
                 v8Default.HybridAllyHealThreshold = 0.25f;
                 v8Default.Normalize();
 
-                AssertEqual(9, v8Default.ConfigVersion, "ConfigVersion must migrate to 9.");
+                AssertEqual(10, v8Default.ConfigVersion, "ConfigVersion must migrate to 10.");
                 AssertEqual(
                     "MassCleanse,Cleanse,MassProtection,Protection,Heal,Shield,Sanctuary,Baptism",
                     v8Default.FriendlySkillKeywords,
@@ -4224,6 +4225,229 @@ namespace ShapeOfDreamsSkillControl.Tests
                 finally
                 {
                     try { if (File.Exists(blockerFile)) File.Delete(blockerFile); } catch { }
+                }
+            });
+        }
+
+        // =========================================================================
+        // SUITE 16: Progressive Experience Tiers & 3-Level Tooltip Disclosure
+        // =========================================================================
+        private static void RunSuite16_ProgressiveExperienceTiers()
+        {
+            Test("ModConfig_V10Migration_AndApplyExperienceTierPresets", delegate
+            {
+                // 1) Default new config starts in L2 Standard
+                ModConfig fresh = new ModConfig();
+                fresh.Normalize();
+                AssertEqual(10, fresh.ConfigVersion, "Fresh config must migrate to ConfigVersion 10.");
+                AssertEqual(ExperienceTiers.Standard, fresh.ExperienceTier, "Default ExperienceTier must be Standard.");
+                AssertEqual(ExperienceTiers.Standard, fresh.TooltipDetailLevel, "Default TooltipDetailLevel must be Standard.");
+                AssertTrue(!fresh.ExpandAdvancedSettings, "Advanced settings must start collapsed in Standard.");
+
+                // 2) v9 -> v10 migration preserves user's custom toggles while initializing tier fields
+                ModConfig v9 = new ModConfig
+                {
+                    ConfigVersion = 9,
+                    ExperienceTier = "invalid_tier",
+                    TooltipDetailLevel = null,
+                    HudMode = HudModes.Support,
+                    ShowBuildDiagnostics = false,
+                };
+                v9.Normalize();
+                AssertEqual(10, v9.ConfigVersion, "v9 must migrate to v10.");
+                AssertEqual(ExperienceTiers.Standard, v9.ExperienceTier, "Invalid ExperienceTier must normalize to Standard.");
+                AssertEqual(ExperienceTiers.Standard, v9.TooltipDetailLevel, "Null TooltipDetailLevel must inherit normalized ExperienceTier.");
+                AssertEqual(HudModes.Support, v9.HudMode, "v9 -> v10 migration must NOT overwrite user's existing HudMode.");
+                AssertTrue(!v9.ShowBuildDiagnostics, "v9 -> v10 migration must NOT overwrite user's existing toggles.");
+
+                // 3) ApplyExperienceTier(Lite)
+                fresh.ApplyExperienceTier(ExperienceTiers.Lite);
+                AssertEqual(ExperienceTiers.Lite, fresh.ExperienceTier, "Lite tier set.");
+                AssertEqual(ExperienceTiers.Lite, fresh.TooltipDetailLevel, "Lite tooltip detail set.");
+                AssertEqual(HudModes.Minimal, fresh.HudMode, "Lite preset must switch HUD to Minimal.");
+                AssertTrue(fresh.HudOutOfCombatFade, "Lite preset must enable out-of-combat HUD fade.");
+                AssertTrue(!fresh.ShowBuildSynergyPreview, "Lite preset must hide passive hover clutter.");
+                AssertTrue(!fresh.ShowBuildDiagnostics, "Lite preset must hide diagnostic radar by default.");
+                AssertTrue(!fresh.ExpandAdvancedSettings, "Lite preset must collapse advanced settings.");
+                AssertTrue(fresh.TrackProcessorContributions && fresh.TrackFormulaBreakdown,
+                    "Lite preset must keep underlying telemetry accuracy intact.");
+
+                // 4) ApplyExperienceTier(Expert)
+                fresh.ApplyExperienceTier(ExperienceTiers.Expert);
+                AssertEqual(ExperienceTiers.Expert, fresh.ExperienceTier, "Expert tier set.");
+                AssertEqual(ExperienceTiers.Expert, fresh.TooltipDetailLevel, "Expert tooltip detail set.");
+                AssertEqual(HudModes.Standard, fresh.HudMode, "Expert preset must use Standard HUD.");
+                AssertTrue(!fresh.HudOutOfCombatFade, "Expert preset must keep HUD visible out of combat.");
+                AssertTrue(fresh.ShowBuildSynergyPreview && fresh.ShowBuildDiagnostics, "Expert preset must enable synergy & diagnostics.");
+                AssertTrue(fresh.ExpandAdvancedSettings, "Expert preset must auto-expand advanced settings.");
+
+                // 5) Independent TooltipDetailLevel override survives Normalize()
+                fresh.TooltipDetailLevel = ExperienceTiers.Lite;
+                fresh.Normalize();
+                AssertEqual(ExperienceTiers.Expert, fresh.ExperienceTier, "ExperienceTier remains Expert.");
+                AssertEqual(ExperienceTiers.Lite, fresh.TooltipDetailLevel, "Independent TooltipDetailLevel override must persist.");
+
+                // 6) Cycle helper
+                AssertEqual(ExperienceTiers.Standard, ExperienceTiers.Next(ExperienceTiers.Lite), "Lite -> Standard.");
+                AssertEqual(ExperienceTiers.Expert, ExperienceTiers.Next(ExperienceTiers.Standard), "Standard -> Expert.");
+                AssertEqual(ExperienceTiers.Lite, ExperienceTiers.Next(ExperienceTiers.Expert), "Expert -> Lite.");
+            });
+
+            Test("TooltipRenderer_Render_ThreeTierProgressiveStepUp", delegate
+            {
+                Loc.SetThreadLanguage("en-US");
+                try
+                {
+                    ImpactReport rep = new ImpactReport
+                    {
+                        HeaderTitle = "Upgrade Impact",
+                        Mode = PredictionMode.TelemetryCalibrated,
+                        SampleCount = 42,
+                        BuildRank = 1,
+                        BuildRankTotal = 6,
+                        WholeBuildDpsPercent = 14.5f,
+                        SlotOutputPercent = 28.0f,
+                        CostCurrency = "Dust",
+                        DreamDustCost = 45,
+                        DustRoiPercentPer100 = 32.2f,
+                        PrimaryHit = MetricChange.Create("Avg hit", MetricKind.Damage, 200f, 256f),
+                        CooldownChange = MetricChange.Create("Cooldown", MetricKind.Cooldown, 6f, 5.2f),
+                    };
+                    rep.DetailMetrics.Add(MetricChange.Create("Direct share", MetricKind.Percent, 0.50f, 0.60f));
+                    rep.Notes.Add("Causal formula note");
+
+                    // L1 Lite (not holding Show Details): 1-line verdict, no calibrated badge, no PrimaryHit/Details/Notes, shows step-up hint
+                    string l1 = TooltipRenderer.Render(rep, ExperienceTiers.Lite, false);
+                    AssertTrue(l1.IndexOf("#1/6 Best", StringComparison.Ordinal) >= 0, "L1 must keep #1 rank badge: " + l1);
+                    AssertTrue(l1.IndexOf("+14.5%", StringComparison.Ordinal) >= 0, "L1 must show Build DPS verdict: " + l1);
+                    AssertTrue(l1.IndexOf("Calibrated", StringComparison.Ordinal) < 0, "L1 must omit technical calibration badge: " + l1);
+                    AssertTrue(l1.IndexOf("Avg hit", StringComparison.Ordinal) < 0, "L1 must hide core hit breakdown until Show Details held: " + l1);
+                    AssertTrue(l1.IndexOf("Causal formula note", StringComparison.Ordinal) < 0, "L1 must hide technical notes: " + l1);
+                    AssertTrue(l1.IndexOf("Hold Show Details for more", StringComparison.Ordinal) >= 0, "L1 must show progressive hint: " + l1);
+
+                    // L1 Lite + holding Show Details: steps up to L2 Standard (shows badge + Avg hit + ROI, still hides DetailMetrics/Notes)
+                    string l1Held = TooltipRenderer.Render(rep, ExperienceTiers.Lite, true);
+                    AssertTrue(l1Held.IndexOf("Calibrated · 42 hits", StringComparison.Ordinal) >= 0, "L1+Details must show calibration badge: " + l1Held);
+                    AssertTrue(l1Held.IndexOf("Avg hit", StringComparison.Ordinal) >= 0, "L1+Details must show core metrics: " + l1Held);
+                    AssertTrue(l1Held.IndexOf("Causal formula note", StringComparison.Ordinal) < 0, "L1+Details steps to L2 (not L3): " + l1Held);
+
+                    // L2 Standard (not holding Show Details): shows badge + ROI + core metrics + breakdown hint
+                    string l2 = TooltipRenderer.Render(rep, ExperienceTiers.Standard, false);
+                    AssertTrue(l2.IndexOf("Avg hit", StringComparison.Ordinal) >= 0, "L2 must show core metrics.");
+                    AssertTrue(l2.IndexOf("Hold Show Details for breakdown", StringComparison.Ordinal) >= 0, "L2 must show breakdown cue.");
+                    AssertTrue(l2.IndexOf("Causal formula note", StringComparison.Ordinal) < 0, "L2 must keep Notes behind Show Details.");
+
+                    // L2 Standard + holding Show Details -> L3 full breakdown
+                    string l2Held = TooltipRenderer.Render(rep, ExperienceTiers.Standard, true);
+                    AssertTrue(l2Held.IndexOf("Direct share", StringComparison.Ordinal) >= 0, "L2+Details must render DetailMetrics.");
+                    AssertTrue(l2Held.IndexOf("Causal formula note", StringComparison.Ordinal) >= 0, "L2+Details must render Notes.");
+
+                    // L3 Expert (not holding Show Details): always expanded with zero hold-key cue
+                    string l3 = TooltipRenderer.Render(rep, ExperienceTiers.Expert, false);
+                    AssertTrue(l3.IndexOf("Direct share", StringComparison.Ordinal) >= 0, "L3 must always render DetailMetrics.");
+                    AssertTrue(l3.IndexOf("Causal formula note", StringComparison.Ordinal) >= 0, "L3 must always render Notes.");
+                    AssertTrue(l3.IndexOf("Hold Show Details", StringComparison.Ordinal) < 0, "L3 must not print Hold Show Details prompt.");
+
+                    // Utility-only report in L1 Lite must still show its top primary metric (never blank)
+                    ImpactReport util = new ImpactReport { HeaderTitle = "Upgrade Impact" };
+                    util.PrimaryMetrics.Add(MetricChange.Create("Shield", MetricKind.Shield, 120f, 180f));
+                    string utilL1 = TooltipRenderer.Render(util, ExperienceTiers.Lite, false);
+                    AssertTrue(utilL1.IndexOf("Shield", StringComparison.Ordinal) >= 0, "L1 utility fallback must render top metric: " + utilL1);
+                }
+                finally
+                {
+                    Loc.SetThreadLanguage(null);
+                }
+            });
+
+            Test("TooltipRenderer_GroundGem_AndChaosReward_ProgressiveTiers", delegate
+            {
+                Loc.SetThreadLanguage("en-US");
+                try
+                {
+                    // 1) Ground gem advice (Keep/Equip wins over Dismantle)
+                    GroundGemAdvice advKeep = new GroundGemAdvice
+                    {
+                        IsCalibrated = true,
+                        BestSlot = SkillSlotIds.Q,
+                        BestSkillName = "Fireball",
+                        BestBuildDpsPercent = 16.4f,
+                        RunnerUpSlot = SkillSlotIds.W,
+                        RunnerUpSkillName = "IceBolt",
+                        RunnerUpBuildDpsPercent = 7.1f,
+                        ShopGoldCost = 200,
+                        ShopGoldRoiPer100 = 8.2f,
+                        DismantleDustAmount = 45,
+                        DismantleEquivalentBuildDpsPercent = 6.0f,
+                        BestUpgradeWithDismantleName = "Fireball",
+                    };
+
+                    string gL1 = TooltipRenderer.RenderGroundGemAdvice(advKeep, ExperienceTiers.Lite, false);
+                    AssertTrue(gL1.IndexOf("Fireball", StringComparison.Ordinal) >= 0 && gL1.IndexOf("+16.4%", StringComparison.Ordinal) >= 0, "L1 ground advice must show best socket.");
+                    AssertTrue(gL1.IndexOf("#2", StringComparison.Ordinal) < 0, "L1 ground advice must hide #2 runner-up.");
+                    AssertTrue(gL1.IndexOf("Shop 200g", StringComparison.Ordinal) < 0, "L1 ground advice must hide shop gold ROI.");
+                    AssertTrue(gL1.IndexOf("Hold Show Details for runner-up", StringComparison.Ordinal) >= 0, "L1 ground advice must show step-up cue.");
+
+                    string gL2 = TooltipRenderer.RenderGroundGemAdvice(advKeep, ExperienceTiers.Standard, false);
+                    AssertTrue(gL2.IndexOf("#2", StringComparison.Ordinal) >= 0, "L2 ground advice must show #2 runner-up.");
+                    AssertTrue(gL2.IndexOf("Shop 200g", StringComparison.Ordinal) >= 0, "L2 ground advice must show shop gold ROI.");
+                    AssertTrue(gL2.IndexOf("Verdict:", StringComparison.Ordinal) < 0, "L2 ground advice reserves explicit verdict for L3 / Show Details.");
+
+                    string gL3 = TooltipRenderer.RenderGroundGemAdvice(advKeep, ExperienceTiers.Expert, false);
+                    AssertTrue(gL3.IndexOf("Verdict: Keep/Equip (+10.4% DPS over dismantle)", StringComparison.Ordinal) >= 0,
+                        "L3 ground advice must show Keep/Equip verdict: " + gL3);
+
+                    // Dismantle wins case
+                    GroundGemAdvice advDismantle = new GroundGemAdvice
+                    {
+                        IsCalibrated = true,
+                        BestSlot = SkillSlotIds.Q,
+                        BestSkillName = "Fireball",
+                        BestBuildDpsPercent = 4.0f,
+                        DismantleDustAmount = 60,
+                        DismantleEquivalentBuildDpsPercent = 11.5f,
+                        BestUpgradeWithDismantleName = "Fireball",
+                    };
+                    string gL3Dismantle = TooltipRenderer.RenderGroundGemAdvice(advDismantle, ExperienceTiers.Expert, false);
+                    AssertTrue(gL3Dismantle.IndexOf("Verdict: Dismantle & reinvest (+7.5% DPS)", StringComparison.Ordinal) >= 0,
+                        "L3 ground advice must show Dismantle verdict: " + gL3Dismantle);
+
+                    // 2) Compact floor-drop advice
+                    string cL1 = TooltipRenderer.RenderCompactGroundGemAdvice(advKeep, ExperienceTiers.Lite);
+                    AssertTrue(cL1.IndexOf("Fireball", StringComparison.Ordinal) >= 0, "Compact L1 must show best socket.");
+                    AssertTrue(cL1.IndexOf("Dismantle", StringComparison.Ordinal) < 0, "Compact L1 must stay 1 line (no dismantle line).");
+
+                    string cL2 = TooltipRenderer.RenderCompactGroundGemAdvice(advKeep, ExperienceTiers.Standard);
+                    AssertTrue(cL2.IndexOf("Dismantle +45 dust", StringComparison.Ordinal) >= 0, "Compact L2 must include dismantle line.");
+
+                    // 3) Chaos reward card
+                    ImpactReport chaos = new ImpactReport
+                    {
+                        HeaderTitle = "Chaos Impact",
+                        Mode = PredictionMode.TelemetryCalibrated,
+                        WholeBuildDpsPercent = 12.0f,
+                    };
+                    chaos.StatChanges.Add(MetricChange.Create("Crit", MetricKind.Percent, 0.20f, 0.40f));
+                    chaos.Notes.Add("Primary chaos note");
+                    chaos.Notes.Add("Extra expert chaos note");
+
+                    string chL1 = TooltipRenderer.RenderChaosReward(chaos, ExperienceTiers.Lite, false);
+                    AssertTrue(chL1.IndexOf("+12%", StringComparison.Ordinal) >= 0, "Chaos L1 must show Build DPS.");
+                    AssertTrue(chL1.IndexOf("[Calibrated]", StringComparison.Ordinal) < 0, "Chaos L1 must omit badge.");
+                    AssertTrue(chL1.IndexOf("Primary chaos note", StringComparison.Ordinal) < 0, "Chaos L1 must omit extra note when headline present.");
+
+                    string chL2 = TooltipRenderer.RenderChaosReward(chaos, ExperienceTiers.Standard, false);
+                    AssertTrue(chL2.IndexOf("[Calibrated]", StringComparison.Ordinal) >= 0, "Chaos L2 must include badge.");
+                    AssertTrue(chL2.IndexOf("Primary chaos note", StringComparison.Ordinal) >= 0, "Chaos L2 must include first note.");
+                    AssertTrue(chL2.IndexOf("Extra expert chaos note", StringComparison.Ordinal) < 0, "Chaos L2 must omit extra notes.");
+
+                    string chL3 = TooltipRenderer.RenderChaosReward(chaos, ExperienceTiers.Expert, false);
+                    AssertTrue(chL3.IndexOf("Crit +20pp", StringComparison.Ordinal) >= 0, "Chaos L3 must include StatChanges: " + chL3);
+                    AssertTrue(chL3.IndexOf("Extra expert chaos note", StringComparison.Ordinal) >= 0, "Chaos L3 must include extra notes: " + chL3);
+                }
+                finally
+                {
+                    Loc.SetThreadLanguage(null);
                 }
             });
         }

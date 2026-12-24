@@ -202,7 +202,8 @@ namespace ShapeOfDreamsSkillControl
             try { dust = player.dreamDust; gold = player.gold; } catch { }
 
             string key = pk + ":" + epVer + ":" + dust + ":" + gold + ":"
-                + _mod.Config.AdvisorGemQualityStep + ":" + _mod.Config.AdvisorSortMode + ":" + Loc.CurrentLanguage();
+                + _mod.Config.AdvisorGemQualityStep + ":" + _mod.Config.AdvisorSortMode + ":"
+                + _mod.Config.ExperienceTier + ":" + _mod.Config.TooltipDetailLevel + ":" + Loc.CurrentLanguage();
             if (!force && string.Equals(key, _lastRenderKey, StringComparison.Ordinal))
             {
                 return false;
@@ -435,9 +436,12 @@ namespace ShapeOfDreamsSkillControl
 
                 UiFactory.ApplyIcon(av.IconBorder, av.Icon, av.Glyph, UiIconCache.ResolveUpgrade(rec, hero));
 
-                string badge = rec.IsCalibrated
-                    ? string.Format("<color=#45c5d2>[{0} · {1}]</color>", Loc.T("实战校准", "Calibrated"), rep.SampleCount)
-                    : string.Format("<color=#9eb5c7>[{0}]</color>", Loc.T("理论预估", "Cold-start"));
+                int detailRank = ExperienceTiers.Rank(_mod.Config.TooltipDetailLevel);
+                string badge = detailRank == 0
+                    ? string.Empty
+                    : (rec.IsCalibrated
+                        ? string.Format("  <color=#45c5d2>[{0} · {1}]</color>", Loc.T("实战校准", "Calibrated"), rep.SampleCount)
+                        : string.Format("  <color=#9eb5c7>[{0}]</color>", Loc.T("理论预估", "Cold-start")));
                 string slotTag = rec.IsSkill
                     ? ("[" + SkillSlotIds.Label(rec.Slot) + "]")
                     : ("[" + SkillSlotIds.Label(rec.Slot) + Loc.T("精粹", " Ess") + "]");
@@ -446,8 +450,8 @@ namespace ShapeOfDreamsSkillControl
                     : string.Format("{0}% → {1}%", rec.CurrentValue, rec.NextValue);
                 string costStr = FormatCostBadge(rec, rep);
 
-                av.Title.text = string.Format("{0} <b>{1}</b>  <size=84%><color=#9eb5c7>{2}</color>{3}  {4}</size>", slotTag, rec.DisplayName, stepStr, costStr, badge);
-                av.Details.text = BuildAdvisorSummaryLine(rep);
+                av.Title.text = string.Format("{0} <b>{1}</b>  <size=84%><color=#9eb5c7>{2}</color>{3}{4}</size>", slotTag, rec.DisplayName, stepStr, costStr, badge);
+                av.Details.text = BuildAdvisorSummaryLine(rep, detailRank);
 
                 float barMetric = byRoi && rec.DustRoiPercentPer100.HasValue ? rec.DustRoiPercentPer100.Value : rec.ScorePercent;
                 Color barCol = barMetric >= 0f ? (isBest ? UiTheme.Gold : UiTheme.Positive) : UiTheme.Negative;
@@ -518,7 +522,7 @@ namespace ShapeOfDreamsSkillControl
             return string.Empty;
         }
 
-        private static string BuildAdvisorSummaryLine(ImpactReport rep)
+        private static string BuildAdvisorSummaryLine(ImpactReport rep, int detailRank)
         {
             List<string> parts = new List<string>();
             if (rep.PrimaryHit != null && rep.PrimaryHit.HasChange)
@@ -536,15 +540,19 @@ namespace ShapeOfDreamsSkillControl
                     parts.Add(string.Format("{0} {1:0.##}→{2:0.##}", rep.CooldownChange.Label, rep.CooldownChange.Current, rep.CooldownChange.Next));
                 }
             }
-            if (rep.DustRoiPercentPer100.HasValue && rep.DreamDustCost > 0)
+            if (detailRank >= 1)
             {
-                parts.Add(string.Format("{0}{1}", rep.DustRoiPercentPer100.Value.ToString("+0.#;-0.#;0"), Loc.T("%/100尘", "%/100d")));
+                if (rep.DustRoiPercentPer100.HasValue && rep.DreamDustCost > 0)
+                {
+                    parts.Add(string.Format("{0}{1}", rep.DustRoiPercentPer100.Value.ToString("+0.#;-0.#;0"), Loc.T("%/100尘", "%/100d")));
+                }
+                else if (rep.GoldRoiPercentPer100.HasValue && rep.GoldCost > 0)
+                {
+                    parts.Add(string.Format("{0}{1}", rep.GoldRoiPercentPer100.Value.ToString("+0.#;-0.#;0"), Loc.T("%/100金", "%/100g")));
+                }
             }
-            else if (rep.GoldRoiPercentPer100.HasValue && rep.GoldCost > 0)
-            {
-                parts.Add(string.Format("{0}{1}", rep.GoldRoiPercentPer100.Value.ToString("+0.#;-0.#;0"), Loc.T("%/100金", "%/100g")));
-            }
-            for (int i = 0; i < Math.Min(3, rep.StatChanges.Count); i++)
+            int maxStats = detailRank == 0 ? 1 : 3;
+            for (int i = 0; i < Math.Min(maxStats, rep.StatChanges.Count); i++)
             {
                 MetricChange s = rep.StatChanges[i];
                 if (s.Kind == MetricKind.Percent)
@@ -557,7 +565,8 @@ namespace ShapeOfDreamsSkillControl
                     parts.Add(string.Format("{0} {1:+0.#;-0.#;0}", s.Label, s.Delta));
                 }
             }
-            for (int i = 0; i < Math.Min(2, rep.PrimaryMetrics.Count); i++)
+            int maxPrimary = detailRank == 0 ? 1 : 2;
+            for (int i = 0; i < Math.Min(maxPrimary, rep.PrimaryMetrics.Count); i++)
             {
                 MetricChange pm = rep.PrimaryMetrics[i];
                 if (!pm.HasChange) continue;
@@ -568,6 +577,29 @@ namespace ShapeOfDreamsSkillControl
                 else
                 {
                     parts.Add(string.Format("{0} {1}→{2}", pm.Label, UiFactory.FormatAmount(pm.Current), UiFactory.FormatAmount(pm.Next)));
+                }
+            }
+            if (detailRank == 0 && parts.Count > 2)
+            {
+                parts.RemoveRange(2, parts.Count - 2);
+            }
+            if (detailRank >= 2)
+            {
+                if (rep.DetailMetrics.Count > 0 && rep.DetailMetrics[0] != null)
+                {
+                    MetricChange dm = rep.DetailMetrics[0];
+                    if (dm.HasChange)
+                    {
+                        parts.Add(string.Format("{0} {1}→{2}", dm.Label, UiFactory.FormatAmount(dm.Current), UiFactory.FormatAmount(dm.Next)));
+                    }
+                    else
+                    {
+                        parts.Add(string.Format("{0} {1}", dm.Label, UiFactory.FormatAmount(dm.Current)));
+                    }
+                }
+                else if (rep.Notes.Count > 0 && !string.IsNullOrEmpty(rep.Notes[0]))
+                {
+                    parts.Add(rep.Notes[0]);
                 }
             }
             return parts.Count > 0 ? string.Join("  ·  ", parts.ToArray()) : Loc.T("详见技能悬浮窗展开拆解", "Hover item tooltip for breakdown");

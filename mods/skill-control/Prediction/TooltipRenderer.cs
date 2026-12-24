@@ -13,19 +13,34 @@ namespace ShapeOfDreamsSkillControl
 
         public static string Render(ImpactReport report)
         {
+            return Render(report, ExperienceTiers.Standard, IsShowDetailsHeld());
+        }
+
+        public static string Render(ImpactReport report, string detailLevel)
+        {
+            return Render(report, detailLevel, IsShowDetailsHeld());
+        }
+
+        internal static string Render(ImpactReport report, string detailLevel, bool detailsHeld)
+        {
             if (report == null || !report.HasContent) return null;
 
-            bool details = IsShowDetailsHeld();
+            int baseRank = ExperienceTiers.Rank(detailLevel);
+            int effRank = Math.Min(2, baseRank + (detailsHeld ? 1 : 0));
             StringBuilder sb = new StringBuilder(448);
-
-            string badge = report.Mode == PredictionMode.TelemetryCalibrated
-                ? string.Format(Loc.T("实战校准 · {0}次", "Calibrated · {0} hits"), report.SampleCount)
-                : Loc.T("理论预估", "Cold-start");
 
             sb.Append("<color=").Append(Accent).Append("><b>")
                 .Append(report.HeaderTitle ?? Loc.T("收益分析", "Impact"))
-                .Append("</b></color> <size=80%><color=").Append(Muted).Append(">[")
-                .Append(badge).Append("]</color></size>");
+                .Append("</b></color>");
+
+            if (effRank >= 1)
+            {
+                string badge = report.Mode == PredictionMode.TelemetryCalibrated
+                    ? string.Format(Loc.T("实战校准 · {0}次", "Calibrated · {0} hits"), report.SampleCount)
+                    : Loc.T("理论预估", "Cold-start");
+                sb.Append(" <size=80%><color=").Append(Muted).Append(">[")
+                    .Append(badge).Append("]</color></size>");
+            }
 
             if (report.IsUtilityChargeOnly)
             {
@@ -66,6 +81,82 @@ namespace ShapeOfDreamsSkillControl
             bool hasDustRoi = !isFree && !hasGoldRoi && !hasGoldCostOnly
                 && report.DustRoiPercentPer100.HasValue
                 && report.DreamDustCost > 0;
+
+            if (effRank == 0)
+            {
+                // L1 Lite: concise 1-line verdict; hold Show Details to step up to L2 core breakdown.
+                bool showedHeadline = false;
+                if (report.WholeBuildDpsPercent.HasValue || report.SlotOutputPercent.HasValue || isFree)
+                {
+                    sb.Append('\n');
+                    bool first = true;
+                    if (report.WholeBuildDpsPercent.HasValue)
+                    {
+                        float pct = report.WholeBuildDpsPercent.Value;
+                        sb.Append(Loc.T("整套 DPS ", "Build DPS "))
+                            .Append("<color=").Append(PercentColor(pct)).Append("><b>")
+                            .Append(pct.ToString("+0.#;-0.#;0")).Append("%</b></color>");
+                        first = false;
+                        showedHeadline = true;
+                    }
+                    else if (report.SlotOutputPercent.HasValue)
+                    {
+                        float pct = report.SlotOutputPercent.Value;
+                        sb.Append(Loc.T("本槽 ", "Slot "))
+                            .Append("<color=").Append(PercentColor(pct)).Append("><b>")
+                            .Append(pct.ToString("+0.#;-0.#;0")).Append("%</b></color>");
+                        first = false;
+                        showedHeadline = true;
+                    }
+                    if (isFree)
+                    {
+                        if (!first) sb.Append("  ·  ");
+                        sb.Append("<color=").Append(Positive).Append("><b>")
+                            .Append(Loc.T("免费", "Free"))
+                            .Append("</b></color>");
+                        showedHeadline = true;
+                    }
+                }
+
+                // Utility/support fallback so L1 never renders an empty header-only card.
+                MetricChange shownFallbackMetric = null;
+                if (!showedHeadline)
+                {
+                    if (report.PrimaryMetrics.Count > 0) shownFallbackMetric = report.PrimaryMetrics[0];
+                    else if (report.StatChanges.Count > 0) shownFallbackMetric = report.StatChanges[0];
+                    else if (report.CooldownChange != null) shownFallbackMetric = report.CooldownChange;
+                    else if (report.PrimaryHit != null) shownFallbackMetric = report.PrimaryHit;
+                    else if (report.CycleDpsChange != null) shownFallbackMetric = report.CycleDpsChange;
+
+                    if (shownFallbackMetric != null)
+                    {
+                        AppendMetric(sb, shownFallbackMetric);
+                        showedHeadline = true;
+                    }
+                    else if (report.Notes.Count > 0)
+                    {
+                        sb.Append("\n<size=84%><color=").Append(Muted).Append(">").Append(report.Notes[0]).Append("</color></size>");
+                    }
+                }
+
+                bool hasHiddenMore = (report.WholeBuildDpsPercent.HasValue && report.SlotOutputPercent.HasValue)
+                    || hasDustRoi || hasGoldRoi || hasGoldCostOnly
+                    || (report.PrimaryHit != null && report.PrimaryHit != shownFallbackMetric)
+                    || (report.CooldownChange != null && report.CooldownChange != shownFallbackMetric)
+                    || (report.CycleDpsChange != null && report.CycleDpsChange != shownFallbackMetric)
+                    || report.StatChanges.Count > (shownFallbackMetric != null && report.StatChanges.Count > 0 && report.StatChanges[0] == shownFallbackMetric ? 1 : 0)
+                    || report.PrimaryMetrics.Count > (shownFallbackMetric != null && report.PrimaryMetrics.Count > 0 && report.PrimaryMetrics[0] == shownFallbackMetric ? 1 : 0)
+                    || report.DetailMetrics.Count > 0
+                    || report.Notes.Count > (showedHeadline ? 0 : 1);
+
+                if (hasHiddenMore)
+                {
+                    sb.Append("\n<size=78%><color=").Append(Muted).Append(">")
+                        .Append(Loc.T("按住“显示详情”查看变化明细", "Hold Show Details for more"))
+                        .Append("</color></size>");
+                }
+                return sb.ToString();
+            }
 
             if (report.WholeBuildDpsPercent.HasValue
                 || report.SlotOutputPercent.HasValue
@@ -132,7 +223,7 @@ namespace ShapeOfDreamsSkillControl
             for (int i = 0; i < report.StatChanges.Count; i++) AppendMetric(sb, report.StatChanges[i]);
             for (int i = 0; i < report.PrimaryMetrics.Count; i++) AppendMetric(sb, report.PrimaryMetrics[i]);
 
-            if (details)
+            if (effRank >= 2)
             {
                 for (int i = 0; i < report.DetailMetrics.Count; i++) AppendMetric(sb, report.DetailMetrics[i]);
                 for (int i = 0; i < report.Notes.Count; i++)
@@ -152,6 +243,16 @@ namespace ShapeOfDreamsSkillControl
 
         public static string RenderGroundGemAdvice(GroundGemAdvice advice)
         {
+            return RenderGroundGemAdvice(advice, ExperienceTiers.Standard, IsShowDetailsHeld());
+        }
+
+        public static string RenderGroundGemAdvice(GroundGemAdvice advice, string detailLevel)
+        {
+            return RenderGroundGemAdvice(advice, detailLevel, IsShowDetailsHeld());
+        }
+
+        internal static string RenderGroundGemAdvice(GroundGemAdvice advice, string detailLevel, bool detailsHeld)
+        {
             if (advice == null) return null;
             bool hasSocketAdvice = advice.IsGlobal || advice.BestSlot != SkillSlotIds.Unknown;
             if (!advice.HasDuplicateEquipped && !hasSocketAdvice && advice.DismantleDustAmount <= 0 && advice.ShopGoldCost <= 0)
@@ -159,15 +260,22 @@ namespace ShapeOfDreamsSkillControl
                 return null;
             }
 
+            int baseRank = ExperienceTiers.Rank(detailLevel);
+            int effRank = Math.Min(2, baseRank + (detailsHeld ? 1 : 0));
             StringBuilder sb = new StringBuilder(320);
+            float? primaryActionDps = null;
 
             if (advice.HasDuplicateEquipped)
             {
                 sb.Append("<color=").Append(Accent).Append("><b>")
                     .Append(Loc.T("合并升级预估", "Merge Upgrade"))
-                    .Append("</b></color> <size=80%><color=").Append(Muted).Append(">[")
-                    .Append(advice.IsCalibrated ? Loc.T("实战校准", "Calibrated") : Loc.T("理论预估", "Cold-start"))
-                    .Append("]</color></size>");
+                    .Append("</b></color>");
+                if (effRank >= 1)
+                {
+                    sb.Append(" <size=80%><color=").Append(Muted).Append(">[")
+                        .Append(advice.IsCalibrated ? Loc.T("实战校准", "Calibrated") : Loc.T("理论预估", "Cold-start"))
+                        .Append("]</color></size>");
+                }
 
                 sb.Append('\n').Append("<color=").Append(Gold).Append("><b>★ ")
                     .Append(SkillSlotIds.Label(advice.DuplicateSlot)).Append(" · ").Append(advice.DuplicateSkillName)
@@ -177,6 +285,7 @@ namespace ShapeOfDreamsSkillControl
                 if (advice.MergeBuildDpsPercent.HasValue)
                 {
                     float pct = advice.MergeBuildDpsPercent.Value;
+                    primaryActionDps = pct;
                     sb.Append("  <color=").Append(PercentColor(pct)).Append("><b>")
                         .Append(pct.ToString("+0.#;-0.#;0")).Append("%</b></color> <size=82%><color=").Append(Muted).Append(">")
                         .Append(Loc.T("整套 DPS", "Build DPS")).Append("</color></size>");
@@ -189,14 +298,18 @@ namespace ShapeOfDreamsSkillControl
                     .Append("</b></color>");
                 if (advice.GlobalBuildDpsPercent.HasValue)
                 {
-                    sb.Append(" <size=80%><color=").Append(Muted).Append(">[")
-                        .Append(advice.IsCalibrated ? Loc.T("实战校准", "Calibrated") : Loc.T("理论预估", "Cold-start"))
-                        .Append("]</color></size>");
+                    if (effRank >= 1)
+                    {
+                        sb.Append(" <size=80%><color=").Append(Muted).Append(">[")
+                            .Append(advice.IsCalibrated ? Loc.T("实战校准", "Calibrated") : Loc.T("理论预估", "Cold-start"))
+                            .Append("]</color></size>");
+                    }
                     float gPct = advice.GlobalBuildDpsPercent.Value;
+                    primaryActionDps = gPct;
                     sb.Append('\n').Append(Loc.T("整套 DPS ", "Build DPS "))
                         .Append("<color=").Append(PercentColor(gPct)).Append("><b>")
                         .Append(gPct.ToString("+0.#;-0.#;0")).Append("%</b></color>");
-                    if (!string.IsNullOrEmpty(advice.StatSummary))
+                    if (effRank >= 1 && !string.IsNullOrEmpty(advice.StatSummary))
                     {
                         sb.Append("  <size=84%><color=").Append(Muted).Append(">(")
                             .Append(advice.StatSummary).Append(")</color></size>");
@@ -214,16 +327,21 @@ namespace ShapeOfDreamsSkillControl
                     : Loc.T("槽位倍率", "Slot mult");
                 sb.Append("<color=").Append(Accent).Append("><b>")
                     .Append(Loc.T("最佳镶嵌槽位", "Best Socket"))
-                    .Append("</b></color> <size=80%><color=").Append(Muted).Append(">[")
-                    .Append(advice.IsCalibrated ? Loc.T("实战校准", "Calibrated") : Loc.T("理论预估", "Cold-start"))
-                    .Append("]</color></size>");
+                    .Append("</b></color>");
+                if (effRank >= 1)
+                {
+                    sb.Append(" <size=80%><color=").Append(Muted).Append(">[")
+                        .Append(advice.IsCalibrated ? Loc.T("实战校准", "Calibrated") : Loc.T("理论预估", "Cold-start"))
+                        .Append("]</color></size>");
+                }
                 sb.Append('\n').Append("<color=").Append(Gold).Append("><b>★ ")
                     .Append(SkillSlotIds.Label(advice.BestSlot)).Append(" · ").Append(advice.BestSkillName)
                     .Append("</b></color>  <color=").Append(PercentColor(advice.BestBuildDpsPercent)).Append("><b>")
                     .Append(advice.BestBuildDpsPercent.ToString("+0.#;-0.#;0")).Append("%</b></color> <size=82%><color=").Append(Muted).Append(">")
                     .Append(tag).Append("</color></size>");
+                if (advice.IsCalibrated) primaryActionDps = advice.BestBuildDpsPercent;
 
-                if (advice.RunnerUpSlot != SkillSlotIds.Unknown)
+                if (effRank >= 1 && advice.RunnerUpSlot != SkillSlotIds.Unknown)
                 {
                     sb.Append("\n<size=85%><color=").Append(Muted).Append(">#2 ")
                         .Append(SkillSlotIds.Label(advice.RunnerUpSlot)).Append(" · ").Append(advice.RunnerUpSkillName)
@@ -237,7 +355,7 @@ namespace ShapeOfDreamsSkillControl
                     .Append("</b></color>");
             }
 
-            if (advice.ShopGoldCost > 0)
+            if (effRank >= 1 && advice.ShopGoldCost > 0)
             {
                 sb.Append("\n<size=85%><color=").Append(Gold).Append(">");
                 if (advice.ShopGoldRoiPer100.HasValue)
@@ -258,7 +376,7 @@ namespace ShapeOfDreamsSkillControl
             {
                 sb.Append("\n<size=85%><color=").Append(Muted).Append(">")
                     .Append(string.Format(Loc.T("拆解 +{0} 梦尘", "Dismantle +{0} dust"), advice.DismantleDustAmount));
-                if (advice.DismantleEquivalentBuildDpsPercent.HasValue && !string.IsNullOrEmpty(advice.BestUpgradeWithDismantleName))
+                if (effRank >= 1 && advice.DismantleEquivalentBuildDpsPercent.HasValue && !string.IsNullOrEmpty(advice.BestUpgradeWithDismantleName))
                 {
                     float eqPct = advice.DismantleEquivalentBuildDpsPercent.Value;
                     sb.Append("  ·  <color=").Append(PercentColor(eqPct)).Append(">")
@@ -271,6 +389,44 @@ namespace ShapeOfDreamsSkillControl
                 sb.Append("</color></size>");
             }
 
+            if (effRank >= 2 && primaryActionDps.HasValue && advice.DismantleEquivalentBuildDpsPercent.HasValue)
+            {
+                float diff = primaryActionDps.Value - advice.DismantleEquivalentBuildDpsPercent.Value;
+                sb.Append("\n<size=82%>");
+                if (diff >= 0.5f)
+                {
+                    sb.Append("<color=").Append(Positive).Append(">")
+                        .Append(string.Format(Loc.T("建议：优先保留/镶嵌（领先拆解 +{0:0.#}% DPS）", "Verdict: Keep/Equip (+{0:0.#}% DPS over dismantle)"), diff))
+                        .Append("</color>");
+                }
+                else if (diff <= -0.5f)
+                {
+                    sb.Append("<color=").Append(Gold).Append(">")
+                        .Append(string.Format(Loc.T("建议：拆解再投资更优（领先 +{0:0.#}% DPS）", "Verdict: Dismantle & reinvest (+{0:0.#}% DPS)"), -diff))
+                        .Append("</color>");
+                }
+                else
+                {
+                    sb.Append("<color=").Append(Muted).Append(">")
+                        .Append(string.Format(Loc.T("建议：镶嵌与拆解收益接近（差值 {0}%）", "Verdict: Equip ≈ Dismantle ({0}%)"), diff.ToString("+0.#;-0.#;0")))
+                        .Append("</color>");
+                }
+                sb.Append("</size>");
+            }
+            else if (effRank == 0)
+            {
+                bool hasMore = advice.RunnerUpSlot != SkillSlotIds.Unknown
+                    || advice.ShopGoldCost > 0
+                    || advice.DismantleEquivalentBuildDpsPercent.HasValue
+                    || (!string.IsNullOrEmpty(advice.StatSummary) && advice.IsGlobal && advice.GlobalBuildDpsPercent.HasValue);
+                if (hasMore)
+                {
+                    sb.Append("\n<size=78%><color=").Append(Muted).Append(">")
+                        .Append(Loc.T("按住“显示详情”对比次选与拆解价值", "Hold Show Details for runner-up & value"))
+                        .Append("</color></size>");
+                }
+            }
+
             return sb.ToString();
         }
 
@@ -279,6 +435,11 @@ namespace ShapeOfDreamsSkillControl
         /// </summary>
         public static string RenderCompactGroundGemAdvice(GroundGemAdvice advice)
         {
+            return RenderCompactGroundGemAdvice(advice, ExperienceTiers.Standard);
+        }
+
+        public static string RenderCompactGroundGemAdvice(GroundGemAdvice advice, string detailLevel)
+        {
             if (advice == null) return null;
             bool hasSocketAdvice = advice.IsGlobal || advice.BestSlot != SkillSlotIds.Unknown;
             if (!advice.HasDuplicateEquipped && !hasSocketAdvice && advice.DismantleDustAmount <= 0)
@@ -286,6 +447,7 @@ namespace ShapeOfDreamsSkillControl
                 return null;
             }
 
+            int rank = ExperienceTiers.Rank(detailLevel);
             StringBuilder sb = new StringBuilder(224);
             bool hasPrimary = false;
 
@@ -318,7 +480,7 @@ namespace ShapeOfDreamsSkillControl
                     sb.Append(Loc.T("整套 DPS ", "Build DPS "))
                         .Append("<color=").Append(PercentColor(gPct)).Append("><b>")
                         .Append(gPct.ToString("+0.#;-0.#;0")).Append("%</b></color>");
-                    if (!string.IsNullOrEmpty(advice.StatSummary))
+                    if (rank >= 1 && !string.IsNullOrEmpty(advice.StatSummary))
                     {
                         sb.Append(" <color=").Append(Muted).Append(">(").Append(advice.StatSummary).Append(")</color>");
                     }
@@ -347,12 +509,12 @@ namespace ShapeOfDreamsSkillControl
                 hasPrimary = true;
             }
 
-            if (advice.DismantleDustAmount > 0)
+            if (advice.DismantleDustAmount > 0 && (rank >= 1 || !hasPrimary))
             {
                 if (hasPrimary) sb.Append('\n');
                 sb.Append("<size=82%><color=").Append(Muted).Append(">")
                     .Append(string.Format(Loc.T("拆解 +{0} 梦尘", "Dismantle +{0} dust"), advice.DismantleDustAmount));
-                if (advice.DismantleEquivalentBuildDpsPercent.HasValue && !string.IsNullOrEmpty(advice.BestUpgradeWithDismantleName))
+                if (rank >= 1 && advice.DismantleEquivalentBuildDpsPercent.HasValue && !string.IsNullOrEmpty(advice.BestUpgradeWithDismantleName))
                 {
                     float eqPct = advice.DismantleEquivalentBuildDpsPercent.Value;
                     sb.Append(" · <color=").Append(PercentColor(eqPct)).Append(">")
@@ -373,8 +535,21 @@ namespace ShapeOfDreamsSkillControl
         /// </summary>
         public static string RenderChaosReward(ImpactReport report)
         {
+            return RenderChaosReward(report, ExperienceTiers.Standard, IsShowDetailsHeld());
+        }
+
+        public static string RenderChaosReward(ImpactReport report, string detailLevel)
+        {
+            return RenderChaosReward(report, detailLevel, IsShowDetailsHeld());
+        }
+
+        internal static string RenderChaosReward(ImpactReport report, string detailLevel, bool detailsHeld)
+        {
             if (report == null || !report.HasContent) return null;
-            StringBuilder sb = new StringBuilder(160);
+            int baseRank = ExperienceTiers.Rank(detailLevel);
+            int effRank = Math.Min(2, baseRank + (detailsHeld ? 1 : 0));
+
+            StringBuilder sb = new StringBuilder(192);
             bool any = false;
 
             if (report.WholeBuildDpsPercent.HasValue)
@@ -396,7 +571,9 @@ namespace ShapeOfDreamsSkillControl
                 any = true;
             }
 
-            for (int i = 0; i < report.PrimaryMetrics.Count; i++)
+            int maxPrimary = effRank == 0 ? (any ? 0 : 1) : report.PrimaryMetrics.Count;
+            int addedPrimary = 0;
+            for (int i = 0; i < report.PrimaryMetrics.Count && addedPrimary < maxPrimary; i++)
             {
                 MetricChange pm = report.PrimaryMetrics[i];
                 if (pm == null || !pm.HasChange) continue;
@@ -407,6 +584,7 @@ namespace ShapeOfDreamsSkillControl
                     .Append(pm.Label).Append(' ').Append(FormatCompactMetricDelta(pm))
                     .Append("</b></color>");
                 any = true;
+                addedPrimary++;
             }
 
             bool hasNote = report.Notes.Count > 0 && !string.IsNullOrEmpty(report.Notes[0]);
@@ -418,9 +596,12 @@ namespace ShapeOfDreamsSkillControl
 
             if (any)
             {
-                sb.Append(" <size=80%><color=").Append(Muted).Append(">[")
-                    .Append(modeBadge).Append("]</color></size>");
-                if (hasNote)
+                if (effRank >= 1)
+                {
+                    sb.Append(" <size=80%><color=").Append(Muted).Append(">[")
+                        .Append(modeBadge).Append("]</color></size>");
+                }
+                if (effRank >= 1 && hasNote)
                 {
                     sb.Append("\n<size=84%><color=").Append(Gold).Append(">").Append(report.Notes[0]).Append("</color></size>");
                 }
@@ -429,10 +610,38 @@ namespace ShapeOfDreamsSkillControl
             {
                 sb.Append("<color=").Append(Accent).Append("><b>")
                     .Append(report.HeaderTitle ?? Loc.T("混沌收益预估", "Chaos Impact"))
-                    .Append("</b></color> <size=80%><color=").Append(Muted).Append(">[")
-                    .Append(modeBadge).Append("]</color></size>");
+                    .Append("</b></color>");
+                if (effRank >= 1)
+                {
+                    sb.Append(" <size=80%><color=").Append(Muted).Append(">[")
+                        .Append(modeBadge).Append("]</color></size>");
+                }
                 sb.Append("\n<size=84%><color=").Append(Gold).Append(">").Append(report.Notes[0]).Append("</color></size>");
             }
+
+            if (effRank >= 2)
+            {
+                if (report.StatChanges.Count > 0)
+                {
+                    sb.Append("\n<size=80%><color=").Append(Muted).Append(">");
+                    int sc = Math.Min(3, report.StatChanges.Count);
+                    for (int i = 0; i < sc; i++)
+                    {
+                        MetricChange st = report.StatChanges[i];
+                        if (i > 0) sb.Append(" · ");
+                        sb.Append(st.Label).Append(' ').Append(FormatCompactMetricDelta(st));
+                    }
+                    sb.Append("</color></size>");
+                }
+                for (int i = 1; i < report.Notes.Count && i < 3; i++)
+                {
+                    if (!string.IsNullOrEmpty(report.Notes[i]))
+                    {
+                        sb.Append("\n<size=78%><color=").Append(Muted).Append(">").Append(report.Notes[i]).Append("</color></size>");
+                    }
+                }
+            }
+
             return sb.ToString();
         }
 

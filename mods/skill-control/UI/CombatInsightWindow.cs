@@ -33,6 +33,7 @@ namespace ShapeOfDreamsSkillControl
         private readonly Button _copyBtn;
         private readonly Button _resetBtn;
         private readonly Button _closeBtn;
+        private readonly Button _tierBtn;
         private readonly Button _saveBtn;
         private readonly GameObject[] _pages = new GameObject[5];
 
@@ -191,6 +192,13 @@ namespace ShapeOfDreamsSkillControl
             UiFactory.SetLayout(footer, -1f, 26f, 1f, 0f);
             _status = UiFactory.Text("Status", footer.transform, string.Empty, 12f, TextAlignmentOptions.MidlineLeft, UiTheme.TextMuted, false, false);
             UiFactory.SetLayout(_status.gameObject, -1f, -1f, 1f, 0f);
+            _tierBtn = UiFactory.Button("TierQuickBtn", footer.transform, string.Empty, 11.5f, 102f, 24f, delegate
+            {
+                string nextTier = ExperienceTiers.Next(_mod.Config.ExperienceTier);
+                _mod.Config.ApplyExperienceTier(nextTier);
+                _mod.Ui.NotifyConfigChanged();
+                OnExperienceTierChanged();
+            });
             _saveBtn = UiFactory.Button("SaveBtn", footer.transform, string.Empty, 12f, 118f, 24f, delegate
             {
                 _mod.SaveConfig();
@@ -630,6 +638,29 @@ namespace ShapeOfDreamsSkillControl
             }
         }
 
+        internal void OnExperienceTierChanged()
+        {
+            _advisorView.InvalidateCache();
+            _settingsView.RefreshControlsFromConfig();
+            RefreshButtons();
+            _mod.SetStatus(string.Format(
+                Loc.T("已切换体验层级：{0}（点击保存设置生效）", "Experience tier: {0} (click Save to persist)"),
+                ExperienceTiers.Label(_mod.Config.ExperienceTier)));
+            UpdateStatusText();
+            if (IsVisible) RefreshDynamicDataInternal(true, true);
+        }
+
+        internal void OnTooltipDetailChanged()
+        {
+            _advisorView.InvalidateCache();
+            RefreshButtons();
+            _mod.SetStatus(string.Format(
+                Loc.T("已调整悬浮窗提示深度：{0}", "Tooltip detail level: {0}"),
+                ExperienceTiers.ShortLabel(_mod.Config.TooltipDetailLevel)));
+            UpdateStatusText();
+            if (IsVisible) RefreshDynamicDataInternal(true, true);
+        }
+
         internal void RefreshButtons()
         {
             int si = ScopeKeys.ToIndex(_mod.Config.DetailScope);
@@ -637,6 +668,10 @@ namespace ShapeOfDreamsSkillControl
             bool viewingArchivedEnc = _activeTab == TabCausality && _causalityView.SelectedEncounterId >= 0;
             for (int i = 0; i < 3; i++) UiFactory.SetButtonSelected(_scopeButtons[i], i == si && !viewingArchivedEnc);
             for (int i = 0; i < 5; i++) UiFactory.SetButtonSelected(_tabButtons[i], i == _activeTab);
+            if (_tierBtn != null)
+            {
+                UiFactory.SetButtonText(_tierBtn, ExperienceTiers.ShortLabel(_mod.Config.ExperienceTier));
+            }
             _advisorView.RefreshButtons();
         }
 

@@ -7,6 +7,9 @@ namespace ShapeOfDreamsSkillControl
         public int ConfigVersion;
 
         public string LanguageOverride = "auto";
+        public string ExperienceTier = ExperienceTiers.Standard;
+        public string TooltipDetailLevel = ExperienceTiers.Standard;
+        public bool ExpandAdvancedSettings;
 
         public bool EnableSkillControl = true;
         public bool AutoCastServerOnly = true;
@@ -80,6 +83,52 @@ namespace ShapeOfDreamsSkillControl
             "MassCleanse,Cleanse,Purify,MassProtection,Protection,Purgatory_Heal,Heal,Shield,Sanctuary,HarmlessWhispers,RepulsiveShield,Baptism,OrbOfLight";
         private const string OldDefaultSelfKeywords = "MassCleanse,Cleanse,Purify";
 
+        public void ApplyExperienceTier(string tier)
+        {
+            string target = ExperienceTiers.IsValid(tier) ? tier : ExperienceTiers.Standard;
+            ExperienceTier = target;
+            TooltipDetailLevel = target;
+
+            if (target == ExperienceTiers.Lite)
+            {
+                HudMode = HudModes.Minimal;
+                HudOutOfCombatFade = true;
+                PinTopUpgradeOnMiniHud = true;
+                ShowUpgradeImpactPreview = true;
+                ShowTooltipRankBadge = true;
+                ShowGroundGemAdvice = true;
+                ShowBuildSynergyPreview = false;
+                ShowBuildDiagnostics = false;
+                ShowTechnicalSourceNames = false;
+                ExpandAdvancedSettings = false;
+            }
+            else if (target == ExperienceTiers.Expert)
+            {
+                HudMode = HudModes.Standard;
+                HudOutOfCombatFade = false;
+                PinTopUpgradeOnMiniHud = true;
+                ShowUpgradeImpactPreview = true;
+                ShowTooltipRankBadge = true;
+                ShowGroundGemAdvice = true;
+                ShowBuildSynergyPreview = true;
+                ShowBuildDiagnostics = true;
+                ExpandAdvancedSettings = true;
+            }
+            else
+            {
+                HudMode = HudModes.Standard;
+                HudOutOfCombatFade = false;
+                PinTopUpgradeOnMiniHud = true;
+                ShowUpgradeImpactPreview = true;
+                ShowTooltipRankBadge = true;
+                ShowGroundGemAdvice = true;
+                ShowBuildSynergyPreview = true;
+                ShowBuildDiagnostics = true;
+                ShowTechnicalSourceNames = false;
+                ExpandAdvancedSettings = false;
+            }
+        }
+
         public void Normalize()
         {
             if (ConfigVersion < 7)
@@ -118,6 +167,12 @@ namespace ShapeOfDreamsSkillControl
                 }
                 ConfigVersion = 9;
             }
+            if (ConfigVersion < 10)
+            {
+                if (!ExperienceTiers.IsValid(ExperienceTier)) ExperienceTier = ExperienceTiers.Standard;
+                if (!ExperienceTiers.IsValid(TooltipDetailLevel)) TooltipDetailLevel = ExperienceTier;
+                ConfigVersion = 10;
+            }
 
             if (string.IsNullOrWhiteSpace(LanguageOverride)
                 || (!string.Equals(LanguageOverride, "auto", System.StringComparison.OrdinalIgnoreCase)
@@ -145,6 +200,8 @@ namespace ShapeOfDreamsSkillControl
             DetailRows = Mathf.Clamp(DetailRows, 10, 120);
             MultiplayerSyncInterval = Mathf.Clamp(MultiplayerSyncInterval, 1f, 5f);
 
+            if (!ExperienceTiers.IsValid(ExperienceTier)) ExperienceTier = ExperienceTiers.Standard;
+            if (!ExperienceTiers.IsValid(TooltipDetailLevel)) TooltipDetailLevel = ExperienceTiers.Standard;
             if (!ScopeKeys.IsValid(PinnedScope)) PinnedScope = ScopeKeys.Room;
             if (!ScopeKeys.IsValid(DetailScope)) DetailScope = ScopeKeys.Run;
             if (!HudModes.IsValid(HudMode)) HudMode = HudModes.Standard;
@@ -152,6 +209,65 @@ namespace ShapeOfDreamsSkillControl
             if (!AdvisorSortModes.IsValid(AdvisorSortMode)) AdvisorSortMode = AdvisorSortModes.BuildDps;
             if (!AttributionSortModes.IsValid(AttributionSortMode)) AttributionSortMode = AttributionSortModes.Counterfactual;
             AdvisorGemQualityStep = AdvisorGemQualityStep <= 75 ? 50 : 100;
+        }
+    }
+
+    public static class ExperienceTiers
+    {
+        public const string Lite = "Lite";
+        public const string Standard = "Standard";
+        public const string Expert = "Expert";
+
+        public static bool IsValid(string v)
+        {
+            return v == Lite || v == Standard || v == Expert;
+        }
+
+        public static int Rank(string v)
+        {
+            if (v == Lite) return 0;
+            if (v == Expert) return 2;
+            return 1;
+        }
+
+        public static string Next(string v)
+        {
+            if (v == Lite) return Standard;
+            if (v == Standard) return Expert;
+            return Lite;
+        }
+
+        public static string Label(string v)
+        {
+            if (v == Lite) return Loc.T("L1 入门精简", "L1 Lite");
+            if (v == Expert) return Loc.T("L3 硬核全量", "L3 Expert");
+            return Loc.T("L2 标准进阶", "L2 Standard");
+        }
+
+        public static string ShortLabel(string v)
+        {
+            if (v == Lite) return Loc.T("L1 精简", "L1 Lite");
+            if (v == Expert) return Loc.T("L3 硬核", "L3 Expert");
+            return Loc.T("L2 标准", "L2 Std");
+        }
+
+        public static string Description(string v)
+        {
+            if (v == Lite)
+            {
+                return Loc.T(
+                    "悬浮窗仅显示 1 行直接结论 + 极简 HUD（脱战自动淡化）；按住“显示详情”可临时展开明细。",
+                    "1-line tooltip verdict + Minimal HUD (fades out of combat); hold Show Details to peek at changes.");
+            }
+            if (v == Expert)
+            {
+                return Loc.T(
+                    "悬浮窗默认全量展开因果拆解、样本与公式注记，并展开全部高级遥测与调试选项。",
+                    "Always-expanded tooltips with causal breakdown, samples & notes, plus all advanced controls.");
+            }
+            return Loc.T(
+                "悬浮窗显示结论、性价比与核心变化 + 标准 HUD；按住“显示详情”展开完整因果拆解（推荐）。",
+                "Verdict, ROI & core changes + Standard HUD; hold Show Details for full breakdown (Recommended).");
         }
     }
 
