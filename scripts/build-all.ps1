@@ -50,11 +50,8 @@ if ($Targets.Count -eq 0) {
 $Summary = @()
 foreach ($t in $Targets) {
     Write-Host "=== Building $($t.Name) ==="
-    if ($t.Name -eq "skill-control") {
-        $locScript = Join-Path $t.Dir "scripts\check-localization.ps1"
-        if (-not (Test-Path -LiteralPath $locScript)) {
-            throw "Localization check script not found for mod '$($t.Name)': $locScript"
-        }
+    $locScript = Join-Path $t.Dir "scripts\check-localization.ps1"
+    if (Test-Path -LiteralPath $locScript -PathType Leaf) {
         Write-Host "--- Checking localization ($($t.Name)) ---"
         $global:LASTEXITCODE = 0
         & $locScript

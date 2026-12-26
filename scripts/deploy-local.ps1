@@ -14,6 +14,9 @@ $GameModsDir = Join-Path $GameDir "Mods"
 $FolderMap = @{
     "skill-control" = "ShapeOfDreamsSkillControl"
     "save-manager"  = "ShapeOfDreamsSaveManager"
+    "dream-pact"    = "ShapeOfDreamsDreamPact"
+    "dream-sight"   = "ShapeOfDreamsDreamSight"
+    "star-chart"    = "ShapeOfDreamsStarChart"
 }
 
 $AllowedAboutFiles = @(
@@ -141,25 +144,23 @@ foreach ($name in $Selected) {
         Copy-Item -LiteralPath $srcAudio -Destination $destAudio -Recurse -Force
     }
 
-    if ($name -eq "skill-control") {
-        $stalePaths = @(
-            (Join-Path $destDir "about\screenshots"),
-            (Join-Path $destDir "docs"),
-            (Join-Path $destDir "assets"),
-            (Join-Path $destDir "metadata.json"),
-            (Join-Path $destDir "README.md")
-        )
-        foreach ($stalePath in $stalePaths) {
-            if (Test-Path -LiteralPath $stalePath) {
-                Remove-Item -LiteralPath $stalePath -Recurse -Force
-                Write-Host "Pruned stale path: $stalePath"
-            }
+    $stalePaths = @(
+        (Join-Path $destDir "about\screenshots"),
+        (Join-Path $destDir "docs"),
+        (Join-Path $destDir "assets"),
+        (Join-Path $destDir "metadata.json"),
+        (Join-Path $destDir "README.md")
+    )
+    foreach ($stalePath in $stalePaths) {
+        if (Test-Path -LiteralPath $stalePath) {
+            Remove-Item -LiteralPath $stalePath -Recurse -Force
+            Write-Host "Pruned stale path: $stalePath"
         }
-        $stalePreviews = @(Get-ChildItem -LiteralPath $destAbout -Filter "ui-preview*.png" -File -ErrorAction SilentlyContinue)
-        foreach ($stalePreview in $stalePreviews) {
-            Remove-Item -LiteralPath $stalePreview.FullName -Force
-            Write-Host "Pruned stale file: $($stalePreview.FullName)"
-        }
+    }
+    $stalePreviews = @(Get-ChildItem -LiteralPath $destAbout -Filter "ui-preview*.png" -File -ErrorAction SilentlyContinue)
+    foreach ($stalePreview in $stalePreviews) {
+        Remove-Item -LiteralPath $stalePreview.FullName -Force
+        Write-Host "Pruned stale file: $($stalePreview.FullName)"
     }
 
     Write-Host "Deployed $name v$($meta.modVer) -> $destDir"
