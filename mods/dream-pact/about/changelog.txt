@@ -1,0 +1,8 @@
+v1.0.0 (2026-12-25)
+- Initial release of DreamPact (梦境契约 · Co-op Guard & Fair-Play).
+- Unified Zero-[MOD] Default Architecture: fresh installs default to Cross-Play Pure Client Mode (isAlteringGameplay = false, zero [MOD] tag); explicitly opting into Host Co-op Guardian preset or any host-mutating switch honestly sets isAlteringGameplay = true.
+- Zero-False-Positive Multi-Layer Anti-Cheat & Fair-Play Audit Engine (20 rules across 3 evidence tiers, 6-processor FinalStats verifier, Host Mod Compatibility Profile, Stealth-Modded Lobby detector).
+- Host Anti-Yoink cooperating natively with v1.4 DewPlayer.shareItemsWhenDropped + 3s post-share dismantle grace + zero-softlock disconnect/room cleanup.
+- Pure-client Personal Equipment Lock (LAlt+RightClick, cooperative dropConstraint chaining), P2P-safe LShift+Drag Memory+Essence swap (4<->3 Corrupted Chaos safe), and Host/CustomRpc Quick Dismantle (hold Delete).
+- Jonas Shopkeeper Anti-Grief (Warn & 3s Grace / !jonas chat vote / Strict), Rift Readiness Check (Advisory / Soft-Gate), Boss Pre-Fight Ready Check (zero-client-mod chat 1/0 voting), 2P/3P/4P Lobby Cap, and Lobby Elapsed Time Fix.
+- Zero-AssetBundle procedural SDF UI: Top-Left Squad HUD, 4-tab Forensic Inspector, F10 Hub, Gold Padlock badges, Pause/Title menu injection, and full 13-language localization.

@@ -1,0 +1,12 @@
+{
+  "id": "com.yemengqi.shapeofdreams.dreampact",
+  "name": "梦境契约 · 联机护航与公平审计 / DreamPact — Co-op Guard & Fair-Play",
+  "author": "yemengqi",
+  "modVer": "1.0.0",
+  "supportedGameVer": [
+    "*"
+  ],
+  "assemblies": [
+    "bin/Release/ShapeOfDreamsDreamPact.dll"
+  ]
+}

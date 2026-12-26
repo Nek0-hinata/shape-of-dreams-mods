@@ -1,0 +1,31 @@
+[h1]梦境契约 · 联机护航与公平审计 / DreamPact — Co-op Guard & Fair-Play[/h1]
+
+[b]一站式联机信任、装备防误触、防抢保护与零误报公平审计引擎（支持 13 种官方语言 · 零 AssetBundle · 支持一键跨平台纯客机模式）[/b]
+[b]All-in-one Co-op Safety, Equipment Protection, Squad Escort & Zero-False-Positive Fair-Play Audit Engine (13 Official Languages · Zero AssetBundles · 1-Click Cross-Play Pure Client Mode).[/b]
+
+[h2]核心特性 / Core Features[/h2]
+[list]
+[*][b]默认零 [MOD] 跨平台安全 · 按需开启房主护航 / Zero-[MOD] Default + Opt-In Host Guardian[/b]：首次安装默认启用「跨平台纯客机模式」（[b]isAlteringGameplay = false[/b]，无 [MOD] 标记，可自由创建/加入跨平台联机房间），开箱即用只读公平审计、小队状态 HUD、个人装备锁、Shift+拖拽联动交换与大厅耗时修正；在面板顶部一键点击「切至房主护航模式」或开启任意房主开关后，才诚实启用 [b]isAlteringGameplay = true[/b] 并解锁防抢保护、乔纳斯防误伤、首领准备确认、主动反作弊与 2P/3P 人数上限。
+[*][b]多层零误报公平性审计 / Zero-FP Multi-Layer Fair-Play Audit[/b]：
+  - 房主拦截非法星座（超槽/超等级/重复/错色/跨角色/迷失域既视感）、越界精粹槽、重复精粹、伪造无视射程施法、负值货币赠送与非房主控制台指令。
+  - 客机只读核验面板：揭露未标注 [MOD] 的伪装篡改房间与隐藏身份槽 6 精粹等隐蔽修改。
+  - 完整兼容原版高轮回极限流派（腐化混沌第4槽、11,350%精粹、噩梦之口+3、维斯珀/尤巴尔/鲸鱼属性转化、超暴击与房主自身合法玩法Mod）。
+[*][b]房主防抢保护 / Host Anti-Yoink (v1.4 原生兼容)[/b]：尊重玩家原版私密掉落设置，为公开掉落提供 15 秒限时防抢（标记即秒公开）、3 秒公开后防误拆缓冲期、断线/换房自动解锁，100% 兼容无 Mod 队友。
+[*][b]个人装备锁与联动交换 / Personal Equipment Lock & LShift+Drag Swap[/b]：纯客机可用！编辑模式 [b]Alt+右键[/b] 锁定记忆或精粹（防丢弃/防拆解/防误替换/防卖给乔纳斯/防误入噩梦之口）；[b]LShift+拖拽[/b] 一键将记忆与全部挂载精粹同步交换（安全处理腐化混沌 4↔3 槽差）。
+[*][b]背包内快速拆解 / Quick Dismantle[/b]：单人/房主/模组房主模式下长按 [b]Delete[/b] 直接安全拆解，零地面暴露风险（原版房客机安全禁用）。
+[*][b]小队战术护航与大厅优化 / Squad Escort & Lobby QoL[/b]：
+  - 商人乔纳斯防误伤护盾（3秒防误触 / 聊天 !jonas 投票解锁 / 严格无敌）。
+  - 裂隙离房就绪提醒（未领混沌/未用升级井/正在逛店/地面传说）与软拦截双点确认。
+  - 首领战前全队准备确认（无 Mod 队友直接聊天输入 1/0 参与）。
+  - 自定义 2P/3P/4P 房间人数上限 + 修复续档大厅耗时显示错误。
+[*][b]精简小队状态与公平徽章 HUD / Compact Squad HUD (Top-Left)[/b]：实时展示队友血盾、大招就绪、诅咒层数、金币/梦尘与公平徽章，点击任意行展开 4 标签深度核验面板。
+[/list]
+
+[h2]快捷键与指令 / Hotkeys & Console Commands[/h2]
+[list]
+[*][b]F10[/b]：打开/关闭梦境契约主面板（可自定义改键，亦可在暂停/标题菜单点击「梦境契约」）
+[*][b]LAlt + 右键[/b]（编辑模式）：锁定 / 解锁记忆或精粹
+[*][b]LShift + 拖拽[/b]（编辑模式）：联动交换记忆与挂载精粹
+[*][b]长按 Delete[/b]（编辑模式，单人/房主/模组房主）：背包内安全快速拆解
+[*]控制台指令：[b]sod_pact[/b] / [b]sod_pact_status[/b] / [b]sod_pact_audit[/b] / [b]sod_pact_save[/b]
+[/list]
