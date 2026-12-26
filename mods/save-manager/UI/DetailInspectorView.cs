@@ -237,7 +237,7 @@ namespace ShapeOfDreamsSaveManager.UI
             _partyHeading.text = I18n.F("ui.detail.party_heading", playerCount);
             RenderPartyCards(slot.Players);
 
-            // Contextual Callout
+            bool activeMode = _owner.IsActiveRecoveryEnabled;
             string hint = "";
             Color calloutColor = UiTheme.AccentCyan;
             if (!profileMatch)
@@ -254,6 +254,16 @@ namespace ShapeOfDreamsSaveManager.UI
             {
                 hint = I18n.T("ui.detail.hint_missing_room");
                 calloutColor = UiTheme.AccentRose;
+            }
+            else if (!activeMode && (isLobbyHost || isRunHost))
+            {
+                hint = I18n.T("ui.detail.hint_passive_locked");
+                calloutColor = UiTheme.AccentEmerald;
+            }
+            else if (!activeMode && isTitle)
+            {
+                hint = I18n.T("ui.detail.hint_passive_title");
+                calloutColor = UiTheme.AccentEmerald;
             }
             else if (slot.Kind == SlotKind.StageEntry)
             {
@@ -291,9 +301,9 @@ namespace ShapeOfDreamsSaveManager.UI
             _setContinueBtn.SetVisible(isTitle);
             _restoreBtn.SetVisible(!isTitle);
 
-            _playNowBtn.SetInteractable(isTitle && profileMatch && idle);
+            _playNowBtn.SetInteractable(isTitle && activeMode && profileMatch && idle);
             _setContinueBtn.SetInteractable(isTitle && profileMatch && idle);
-            _restoreBtn.SetInteractable(canHostRestore && profileMatch && idle);
+            _restoreBtn.SetInteractable(canHostRestore && activeMode && profileMatch && idle);
 
             _protectBtn.SetInteractable(!slot.IsBackup);
             _protectBtn.SetLabel(I18n.T(slot.IsProtected ? "ui.action.unprotect" : "ui.action.protect"));

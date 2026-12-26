@@ -120,6 +120,11 @@ namespace ShapeOfDreamsSaveManager.Recovery
 
         internal bool LaunchFromTitle(SlotRecord slot)
         {
+            if (!_store.ConfigSnapshot.EnableActiveRecovery)
+            {
+                _setStatus(I18n.FromKey("err.active_mode_required"));
+                return false;
+            }
             if (slot == null)
             {
                 _setStatus(I18n.FromKey("err.no_save_selected"));
@@ -195,6 +200,16 @@ namespace ShapeOfDreamsSaveManager.Recovery
 
         internal bool RestoreSlot(SlotRecord slot, bool allowPartialParty)
         {
+            if (!_store.ConfigSnapshot.EnableActiveRecovery)
+            {
+                _setStatus(I18n.FromKey("err.active_mode_required"));
+                return false;
+            }
+            if (ShapeOfDreamsSaveManager.IsHostingCrossPlayLobby())
+            {
+                _setStatus(I18n.FromKey("err.crossplay_lobby_blocked"));
+                return false;
+            }
             if (IsLobbyHost()) return StartRestoreFromLobby(slot, allowPartialParty);
             if (IsActiveRunHost()) return StartRestoreFromRun(slot, allowPartialParty);
             _setStatus(I18n.FromKey("err.not_host_stable"));

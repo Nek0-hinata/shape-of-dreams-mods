@@ -107,7 +107,7 @@ namespace ShapeOfDreamsSaveManager.Capture
             }
 
             ManagerConfig cfg = _store.ConfigSnapshot;
-            if (!cfg.TimedAutoSaveEnabled || !_store.IsBound || _isRecoveryLocked() || !IsHostInActiveRun())
+            if (!cfg.EnableActiveRecovery || !cfg.TimedAutoSaveEnabled || !_store.IsBound || _isRecoveryLocked() || !IsHostInActiveRun() || ShapeOfDreamsSaveManager.IsHostingCrossPlayLobby())
             {
                 return;
             }
@@ -335,6 +335,16 @@ namespace ShapeOfDreamsSaveManager.Capture
             if (!_store.IsBound)
             {
                 _setStatus(I18n.FromKey("err.store_unavailable"));
+                return false;
+            }
+            if (!_store.ConfigSnapshot.EnableActiveRecovery)
+            {
+                _setStatus(I18n.FromKey("err.active_mode_required"));
+                return false;
+            }
+            if (ShapeOfDreamsSaveManager.IsHostingCrossPlayLobby())
+            {
+                _setStatus(I18n.FromKey("err.crossplay_lobby_blocked"));
                 return false;
             }
             if (_isRecoveryLocked())

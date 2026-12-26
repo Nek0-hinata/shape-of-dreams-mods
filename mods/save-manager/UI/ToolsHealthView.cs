@@ -25,6 +25,7 @@ namespace ShapeOfDreamsSaveManager.UI
         private readonly List<CapabilityRow> _capRows = new List<CapabilityRow>();
 
         private Transform _capContainer;
+        private TMP_Text _modeText;
         private TMP_Text _slotsStatVal;
         private TMP_Text _backupsStatVal;
         private TMP_Text _diskStatVal;
@@ -42,6 +43,7 @@ namespace ShapeOfDreamsSaveManager.UI
         {
             _capRows.Clear();
             _capContainer = null;
+            _modeText = null;
             _slotsStatVal = null;
             _backupsStatVal = null;
             _diskStatVal = null;
@@ -73,6 +75,11 @@ namespace ShapeOfDreamsSaveManager.UI
         {
             if (_capContainer == null) return;
 
+            if (_modeText != null)
+            {
+                _modeText.text = I18n.T(_owner.IsActiveRecoveryEnabled ? "ui.tools.recovery_mode" : "ui.tools.passive_mode");
+            }
+
             IList<CapabilityStatus> caps = _owner.Patches.Capabilities;
             while (_capRows.Count < caps.Count)
             {
@@ -88,15 +95,17 @@ namespace ShapeOfDreamsSaveManager.UI
                 }
                 CapabilityStatus c = caps[i];
                 row.Root.SetActive(true);
-                Color statusCol = c.IsHealthy ? UiTheme.AccentEmerald : UiTheme.AccentRose;
+                bool standby = c.IsActiveModeOnly && !c.IsInstalled;
+                Color statusCol = standby ? UiTheme.AccentCyan : (c.IsHealthy ? UiTheme.AccentEmerald : UiTheme.AccentRose);
                 row.Dot.color = statusCol;
                 row.NameText.text = I18n.T(c.Key);
+                string badgeKey = standby ? "ui.tools.health_standby" : (c.IsHealthy ? "ui.tools.health_ok" : "ui.tools.health_fail");
                 row.StatusBadge.Set(
-                    I18n.T(c.IsHealthy ? "ui.tools.health_ok" : "ui.tools.health_fail"),
+                    I18n.T(badgeKey),
                     UiTheme.WithAlpha(statusCol, 0.16f),
                     UiTheme.WithAlpha(statusCol, 0.50f),
                     statusCol);
-                bool hasErr = !string.IsNullOrEmpty(c.ErrorSummary);
+                bool hasErr = !standby && !string.IsNullOrEmpty(c.ErrorSummary);
                 row.ErrorText.gameObject.SetActive(hasErr);
                 if (hasErr) row.ErrorText.text = c.ErrorSummary;
             }
@@ -137,9 +146,8 @@ namespace ShapeOfDreamsSaveManager.UI
             modePad.childForceExpandWidth = true;
             modePad.childForceExpandHeight = false;
 
-            TextMeshProUGUI modeText = UiPrimitives.CreateText(
+            _modeText = UiPrimitives.CreateText(
                 modeBox.transform, "ModeText", "", UiTheme.BodyFont, 13.5f, UiTheme.TextPrimary, TextAlignmentOptions.MidlineLeft, true);
-            UiPrimitives.BindLocalized(_bindings, modeText, "ui.tools.recovery_mode");
 
             VerticalLayoutGroup list = UiPrimitives.CreateColumn(card.transform, "CapabilityList", 8f);
             _capContainer = list.transform;

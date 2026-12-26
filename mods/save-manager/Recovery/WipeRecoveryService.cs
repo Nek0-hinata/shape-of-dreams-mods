@@ -251,7 +251,7 @@ namespace ShapeOfDreamsSaveManager.Recovery
             }
 
             ManagerConfig cfg = _store == null ? new ManagerConfig() : _store.ConfigSnapshot;
-            if (cfg.WipeMode == WipeRecoveryMode.Off)
+            if (!cfg.EnableActiveRecovery || cfg.WipeMode == WipeRecoveryMode.Off || ShapeOfDreamsSaveManager.IsHostingCrossPlayLobby())
             {
                 return true;
             }
@@ -267,6 +267,14 @@ namespace ShapeOfDreamsSaveManager.Recovery
             }
 
             return !TryBeginLiveWipeSession(gm, cfg);
+        }
+
+        internal void CancelLiveSessionIfActive()
+        {
+            if (!_disposed && !_isPreview && (_session.IsActive || _passingPending))
+            {
+                ClearLiveSession(false);
+            }
         }
 
         internal void CastLocalVote(WipeVoteChoice choice)

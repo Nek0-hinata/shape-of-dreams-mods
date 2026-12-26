@@ -160,7 +160,10 @@ namespace ShapeOfDreamsSaveManager.Core
 
     public sealed class ManagerConfig
     {
-        public int SchemaVersion = 2;
+        public int SchemaVersion = 3;
+        // v2.2 Unified Zero-[MOD] Default: Passive Archive Mode (isAlteringGameplay = false) by default.
+        // Opting in unlocks F5 mid-run capture, Title Play Now, in-run/lobby RestartSession rollback, and Party Wipe recovery ([MOD] tag).
+        public bool EnableActiveRecovery = false;
         public bool AutoSaveOnStageAdvance = true;
         public bool TimedAutoSaveEnabled = false;
         public int TimedAutoSaveIntervalMinutes = 5;
@@ -178,6 +181,11 @@ namespace ShapeOfDreamsSaveManager.Core
         public WipeSavePreference WipeTargetPreference = WipeSavePreference.LatestAny;
         public bool WipePlayMusic = true;
         public bool WipePlaySfx = true;
+
+        public bool IsGameplayAltering
+        {
+            get { return EnableActiveRecovery; }
+        }
 
         public void Normalize()
         {
@@ -203,13 +211,26 @@ namespace ShapeOfDreamsSaveManager.Core
                 WipeTargetPreference = WipeSavePreference.LatestAny;
             }
 
-            SchemaVersion = 2;
+            if (SchemaVersion < 3)
+            {
+                // Preserve Active Recovery for existing v2.1 configs that explicitly opted into Wipe Recovery.
+                if (WipeMode == WipeRecoveryMode.Vote || WipeMode == WipeRecoveryMode.AutoRollback)
+                {
+                    EnableActiveRecovery = true;
+                }
+                SchemaVersion = 3;
+            }
+            else
+            {
+                SchemaVersion = 3;
+            }
         }
 
         public ManagerConfig Clone()
         {
             ManagerConfig copy = new ManagerConfig();
             copy.SchemaVersion = SchemaVersion;
+            copy.EnableActiveRecovery = EnableActiveRecovery;
             copy.AutoSaveOnStageAdvance = AutoSaveOnStageAdvance;
             copy.TimedAutoSaveEnabled = TimedAutoSaveEnabled;
             copy.TimedAutoSaveIntervalMinutes = TimedAutoSaveIntervalMinutes;

@@ -16,7 +16,6 @@
   "ui.toolbar.title_hint": "标题页可“直接进入”任意存档，不覆盖官方继续槽位",
   "ui.toolbar.lobby_hint": "大厅房主可直接选档并带领已就绪队友开局",
   "ui.toolbar.client_hint": "当前为联机客机，保存与恢复由房主控制",
-
   "ui.run.active": "对局中 · 第 {0} 节点 · 本局自动档 {1}/{2}",
   "ui.run.lobby_host": "大厅房主中 · 可直接选档并开局",
   "ui.run.idle": "标题页 / 尚未进入对局",
@@ -24,7 +23,6 @@
   "ui.run.group_header": "{0} 第 {1} 局 · {2} · {3} 个存档",
   "ui.run.group_current": "（当前局）",
   "ui.run.group_unknown": "未分组",
-
   "ui.action.quick_save": "快速保存",
   "ui.action.create_save": "创建存档",
   "ui.action.new_save_modal": "新建存档…",
@@ -46,12 +44,10 @@
   "ui.action.clear_all_auto": "清理全部自动档",
   "ui.action.import_dtz": "导入 .dtz 存档",
   "ui.action.reload_mods": "重载全部 Mod",
-
   "ui.placeholder.name": "存档名称（可选）",
   "ui.placeholder.tag": "标签",
   "ui.placeholder.search": "搜索名称、标签、英雄或区域",
   "ui.placeholder.path": "输入 .dtz 文件完整路径（留空则导入 exports/ 最新文件）",
-
   "ui.label.group_by_run": "按对局分组",
   "ui.label.no_selection": "请在左侧选择一个存档查看详情。",
   "ui.label.empty_list": "当前筛选条件下没有存档。",
@@ -77,7 +73,6 @@
   "ui.card.profile_mismatch": "其他档案",
   "ui.lobby_wait.title": "正在等待联机队友重返大厅",
   "ui.lobby_wait.ready_progress": "就绪 {0}/{1}",
-
   "ui.detail.kind": "类型：{0}",
   "ui.detail.created": "时间：{0}",
   "ui.detail.progress": "进度：{0} · {1}",
@@ -106,7 +101,6 @@
   "ui.detail.stat_dust": "梦尘 {0}",
   "ui.detail.stat_plat": "铂币 {0}",
   "ui.detail.stat_build": "{0} 技能 · {1} 精华",
-
   "ui.filter.all": "全部存档",
   "ui.filter.current_run": "当前对局",
   "ui.filter.stage_entry": "关卡入口",
@@ -119,11 +113,9 @@
   "ui.filter.manual_quick_short": "手动/快速",
   "ui.filter.protected_short": "已保护",
   "ui.filter.backups_short": "备份",
-
   "ui.kind.midrun": "局内快照",
   "ui.kind.stageentry": "关卡入口",
   "ui.kind.backup": "安全备份",
-
   "ui.autosave.status_on": "本局自动档 {0}/{1} · 下次定时备份：{2}",
   "ui.autosave.status_wait": "定时备份已开启 · 等待进入房主对局",
   "ui.autosave.status_off": "定时备份已关闭（过关入口自动存档独立控制）",
@@ -170,7 +162,6 @@
   "ui.autosave.wipe_music_desc": "团灭倒计时期间播放背景音乐（可将自定义音频放入 QuickSave/Dreamtrace/audio/ 覆盖）",
   "ui.autosave.wipe_sfx": "倒计时与投票提示音",
   "ui.autosave.wipe_sfx_desc": "播放每秒倒计时滴答声及队友点击重来时的确认提示音",
-
   "ui.tools.heading_health": "补丁与架构健康度",
   "ui.tools.health_ok": "正常",
   "ui.tools.health_fail": "已降级",
@@ -193,12 +184,10 @@
   "ui.tools.stat_queue": "后台写入队列：{0}",
   "ui.tools.transfer_desc": "从指定路径或 exports/ 最新文件导入 .dtz 存档包到当前索引",
   "ui.tools.maint_desc": "在当前进程重新初始化全部已启用的 Mod（可能短暂卡顿）",
-
   "cap.stagecheckpoint": "原生入口捕获",
   "cap.sessionrecovery": "原生会话恢复",
   "cap.menuintegration": "菜单事件注入",
   "cap.wiperecovery": "团灭拦截与恢复",
-
   "wipe.status.no_slot": "团灭回滚未触发：当前对局没有可用存档。",
   "wipe.status.lan_unsupported": "团灭回滚未触发：局域网或非大厅房主不支持联机自动重启恢复。",
   "wipe.status.revived": "已有队友复活，已取消团灭重来倒计时。",
@@ -213,7 +202,6 @@
   "wipe.preview.slot_name": "森林首领战前（预览）",
   "wipe.preview.zone_node": "狂澜密林 · 第 4 节点",
   "wipe.preview.ally_name": "星辉旅伴",
-
   "wipe.overlay.title_vote": "全员阵亡 · 是否重来？",
   "wipe.overlay.title_auto": "全员阵亡 · 即将自动回滚",
   "wipe.overlay.title_passing": "重来通过 · 正在回滚存档…",
@@ -246,7 +234,6 @@
   "wipe.overlay.hint_solo": "快捷键：R 继续挑战 · N 放弃本局",
   "wipe.overlay.hint_auto": "快捷键：R 立即回滚 · Esc / N 取消自动回滚",
   "wipe.overlay.hint_preview": "预览模式：测试倒计时、投票动效与提示音，不会改动真实存档",
-
   "tag.auto": "自动",
   "tag.quick": "快速",
   "tag.manual": "手动",
@@ -258,7 +245,6 @@
   "tag.custom": "自定义",
   "tag.boss": "Boss",
   "tag.build": "构筑",
-
   "dialog.delete.title": "删除存档",
   "dialog.delete.body": "确定永久删除以下存档吗？\n\n{0}",
   "dialog.delete.confirm": "删除",
@@ -291,7 +277,6 @@
   "dialog.create.confirm": "立即保存",
   "dialog.import_dtz.title": "导入 .dtz 存档",
   "dialog.import_dtz.confirm": "导入",
-
   "status.ready": "准备就绪。",
   "status.queued_save": "已捕获快照，正在后台写入：{0}",
   "status.saved": "已保存：{0}（{1} KB，压缩 {2}x）",
@@ -322,7 +307,6 @@
   "status.stage_default_name": "入口 · 第 {0} 节点 · {1}",
   "status.backup_default_name": "恢复前备份 {0}",
   "status.console_default_name": "控制台存档 {0}",
-
   "err.not_host_stable": "请由房主在房间加载稳定后操作。",
   "err.not_eligible_midrun": "当前房间尚未通关或处于临时存档锁中，无法安全捕获局内快照。",
   "err.store_unavailable": "存档目录尚不可用，请先加载一个游戏档案。",
@@ -348,11 +332,31 @@
   "err.protected_delete": "请先取消保护；安全备份由保留上限管理。",
   "err.no_mod_reload": "当前游戏版本未暴露 Mod 重载入口。",
   "err.ui_unavailable": "DewGUI 尚未就绪，暂无法打开窗口（可使用控制台命令）。",
-
   "cmd.save": "创建梦痕存档快照。",
   "cmd.save_named": "创建命名梦痕存档快照。",
   "cmd.load_latest": "在标题页将最新存档设为继续游戏。",
   "cmd.list": "在日志列出当前存档索引。",
   "cmd.autosave": "开关定时自动备份兜底。",
-  "cmd.export_latest": "导出最新存档为 .dtz 文件。"
+  "cmd.export_latest": "导出最新存档为 .dtz 文件。",
+  "ui.mode.passive_badge": "跨平台安全 · 无 [MOD]",
+  "ui.mode.active_badge": "主动回档模式 · [MOD]",
+  "ui.mode.enable_active_btn": "开启局内回档与团灭恢复 ([MOD])",
+  "ui.mode.switch_passive_btn": "切回被动归档（零 [MOD]）",
+  "ui.toolbar.passive_run_hint": "被动归档模式（无 [MOD] 标记）：自动静默归档切图检查点；点击顶部开启主动恢复可解锁 F5 局内快照与回档",
+  "ui.toolbar.passive_lobby_hint": "被动归档模式（无 [MOD] 标记）：点击顶部开启主动恢复后，可在大厅直接热恢复开局",
+  "ui.toolbar.passive_title_hint": "被动归档模式（无 [MOD] 标记）：标题页可安全使用“设为继续游戏”；开启主动恢复后解锁直接开局与局内回档",
+  "ui.detail.hint_passive_locked": "当前为被动归档模式（isAlteringGameplay = false），局内恢复与团灭拦截补丁未注入；点击顶部“开启局内回档与团灭恢复 ([MOD])”即可解锁。",
+  "ui.detail.hint_passive_title": "当前为被动归档模式（零 [MOD]）：标题页可直接“设为继续游戏”；如需直接“立即开局”请开启主动恢复 ([MOD])。",
+  "ui.autosave.heading_mode": "运行模式与跨平台联机安全",
+  "ui.autosave.active_recovery_toggle": "启用局内恢复与团灭回档（[MOD] 标记）",
+  "ui.autosave.active_recovery_desc": "默认关闭（isAlteringGameplay = false，兼容 v1.4.1 跨平台联机）：仅静默归档切图检查点与标题页设为继续游戏；开启后注入恢复/团灭补丁并解锁 F5 局内存档、立即开局、局内回档与团灭投票（下次建房显示 [MOD] 标记）。",
+  "ui.tools.health_standby": "待命（被动模式）",
+  "ui.tools.passive_mode": "被动归档模式（isAlteringGameplay = false · 零 [MOD] 标记）：仅挂载被动切图监听与菜单入口，局内恢复与团灭拦截补丁完全未注入。",
+  "status.active_mode_enabled": "已启用主动恢复模式（[MOD] 标记，下一次建房生效，无需重载 Mod）。",
+  "status.active_mode_enabled_recreate": "已启用主动恢复模式（isAlteringGameplay = true，[MOD] 标记）；请重建大厅以同步跨平台/MOD 状态。",
+  "status.active_mode_crossplay_warn": "已启用主动恢复模式（[MOD] 标记），当前正主持跨平台大厅：已暂缓生效，请重建非跨平台大厅。",
+  "status.passive_mode_enabled": "已切回被动归档模式并卸载恢复/团灭补丁（跨平台安全 · 无 [MOD] 标记）。",
+  "status.passive_mode_enabled_recreate": "已切回被动归档模式并卸载恢复/团灭补丁（零 [MOD]）；重建大厅后恢复跨平台状态。",
+  "err.active_mode_required": "当前处于被动归档模式（零 [MOD] 标记），请在窗口顶部或设置页开启“局内恢复与团灭回档 ([MOD])”后再执行此操作。",
+  "err.crossplay_lobby_blocked": "当前正主持跨平台大厅，已暂停主动恢复操作；请先重建非跨平台大厅。"
 }

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using UnityEngine;
 using ShapeOfDreamsSaveManager.Capture;
 using ShapeOfDreamsSaveManager.Core;
@@ -12,6 +13,9 @@ namespace ShapeOfDreamsSaveManager
 {
     public sealed class ShapeOfDreamsSaveManager : ModBehaviour
     {
+        private static MethodInfo _isHostingCrossPlayMethod;
+        private static bool _isHostingCrossPlayResolved;
+
         internal static ShapeOfDreamsSaveManager Instance { get; private set; }
 
         internal ArchiveStore Store { get; private set; }
@@ -31,9 +35,50 @@ namespace ShapeOfDreamsSaveManager
 
         internal int StatusVersion { get; private set; }
 
+        internal bool IsActiveRecoveryEnabled
+        {
+            get { return Store != null && Store.ConfigSnapshot.EnableActiveRecovery; }
+        }
+
         internal string CurrentStatus
         {
             get { return _statusText == null ? I18n.T("status.ready") : _statusText.Value; }
+        }
+
+        internal static bool IsHostingCrossPlayLobby()
+        {
+            try
+            {
+                if (!_isHostingCrossPlayResolved)
+                {
+                    _isHostingCrossPlayResolved = true;
+                    _isHostingCrossPlayMethod = typeof(DewMod).GetMethod(
+                        "IsHostingCrossPlayLobby",
+                        BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+                }
+                if (_isHostingCrossPlayMethod != null && _isHostingCrossPlayMethod.GetParameters().Length == 0)
+                {
+                    object result = _isHostingCrossPlayMethod.Invoke(null, null);
+                    if (result is bool) return (bool)result;
+                }
+            }
+            catch
+            {
+            }
+            return false;
+        }
+
+        internal static bool IsHostingLobby()
+        {
+            try
+            {
+                LobbyManager lm = ManagerBase<LobbyManager>.softInstance;
+                return lm != null && lm.isLobbyLeader;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         private void Awake()
@@ -41,7 +86,7 @@ namespace ShapeOfDreamsSaveManager
             Instance = this;
             if (instance != null)
             {
-                instance.isAlteringGameplay = true;
+                instance.isAlteringGameplay = false;
             }
 
             I18n.LanguageProvider = ReadGameLanguage;
@@ -56,7 +101,7 @@ namespace ShapeOfDreamsSaveManager
             Menus = new MenuInjection(delegate { Window.Open(); });
             Patches = new PatchHost("com.yemengqi.shapeofdreams.savemanager.v2");
 
-            int failedCaps = Patches.InstallAll();
+            int failedCaps = Patches.InstallPassive();
             Menus.Initialize();
             DewSave.onSettingsChanged += OnGameSettingsChanged;
 
@@ -68,9 +113,12 @@ namespace ShapeOfDreamsSaveManager
             RegisterCommand("CmdExportLatest", "sod_export_latest", "cmd.export_latest");
 
             EnsureStoreBound();
+            failedCaps += SyncGameplayAlteringState(false);
             SetStatus(I18n.FromKey("status.ready"));
             Debug.Log(string.Format(
-                "[Dreamtrace] v2.1.0 loaded (native session recovery + wipe recovery, degradedCapabilities={0}, game={1}).",
+                "[Dreamtrace] v2.1.0 loaded (isAlteringGameplay={0}, activeRecoveryPatched={1}, degradedCapabilities={2}, game={3}).",
+                IsActiveRecoveryEnabled,
+                Patches.IsActiveRecoveryPatched,
                 failedCaps,
                 _gameVersion));
         }
@@ -122,6 +170,57 @@ namespace ShapeOfDreamsSaveManager
             StatusVersion++;
             if (Window != null) Window.MarkDirty();
             Debug.Log("[Dreamtrace] " + CurrentStatus);
+        }
+
+        internal int SyncGameplayAlteringState(bool notifyStatus)
+        {
+            bool active = IsActiveRecoveryEnabled;
+            int failures = 0;
+
+            if (!active)
+            {
+                if (WipeRecovery != null) WipeRecovery.CancelLiveSessionIfActive();
+                if (Recovery != null && Recovery.IsBusy) Recovery.CancelPendingRestore(null);
+            }
+
+            if (Patches != null)
+            {
+                failures = Patches.SetActiveRecoveryPatched(active);
+            }
+            if (instance != null)
+            {
+                instance.isAlteringGameplay = active;
+            }
+            if (Window != null) Window.MarkDirty();
+
+            if (notifyStatus)
+            {
+                bool hostingCrossPlay = IsHostingCrossPlayLobby();
+                bool hostingLobby = IsHostingLobby();
+                if (active)
+                {
+                    if (hostingCrossPlay) SetStatus(I18n.FromKey("status.active_mode_crossplay_warn"));
+                    else if (hostingLobby) SetStatus(I18n.FromKey("status.active_mode_enabled_recreate"));
+                    else SetStatus(I18n.FromKey("status.active_mode_enabled"));
+                }
+                else
+                {
+                    if (hostingLobby) SetStatus(I18n.FromKey("status.passive_mode_enabled_recreate"));
+                    else SetStatus(I18n.FromKey("status.passive_mode_enabled"));
+                }
+            }
+            return failures;
+        }
+
+        internal void SetActiveRecoveryEnabled(bool enabled)
+        {
+            if (Store == null) return;
+            ManagerConfig cfg = Store.ConfigSnapshot;
+            if (cfg.EnableActiveRecovery == enabled) return;
+            cfg.EnableActiveRecovery = enabled;
+            Store.SaveConfig(cfg);
+            if (Capture != null) Capture.ResetTimer();
+            SyncGameplayAlteringState(true);
         }
 
         internal bool QuickSave()
@@ -185,6 +284,11 @@ namespace ShapeOfDreamsSaveManager
         public void CmdAutoSave()
         {
             ManagerConfig cfg = Store.ConfigSnapshot;
+            if (!cfg.EnableActiveRecovery && !cfg.TimedAutoSaveEnabled)
+            {
+                SetStatus(I18n.FromKey("err.active_mode_required"));
+                return;
+            }
             cfg.TimedAutoSaveEnabled = !cfg.TimedAutoSaveEnabled;
             Store.SaveConfig(cfg);
             Capture.ResetTimer();
@@ -237,6 +341,7 @@ namespace ShapeOfDreamsSaveManager
 
             _boundSaveDir = saveDir;
             Store.BindDirectory(saveDir);
+            SyncGameplayAlteringState(false);
         }
 
         private void OnGameSettingsChanged()

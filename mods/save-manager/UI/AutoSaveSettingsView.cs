@@ -21,6 +21,9 @@ namespace ShapeOfDreamsSaveManager.UI
         private TMP_Text _autoStatusText;
         private UiButton _saveAutoNowBtn;
 
+        // Mode & Cross-Play Safety
+        private UiSwitch _activeRecoverySwitch;
+
         // Wipe Recovery & Vote settings
         private UiButton _previewWipeBtn;
         private UiButton _wipeModeOffBtn;
@@ -79,6 +82,7 @@ namespace ShapeOfDreamsSaveManager.UI
             _telemetryDot = null;
             _autoStatusText = null;
             _saveAutoNowBtn = null;
+            _activeRecoverySwitch = null;
             _previewWipeBtn = null;
             _wipeModeOffBtn = null;
             _wipeModeVoteBtn = null;
@@ -110,6 +114,10 @@ namespace ShapeOfDreamsSaveManager.UI
             BuildTelemetryBanner(parent);
 
             _scroll = UiPrimitives.CreateScrollView(parent, "AutoSaveScroll", 10f, 0, 6, 0, 4);
+
+            // Card 0: Unified Zero-[MOD] Default & Cross-Play Safety Mode
+            VerticalLayoutGroup modeCard = CreateSectionCard(_scroll.Content, "ModeSafetyCard", "ui.autosave.heading_mode");
+            _activeRecoverySwitch = AddSwitchRow(modeCard.transform, "ui.autosave.active_recovery_toggle", "ui.autosave.active_recovery_desc");
 
             // Card 1 (Flagship v2.1): Wipe Recovery & Vote
             BuildWipeRecoveryCard(_scroll.Content);
@@ -144,6 +152,7 @@ namespace ShapeOfDreamsSaveManager.UI
             _syncing = true;
             try
             {
+                if (_activeRecoverySwitch != null) _activeRecoverySwitch.SetChecked(cfg.EnableActiveRecovery, false);
                 _selectedWipeMode = cfg.WipeMode;
                 UpdateWipeModeButtons();
                 _wipeCountdownStepper.SetValueWithoutNotify(cfg.WipeCountdownSeconds);
@@ -191,6 +200,8 @@ namespace ShapeOfDreamsSaveManager.UI
             }
 
             ManagerConfig cfg = _owner.Store.ConfigSnapshot;
+            bool prevActive = cfg.EnableActiveRecovery;
+            cfg.EnableActiveRecovery = _activeRecoverySwitch != null && _activeRecoverySwitch.IsChecked;
             cfg.WipeMode = _selectedWipeMode;
             cfg.WipeCountdownSeconds = wipeCountdown;
             cfg.WipeAutoDelaySeconds = wipeAutoDelay;
@@ -210,12 +221,19 @@ namespace ShapeOfDreamsSaveManager.UI
             _owner.Store.SaveConfig(cfg);
             _owner.Capture.ResetTimer();
 
+            bool modeChanged = prevActive != cfg.EnableActiveRecovery;
+            _owner.SyncGameplayAlteringState(modeChanged);
+
             LoadSettingsIntoControls();
-            _owner.SetStatus(I18n.FromKey("status.settings_applied"));
+            if (!modeChanged)
+            {
+                _owner.SetStatus(I18n.FromKey("status.settings_applied"));
+            }
         }
 
         internal void RefreshLocalization()
         {
+            if (_activeRecoverySwitch != null) _activeRecoverySwitch.RefreshLocalization();
             if (_wipeMusicSwitch != null) _wipeMusicSwitch.RefreshLocalization();
             if (_wipeSfxSwitch != null) _wipeSfxSwitch.RefreshLocalization();
             if (_stageSwitch != null) _stageSwitch.RefreshLocalization();
@@ -236,10 +254,17 @@ namespace ShapeOfDreamsSaveManager.UI
         {
             bool isRunHost = SessionRecoveryService.IsActiveRunHost();
             bool idle = !_owner.Recovery.IsBusy;
-            if (_saveAutoNowBtn != null) _saveAutoNowBtn.SetInteractable(isRunHost && idle);
+            bool activeMode = _owner.IsActiveRecoveryEnabled;
+            if (_saveAutoNowBtn != null) _saveAutoNowBtn.SetInteractable(isRunHost && activeMode && idle);
             if (_previewWipeBtn != null) _previewWipeBtn.SetInteractable(idle && _owner.WipeRecovery != null);
             if (_clearRunBtn != null) _clearRunBtn.SetInteractable(isRunHost && idle);
             if (_clearAllBtn != null) _clearAllBtn.SetInteractable(idle);
+            if (!_dirty && _activeRecoverySwitch != null && _activeRecoverySwitch.IsChecked != activeMode)
+            {
+                _syncing = true;
+                try { _activeRecoverySwitch.SetChecked(activeMode, false); }
+                finally { _syncing = false; }
+            }
             UpdateStatusText();
             UpdateDirtyControls();
         }
@@ -491,6 +516,10 @@ namespace ShapeOfDreamsSaveManager.UI
         {
             if (_selectedWipeMode == mode) return;
             _selectedWipeMode = mode;
+            if (mode != WipeRecoveryMode.Off && _activeRecoverySwitch != null && !_activeRecoverySwitch.IsChecked)
+            {
+                _activeRecoverySwitch.SetChecked(true, false);
+            }
             UpdateWipeModeButtons();
             if (!_syncing) MarkDirty();
         }

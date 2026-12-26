@@ -146,24 +146,32 @@ namespace ShapeOfDreamsSaveManager.UI
             string currentProfile = DewSave.profileMain == null ? "" : (DewSave.profileMain.guid ?? "");
             ManagerConfig cfg = _owner.Store.ConfigSnapshot;
 
-            // Context-aware top toolbar (no disabled Create clutter on Title screen)
-            _quickSaveBtn.SetVisible(isRunHost);
-            _createSaveBtn.SetVisible(isRunHost);
-            _quickSaveBtn.SetInteractable(isRunHost && idle);
-            _createSaveBtn.SetInteractable(isRunHost && idle);
+            bool activeMode = cfg.EnableActiveRecovery;
+            bool canMidRunCapture = isRunHost && activeMode;
 
-            _contextHintBox.SetActive(!isRunHost);
-            if (!isRunHost)
+            // Context-aware top toolbar (no disabled Create clutter on Title screen or Passive Mode)
+            _quickSaveBtn.SetVisible(canMidRunCapture);
+            _createSaveBtn.SetVisible(canMidRunCapture);
+            _quickSaveBtn.SetInteractable(canMidRunCapture && idle);
+            _createSaveBtn.SetInteractable(canMidRunCapture && idle);
+
+            _contextHintBox.SetActive(!canMidRunCapture);
+            if (!canMidRunCapture)
             {
-                if (isLobbyHost)
+                if (isRunHost && !activeMode)
                 {
-                    _contextHintDot.color = UiTheme.AccentCyan;
-                    _contextHintText.text = I18n.T("ui.toolbar.lobby_hint");
+                    _contextHintDot.color = UiTheme.AccentEmerald;
+                    _contextHintText.text = I18n.T("ui.toolbar.passive_run_hint");
+                }
+                else if (isLobbyHost)
+                {
+                    _contextHintDot.color = activeMode ? UiTheme.AccentCyan : UiTheme.AccentEmerald;
+                    _contextHintText.text = I18n.T(activeMode ? "ui.toolbar.lobby_hint" : "ui.toolbar.passive_lobby_hint");
                 }
                 else if (isTitle)
                 {
                     _contextHintDot.color = UiTheme.AccentCyan;
-                    _contextHintText.text = I18n.T("ui.toolbar.title_hint");
+                    _contextHintText.text = I18n.T(activeMode ? "ui.toolbar.title_hint" : "ui.toolbar.passive_title_hint");
                 }
                 else
                 {
@@ -173,8 +181,9 @@ namespace ShapeOfDreamsSaveManager.UI
             }
 
             bool hasUndo = _owner.Store.GetLastRestoreBackup() != null;
+            bool canUndoHere = isTitle || (activeMode && (isLobbyHost || isRunHost));
             _undoBtn.SetVisible(hasUndo);
-            _undoBtn.SetInteractable(hasUndo && idle && (isTitle || isLobbyHost || isRunHost));
+            _undoBtn.SetInteractable(hasUndo && idle && canUndoHere);
 
             // Lobby peer waiting banner
             _lobbyWaitBanner.SetActive(waitingLobby);

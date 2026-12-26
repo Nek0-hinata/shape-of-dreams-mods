@@ -24,6 +24,8 @@ namespace ShapeOfDreamsSaveManager.UI
         private ModalDialogHost _modalHost;
 
         private UiBadge _contextBadge;
+        private UiBadge _modeBadge;
+        private UiButton _modeToggleBtn;
         private UiButton[] _tabButtons;
         private GameObject[] _tabPanels;
         private Image _autoSaveDirtyDot;
@@ -339,6 +341,8 @@ namespace ShapeOfDreamsSaveManager.UI
             _tabButtons = null;
             _tabPanels = null;
             _contextBadge = null;
+            _modeBadge = null;
+            _modeToggleBtn = null;
             _autoSaveDirtyDot = null;
             _statusDot = null;
             _statusText = null;
@@ -448,6 +452,12 @@ namespace ShapeOfDreamsSaveManager.UI
                 UiTheme.AccentCyan);
 
             _contextBadge = UiPrimitives.CreateBadge(headerBg.transform, "ContextBadge", 12.5f, 10, 4);
+            _modeBadge = UiPrimitives.CreateBadge(headerBg.transform, "ModeBadge", 12f, 10, 4);
+            _modeToggleBtn = UiPrimitives.CreateFittedButton(
+                headerBg.transform, "Btn_ModeToggle", null, null, UiButtonStyle.Secondary, 32f, 12.5f, 12, delegate
+                {
+                    _owner.SetActiveRecoveryEnabled(!_owner.IsActiveRecoveryEnabled);
+                });
 
             // Flexible spacer pushing tabs & close button to the right
             GameObject spacer = new GameObject("Spacer", typeof(RectTransform));
@@ -625,6 +635,22 @@ namespace ShapeOfDreamsSaveManager.UI
                     UiTheme.WithAlpha(UiTheme.AccentAmber, 0.16f),
                     UiTheme.WithAlpha(UiTheme.AccentAmber, 0.50f),
                     UiTheme.AccentAmber);
+            }
+
+            bool activeMode = _owner.IsActiveRecoveryEnabled;
+            if (_modeBadge != null)
+            {
+                Color modeCol = activeMode ? UiTheme.AccentAmber : UiTheme.AccentEmerald;
+                _modeBadge.Set(
+                    I18n.T(activeMode ? "ui.mode.active_badge" : "ui.mode.passive_badge"),
+                    UiTheme.WithAlpha(modeCol, 0.16f),
+                    UiTheme.WithAlpha(modeCol, 0.55f),
+                    modeCol);
+            }
+            if (_modeToggleBtn != null)
+            {
+                _modeToggleBtn.SetLabel(I18n.T(activeMode ? "ui.mode.switch_passive_btn" : "ui.mode.enable_active_btn"));
+                _modeToggleBtn.SetInteractable(!_owner.Recovery.IsBusy);
             }
         }
 

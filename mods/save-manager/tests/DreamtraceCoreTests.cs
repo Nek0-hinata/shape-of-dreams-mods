@@ -40,6 +40,7 @@ namespace ShapeOfDreamsSaveManager.Tests
             Run("WipeVoteSession_ChatVoteParser", TestWipeChatVoteParser);
             Run("WipeVoteSession_SelectTargetSlot", TestWipeSelectTargetSlot);
             Run("ManagerConfig_WipeDefaultsNormalizeCloneAndCompat", TestManagerConfigWipeSettings);
+            Run("ManagerConfig_PassiveDefaultAndV21Migration", TestManagerConfigPassiveDefaultAndV21Migration);
 
             Console.WriteLine("Passed: " + _passed + ", Failed: " + _failures.Count);
             if (_failures.Count > 0)
@@ -944,6 +945,78 @@ namespace ShapeOfDreamsSaveManager.Tests
             AssertEqual(WipeRecoveryMode.Off, migrated.WipeMode, "Missing WipeMode defaults to Off.");
             AssertEqual(10, migrated.WipeCountdownSeconds, "Missing WipeCountdownSeconds defaults to 10.");
             AssertTrue(migrated.WipePlayMusic && migrated.WipePlaySfx, "Missing audio toggles default to true.");
+        }
+
+        private static void TestManagerConfigPassiveDefaultAndV21Migration()
+        {
+            // 1) Fresh install defaults to Passive Archive Mode (isAlteringGameplay = false)
+            ManagerConfig fresh = new ManagerConfig();
+            AssertEqual(3, fresh.SchemaVersion, "Fresh ManagerConfig SchemaVersion must be 3.");
+            AssertTrue(!fresh.EnableActiveRecovery, "Fresh install must default EnableActiveRecovery=false.");
+            AssertTrue(!fresh.IsGameplayAltering, "Fresh install IsGameplayAltering must be false.");
+            AssertTrue(fresh.AutoSaveOnStageAdvance, "Passive stage-entry archiving stays enabled by default.");
+            AssertEqual(WipeRecoveryMode.Off, fresh.WipeMode, "Default WipeMode must be Off.");
+
+            // 2) Legacy v2.1 config with WipeMode == Off stays Passive (false)
+            string legacyOffJson = "{\"SchemaVersion\":2,\"WipeMode\":0,\"AutoSaveOnStageAdvance\":true}";
+            ManagerConfig legacyOff = Newtonsoft.Json.JsonConvert.DeserializeObject<ManagerConfig>(legacyOffJson);
+            legacyOff.Normalize();
+            AssertEqual(3, legacyOff.SchemaVersion, "Legacy v2.1 Off must migrate to SchemaVersion 3.");
+            AssertTrue(!legacyOff.EnableActiveRecovery, "Legacy v2.1 WipeMode=Off must stay Passive (EnableActiveRecovery=false).");
+            AssertTrue(!legacyOff.IsGameplayAltering, "Legacy v2.1 WipeMode=Off must keep IsGameplayAltering=false.");
+
+            // 3) Legacy v2.1 config with explicit WipeMode == Vote migrates with EnableActiveRecovery == true
+            string legacyVoteJson = "{\"SchemaVersion\":2,\"WipeMode\":1,\"WipeCountdownSeconds\":12}";
+            ManagerConfig legacyVote = Newtonsoft.Json.JsonConvert.DeserializeObject<ManagerConfig>(legacyVoteJson);
+            legacyVote.Normalize();
+            AssertEqual(3, legacyVote.SchemaVersion, "Legacy v2.1 Vote must migrate to SchemaVersion 3.");
+            AssertTrue(legacyVote.EnableActiveRecovery, "Legacy v2.1 WipeMode=Vote must preserve EnableActiveRecovery=true.");
+            AssertTrue(legacyVote.IsGameplayAltering, "Legacy v2.1 WipeMode=Vote must set IsGameplayAltering=true.");
+            AssertEqual(12, legacyVote.WipeCountdownSeconds, "Legacy WipeCountdownSeconds preserved.");
+
+            // 4) Legacy v2.1 config with explicit WipeMode == AutoRollback migrates with EnableActiveRecovery == true
+            string legacyAutoJson = "{\"SchemaVersion\":2,\"WipeMode\":2,\"WipeAutoDelaySeconds\":5}";
+            ManagerConfig legacyAuto = Newtonsoft.Json.JsonConvert.DeserializeObject<ManagerConfig>(legacyAutoJson);
+            legacyAuto.Normalize();
+            AssertEqual(3, legacyAuto.SchemaVersion, "Legacy v2.1 AutoRollback must migrate to SchemaVersion 3.");
+            AssertTrue(legacyAuto.EnableActiveRecovery, "Legacy v2.1 WipeMode=AutoRollback must preserve EnableActiveRecovery=true.");
+            AssertEqual(5, legacyAuto.WipeAutoDelaySeconds, "Legacy WipeAutoDelaySeconds preserved.");
+
+            // 5) SchemaVersion 3 config with EnableActiveRecovery == false and saved WipeMode == Vote stays Passive (false)
+            string v3PausedJson = "{\"SchemaVersion\":3,\"EnableActiveRecovery\":false,\"WipeMode\":1}";
+            ManagerConfig v3Paused = Newtonsoft.Json.JsonConvert.DeserializeObject<ManagerConfig>(v3PausedJson);
+            v3Paused.Normalize();
+            AssertTrue(!v3Paused.EnableActiveRecovery, "SchemaVersion 3 explicit EnableActiveRecovery=false must not be overridden.");
+            AssertEqual(WipeRecoveryMode.Vote, v3Paused.WipeMode, "Saved WipeMode preference preserved while paused in Passive Mode.");
+
+            // 6) Clone preserves EnableActiveRecovery
+            ManagerConfig active = new ManagerConfig();
+            active.EnableActiveRecovery = true;
+            ManagerConfig cloned = active.Clone();
+            AssertTrue(cloned.EnableActiveRecovery, "Clone must copy EnableActiveRecovery.");
+            AssertTrue(cloned.IsGameplayAltering, "Cloned IsGameplayAltering must match.");
+
+            // 7) ArchiveStore disk round-trip migration for legacy v2.1 config.json
+            string dir = CreateTempDir("v21_migrate");
+            try
+            {
+                string dtDir = Path.Combine(dir, ArchiveStore.RootFolderName);
+                Directory.CreateDirectory(dtDir);
+                File.WriteAllText(Path.Combine(dtDir, "config.json"), legacyVoteJson, Encoding.UTF8);
+
+                using (ArchiveStore store = new ArchiveStore(delegate(Action a) { a(); }))
+                {
+                    store.BindDirectory(dir);
+                    ManagerConfig loaded = store.ConfigSnapshot;
+                    AssertEqual(3, loaded.SchemaVersion, "ArchiveStore must migrate legacy config.json to SchemaVersion 3.");
+                    AssertTrue(loaded.EnableActiveRecovery, "ArchiveStore must preserve EnableActiveRecovery=true for v2.1 WipeMode=Vote.");
+                    AssertEqual(WipeRecoveryMode.Vote, loaded.WipeMode, "ArchiveStore must preserve WipeMode=Vote.");
+                }
+            }
+            finally
+            {
+                CleanupDir(dir);
+            }
         }
     }
 }

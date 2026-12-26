@@ -16,7 +16,6 @@
   "ui.toolbar.title_hint": "Play Now launches any save directly without overwriting official Continue",
   "ui.toolbar.lobby_hint": "Lobby host can restore and launch directly with ready teammates",
   "ui.toolbar.client_hint": "Connected as client; host controls saving and restoring",
-
   "ui.run.active": "In Run · Node {0} · Run Auto-saves {1}/{2}",
   "ui.run.lobby_host": "Lobby Host · Ready to restore & launch",
   "ui.run.idle": "Title Screen / No Active Run",
@@ -24,7 +23,6 @@
   "ui.run.group_header": "{0} Run {1} · {2} · {3} saves",
   "ui.run.group_current": "(Current)",
   "ui.run.group_unknown": "Ungrouped",
-
   "ui.action.quick_save": "Quick Save",
   "ui.action.create_save": "Create Save",
   "ui.action.new_save_modal": "New Save…",
@@ -46,12 +44,10 @@
   "ui.action.clear_all_auto": "Clear All Auto",
   "ui.action.import_dtz": "Import .dtz Archive",
   "ui.action.reload_mods": "Reload All Mods",
-
   "ui.placeholder.name": "Save name (optional)",
   "ui.placeholder.tag": "Tag",
   "ui.placeholder.search": "Search name, tag, hero or zone",
   "ui.placeholder.path": "Full path to .dtz (empty imports newest in exports/)",
-
   "ui.label.group_by_run": "Group by Run",
   "ui.label.no_selection": "Select a save on the left to inspect details.",
   "ui.label.empty_list": "No saves match this filter.",
@@ -77,7 +73,6 @@
   "ui.card.profile_mismatch": "Other Profile",
   "ui.lobby_wait.title": "Waiting for Teammates in Lobby",
   "ui.lobby_wait.ready_progress": "Ready {0}/{1}",
-
   "ui.detail.kind": "Kind: {0}",
   "ui.detail.created": "Created: {0}",
   "ui.detail.progress": "Progress: {0} · {1}",
@@ -106,7 +101,6 @@
   "ui.detail.stat_dust": "Dust {0}",
   "ui.detail.stat_plat": "Plat {0}",
   "ui.detail.stat_build": "{0} Skills · {1} Essences",
-
   "ui.filter.all": "All Saves",
   "ui.filter.current_run": "Current Run",
   "ui.filter.stage_entry": "Stage Entry",
@@ -119,11 +113,9 @@
   "ui.filter.manual_quick_short": "Manual",
   "ui.filter.protected_short": "Protected",
   "ui.filter.backups_short": "Backups",
-
   "ui.kind.midrun": "Mid-run",
   "ui.kind.stageentry": "Stage Entry",
   "ui.kind.backup": "Safety Backup",
-
   "ui.autosave.status_on": "Run auto-saves {0}/{1} · Next timed backup: {2}",
   "ui.autosave.status_wait": "Timed backup enabled · Waiting for an active host run",
   "ui.autosave.status_off": "Timed backup off (stage entry auto-save is controlled separately)",
@@ -170,7 +162,6 @@
   "ui.autosave.wipe_music_desc": "Play countdown BGM during wipe recovery (drop custom audio in QuickSave/Dreamtrace/audio/ to override)",
   "ui.autosave.wipe_sfx": "Countdown & vote confirmation SFX",
   "ui.autosave.wipe_sfx_desc": "Play per-second countdown ticks and the confirmation chime when someone votes Continue",
-
   "ui.tools.heading_health": "Patch & Architecture Health",
   "ui.tools.health_ok": "Healthy",
   "ui.tools.health_fail": "Degraded",
@@ -193,12 +184,10 @@
   "ui.tools.stat_queue": "Background I/O queue: {0}",
   "ui.tools.transfer_desc": "Import a .dtz archive from a file path or the newest file in exports/",
   "ui.tools.maint_desc": "Reinitialize all active mods in this session (may briefly freeze)",
-
   "cap.stagecheckpoint": "Stage Entry Capture",
   "cap.sessionrecovery": "Native Session Recovery",
   "cap.menuintegration": "Menu Event Injection",
   "cap.wiperecovery": "Wipe Recovery Hook",
-
   "wipe.status.no_slot": "Wipe recovery skipped: no restorable save for this run.",
   "wipe.status.lan_unsupported": "Wipe recovery skipped: LAN or non-leader co-op does not support native session restart.",
   "wipe.status.revived": "A hero revived; wipe countdown cancelled.",
@@ -213,7 +202,6 @@
   "wipe.preview.slot_name": "Before Forest Boss (Preview)",
   "wipe.preview.zone_node": "Whispering Woods · Node 4",
   "wipe.preview.ally_name": "Starlight Ally",
-
   "wipe.overlay.title_vote": "ALL DOWN · CONTINUE?",
   "wipe.overlay.title_auto": "ALL DOWN · AUTO-ROLLBACK",
   "wipe.overlay.title_passing": "CONTINUE CONFIRMED · ROLLING BACK…",
@@ -246,7 +234,6 @@
   "wipe.overlay.hint_solo": "Hotkeys: R Continue · N Give Up",
   "wipe.overlay.hint_auto": "Hotkeys: R Roll Back Now · Esc / N Cancel",
   "wipe.overlay.hint_preview": "Preview mode: test countdown, voting & audio without modifying saves",
-
   "tag.auto": "Auto",
   "tag.quick": "Quick",
   "tag.manual": "Manual",
@@ -258,7 +245,6 @@
   "tag.custom": "Custom",
   "tag.boss": "Boss",
   "tag.build": "Build",
-
   "dialog.delete.title": "Delete Save",
   "dialog.delete.body": "Permanently delete this save?\n\n{0}",
   "dialog.delete.confirm": "Delete",
@@ -291,7 +277,6 @@
   "dialog.create.confirm": "Save Now",
   "dialog.import_dtz.title": "Import .dtz Archive",
   "dialog.import_dtz.confirm": "Import",
-
   "status.ready": "Ready.",
   "status.queued_save": "Snapshot captured; writing in background: {0}",
   "status.saved": "Saved: {0} ({1} KB, {2}x compressed)",
@@ -322,7 +307,6 @@
   "status.stage_default_name": "Entry · Node {0} · {1}",
   "status.backup_default_name": "Before Restore {0}",
   "status.console_default_name": "Console Save {0}",
-
   "err.not_host_stable": "The host can perform this once the room finishes loading.",
   "err.not_eligible_midrun": "Room is not cleared or a temporary save lock is active.",
   "err.store_unavailable": "Archive directory is not ready yet; load a profile first.",
@@ -348,11 +332,31 @@
   "err.protected_delete": "Unprotect this save first; backups follow retention limits.",
   "err.no_mod_reload": "No mod-reload entry point found in this game version.",
   "err.ui_unavailable": "DewGUI is not initialized yet; console commands remain available.",
-
   "cmd.save": "Create a Dreamtrace snapshot.",
   "cmd.save_named": "Create a named Dreamtrace snapshot.",
   "cmd.load_latest": "Set the newest save as Continue from the title screen.",
   "cmd.list": "Log the indexed Dreamtrace saves.",
   "cmd.autosave": "Toggle timed auto-backup fallback.",
-  "cmd.export_latest": "Export the newest save as a .dtz file."
+  "cmd.export_latest": "Export the newest save as a .dtz file.",
+  "ui.mode.passive_badge": "Cross-Play Safe · Zero [MOD]",
+  "ui.mode.active_badge": "Active Recovery · [MOD] Tag",
+  "ui.mode.enable_active_btn": "Enable Active Recovery ([MOD])",
+  "ui.mode.switch_passive_btn": "Switch to Passive Archive",
+  "ui.toolbar.passive_run_hint": "Passive Archive Mode (Zero [MOD]): stage checkpoints auto-archive cleanly; enable Active Recovery in header for F5 snapshots & in-run rollback",
+  "ui.toolbar.passive_lobby_hint": "Passive Archive Mode (Zero [MOD]): enable Active Recovery in header to launch/restore saves directly from a lobby",
+  "ui.toolbar.passive_title_hint": "Passive Archive Mode (Zero [MOD]): use Set as Continue on title screen, or enable Active Recovery for Play Now & in-run rollback",
+  "ui.detail.hint_passive_locked": "Passive Archive Mode (isAlteringGameplay = false): in-run & lobby rollback patches are uninstalled. Click Enable Active Recovery ([MOD]) in the header to unlock.",
+  "ui.detail.hint_passive_title": "Passive Archive Mode (Zero [MOD]): Set as Continue restores your local continue file safely; enable Active Recovery ([MOD]) to unlock direct Play Now launch.",
+  "ui.autosave.heading_mode": "Mode & Cross-Play Safety",
+  "ui.autosave.active_recovery_toggle": "Enable Active In-Run Restore & Wipe Recovery ([MOD] Tag)",
+  "ui.autosave.active_recovery_desc": "Off by default (isAlteringGameplay = false, v1.4.1 Cross-Play safe): passively archives stage checkpoints + title Set as Continue. Turning On installs recovery/wipe patches and unlocks F5 mid-run save, Play Now, in-run rollback & wipe vote (sets [MOD] tag on next hosted lobby).",
+  "ui.tools.health_standby": "Standby (Passive)",
+  "ui.tools.passive_mode": "Passive Archive Mode (isAlteringGameplay = false · Zero [MOD] Tag): only passive stage-entry & menu hooks are active; recovery & wipe hooks are completely uninstalled.",
+  "status.active_mode_enabled": "Active Recovery enabled ([MOD] tag; applies to next hosted lobby, no mod reload needed).",
+  "status.active_mode_enabled_recreate": "Active Recovery enabled (isAlteringGameplay = true, [MOD] tag). Recreate lobby to refresh [MOD]/Cross-Play status.",
+  "status.active_mode_crossplay_warn": "Active Recovery enabled ([MOD] tag), paused in active Cross-Play lobby — recreate a non-Cross-Play lobby to engage.",
+  "status.passive_mode_enabled": "Switched to Passive Archive Mode & unpatched recovery/wipe hooks (Cross-Play safe · Zero [MOD] tag).",
+  "status.passive_mode_enabled_recreate": "Switched to Passive Archive Mode & unpatched hooks (Zero [MOD]). Recreate lobby to restore Cross-Play eligibility.",
+  "err.active_mode_required": "Passive Archive Mode is active (Zero [MOD] tag). Click Enable Active Recovery ([MOD]) in the header or Settings to use this action.",
+  "err.crossplay_lobby_blocked": "Action paused while hosting a Cross-Play lobby — recreate a non-Cross-Play lobby first."
 }
