@@ -1,0 +1,7 @@
+v1.0.0
+- Initial release of StarChart (星轨档案) for Shape of Dreams v1.4.2.
+- Pure client-side (isAlteringGameplay = false), v1.4.1 Cross-Play & Cross-Save safe, zero AssetBundles.
+- Unlimited meta-loadout presets (Hero, Memories, Constellations, Deja Vu + Quick-Clear, Obliteration Bans, Lucid Dreams, opt-in Cosmetics) with A-E local aliases and 1-click Undo.
+- Shareable SC1-L (Lobby) and SC1-R (Full Run) copy-paste build codes with CRC32, auto prose extraction, 16 KiB zip-bomb guard, Smart Import Diff & partial-apply fallback, and 13-language Plain/Markdown/BBCode card export.
+- Mid-run Self & Teammate Constellation/Loadout Inspector (with 0.5x cross-slot badges & Continue-Save fallback), Post-Run Result Copy Pill, Shift+F4 pinned build checklist & unlock/secret-boss tracker, Way of Stars matrix, and lossless JSONL Career Archive.
+- Full 13 official language localization catalog (en-US, zh-CN, zh-TW, ja-JP, ko-KR, ru-RU, de-DE, fr-FR, es-MX, it-IT, pt-BR, pl-PL, tr-TR) with external override hot-reload.

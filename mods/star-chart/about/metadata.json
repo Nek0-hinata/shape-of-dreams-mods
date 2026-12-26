@@ -1,0 +1,12 @@
+{
+  "id": "com.yemengqi.shapeofdreams.starchart",
+  "name": "星轨档案 · 配装预设、构筑代码与图鉴生涯 / StarChart — Presets, Build Codes & Career Hub",
+  "author": "yemengqi",
+  "modVer": "1.0.0",
+  "supportedGameVer": [
+    "*"
+  ],
+  "assemblies": [
+    "bin/Release/ShapeOfDreamsStarChart.dll"
+  ]
+}

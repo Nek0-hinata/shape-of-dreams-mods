@@ -1,0 +1,28 @@
+[h1]星轨档案 · StarChart — 配装预设、构筑代码与图鉴生涯[/h1]
+[b]纯客户端（isAlteringGameplay = false）· 100% 跨平台联机安全 · 无 [MOD] 房间标签 · 成就 / 星尘 / 跨平台存档完全不受影响 · 内置 13 国官方语言[/b]
+
+[h2]核心功能（中文）[/h2]
+[list]
+[*][b]无限大厅配装预设（完全兼容跨平台存档）[/b]：突破原版 5 槽位上限，按旅行者无限收藏命名/标星预设，一次性打包保存[b]初始记忆、4 类星座、既视感（含一键清空既视感）、湮灭禁用（最多 10 项）、清醒梦[/b]与可选外观饰品；支持原版 A-E 栏位本地别名标注与[b]一键撤销应用[/b]，绝不修改原版存档结构。
+[*][b]可复制传播的构筑代码（SC1-L / SC1-R）与图文卡[/b]：一键生成超短构筑码（支持 QQ / 微信 / B站 / Discord 聊天文案直接粘贴并自动正则提取！），含 CRC32 校验与防炸弹保护；支持导出[b]纯文本 / Markdown / Steam BBCode[/b] 13 语言图文构筑卡。
+[*][b]萌新友好·智能差异预览与部分应用[/b]：导入他人代码前清晰展示每项状态（就绪 / 本地星级降级 / 未解锁跳过 / 星座槽位上限跳过 / 客机自动跳过房主专属禁用与清醒梦），低练度也能零报错一键抄作业；支持将单局快照 [b]SC1-R[/b] 一键转为大厅预设或置顶为局内目标清单。
+[*][b]局内队伍星座查看器 & 非阻塞追踪面板（Shift+F4）[/b]：战斗中随时查看自己与所有队友的星座（含跨色槽 0.5× 衰减提示与续档还原支持）、记忆与精粹，一键导出自己或队友的 SC1-R 快照；结算界面新增轻量复制按钮。
+[*][b]星之路、隐藏 Boss 前置与生涯无损归档[/b]：9 位旅行者星之路与熟练度总览；实时追踪成就、每日/特殊幻想、图鉴新发现弹窗，以及海兽（8 雪堆）、北极星无星之径（5 破雕像 + 500% 引导罗盘）、厄瑞玻斯（4 渡鸦）、遗忘者倒计时与饕餮呼唤；自动无损归档所有历史对局（突破原版 20 局上限），纯延迟加载不影响选人帧率。
+[/list]
+
+[h2]Key Features (English)[/h2]
+[list]
+[*][b]Unlimited Cross-Save-Safe Lobby Presets[/b]: Save unlimited named/favorited meta-loadouts per Traveler bundling [b]Traveler Memories, Constellations, Deja Vu (with 1-Click Quick-Clear), Obliteration Bans, Lucid Dreams[/b], and opt-in Cosmetics. Includes custom local A-E slot aliases and [b]1-Click Undo[/b] without ever altering the vanilla 5-slot profile schema.
+[*][b]Shareable Build Codes (SC1-L & SC1-R) & Localized Build Cards[/b]: Copy compact 1-2 line Lobby Preset ([b]SC1-L[/b]) or Full Run Snapshot ([b]SC1-R[/b]) codes with CRC32 verification and automatic extraction from chat/guide prose. Export 13-language [b]Plain / Markdown / Steam BBCode[/b] cards in one click.
+[*][b]Smart Import Diff & Newbie-Safe Partial Apply[/b]: Preview every item before applying (Ready, Local Star Level, Locked, Slot Cap, Host-Only Guest Skip, Limbo Rules). Import veteran builds smoothly on any unlock progress, or pin any SC1-R snapshot as your live in-run build checklist.
+[*][b]Mid-Run Party Constellations & Shift+F4 Tracker Overlay[/b]: Inspect your own and teammates' Constellations mid-run (with 0.5x cross-slot badges and Continue-Save fallback), export live snapshots, and copy builds right from the post-run result screen.
+[*][b]Way of Stars, Live Unlocks & Lossless Career Archive[/b]: Track all 9 Travelers' Way of Stars / Mastery / Limbo progress, pin up to 5 Achievements / Reveries / Secret Boss prerequisites (Cetus, Polaris, Erebos, Obliviax, Ravenous), and browse unlimited archived runs with zero Hero-Select FPS impact.
+[/list]
+
+[h2]Shortcuts & Console Commands / 快捷键与控制台[/h2]
+[list]
+[*][b]F4[/b]: Open / Close StarChart Hub (Title, Lobby, In-Run; rebindable)
+[*][b]Shift + F4[/b]: Toggle non-blocking Mid-Run Build Checklist & Unlock Tracker Overlay
+[*]Entrypoints also added to Title Screen, ESC Pause Menu, Lobby corner pill, Hero Detail panel, and Post-Run Result screen
+[*]Console: [code]sod_starchart[/code], [code]sod_starchart_overlay[/code], [code]sod_starchart_export[/code], [code]sod_starchart_card[/code], [code]sod_starchart_import[/code], [code]sod_starchart_presets[/code], [code]sod_starchart_undo[/code], [code]sod_starchart_save[/code]
+[/list]
