@@ -1,0 +1,12 @@
+{
+  "id": "com.yemengqi.shapeofdreams.dreamsight",
+  "name": "梦境明眸 · 战场清晰度、危机预警与帧率优化 / DreamSight — Combat Clarity, Crisis HUD & FPS",
+  "author": "yemengqi",
+  "modVer": "1.0.0",
+  "supportedGameVer": [
+    "*"
+  ],
+  "assemblies": [
+    "bin/Release/ShapeOfDreamsDreamSight.dll"
+  ]
+}

@@ -1,0 +1,7 @@
+v1.0.0
+- Initial release of DreamSight (梦境明眸) — 100% Pure Client-Side (isAlteringGameplay = false, zero [MOD] lobby tag, v1.4.1 Cross-Play safe, zero AssetBundles).
+- Two-Tier Hybrid 5-Channel VFX Clarity Engine (Protected / Self / Ally / Enemy / NeutralPickup) with 3-Layer Zero-Magenta Defense (MaterialLifecycleVault + onVariantsCleared repair + DewEffect._poolRoot purge + co-op _netPool isolation + 4-variant-slot MPB fallback).
+- Friend-vs-Foe AoE cool cyan/emerald tinting (exempting IOtherPlayersTonedDownDisable & Se_Curse_DarkUrge friendly fire), Colorblind-Safe Enemy Danger Telegraph boost, Purple XP Orb de-escalation, and procedural SDF Combat Cursor with survival status ring.
+- Real-Time Crisis HUD & Procedural Audio Coach: live banners/pills for Delusional (-90% heal), Oblivion/Polaris skill locks, lethal & OSP-blocking curses, hard CC, high-stack DoTs, Mirage elites, Dual-Source One-Shot Protection (OSP) ring + lifeline badge, and off-screen Boss Immunity Pillar / Sanctification tether pointers.
+- Legit Pure-Client FPS Optimizer: Adaptive Particle & Light Budgeter (EMA + asymmetric hysteresis, Enemy telegraphs always exempt), DewDamageNumberRenderer micro-hit coalescer, client-only EffectAutoDestroy stuck-VFX cleanup, and opt-in Potato scene options.
+- 3 curated presets (Balanced / Co-op Chaos / Potato FPS), TransparentEffects co-existence detection, 4-tab procedural SDF workbench (F3 / Shift+F3), and full 13 official languages.

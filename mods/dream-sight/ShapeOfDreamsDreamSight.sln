@@ -1,0 +1,18 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-4B5D-A0D2-2E8C9F6D8101}") = "ShapeOfDreamsDreamSight", "ShapeOfDreamsDreamSight.csproj", "{B94F2A11-7D38-4E6A-9C12-4A8E61F02D93}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{B94F2A11-7D38-4E6A-9C12-4A8E61F02D93}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B94F2A11-7D38-4E6A-9C12-4A8E61F02D93}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B94F2A11-7D38-4E6A-9C12-4A8E61F02D93}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B94F2A11-7D38-4E6A-9C12-4A8E61F02D93}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal

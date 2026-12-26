@@ -1,0 +1,26 @@
+[h1]梦境明眸 · 战场清晰度、危机预警与帧率优化 / DreamSight — Combat Clarity, Crisis HUD & FPS[/h1]
+
+[b]100% 纯客户端 · 零 [MOD] 大厅标签 · 完全支持 v1.4.1+ 跨平台联机 · 零 AssetBundle · 13 国官方语言[/b]
+[b]100% Pure Client-Side · Zero [MOD] Lobby Tag · v1.4.1+ Cross-Play Safe · Zero AssetBundles · 13 Official Languages[/b]
+
+[h2]核心亮点 / Key Features[/h2]
+[list]
+[*] [b]五通道敌我特效分离（防紫块零闪退架构） / 5-Channel Friend-vs-Foe VFX Clarity (Zero-Magenta Engine)[/b]：独立调节[b]自身技能[/b]、[b]队友技能[/b]透明度与 HDR 泛光抑制；[b]敌方危险预警永久免疫变暗[/b]且支持 4 套色盲友好高对比色板；友方地面预警圈自动转为冷青/碧绿色（自动豁免末日陨石与黑暗冲动友伤）；紫色经验球可缩小并转为柔和青/金色，彻底告别误躲经验球。
+[*] [b]程序化高对比度战斗准星 / Procedural SDF Combat Cursor[/b]：黑边高反差光环/十字准星（纯白世界与暗黑梦境皆清晰可见），外圈自带[b]防秒杀 / 残血 / 妄想 / 硬控[/b]实时状态环，菜单/过场/手柄自动隐藏。
+[*] [b]实时生存危机 HUD 与音频教练 / Real-Time Crisis HUD & Procedural Audio Coach[/b]：与《梦境战策 DreamMeter》事后 5 秒死因回放完美互补，专注[b]事前活命[/b]——实时横幅预警[b]妄想（治疗-90%）[/b]、[b]忘却/北极星锁技[/b]、[b]禁防秒杀诅咒（脆弱/碎裂）[/b]、[b]黑暗冲动友伤[/b]、硬控与高叠层 DoT；[b]防秒杀保护 (OSP) 就绪环[/b]（主机直读 + 客机安全状态机）；屏外 [b]Boss 免疫柱与庇护无敌链[/b]边缘指向箭头；内置 6 种程序化合成预警音效（支持本地 [code]audio/[/code] 放入自定义 ogg/wav/mp3 替换）。
+[*] [b]合法纯客户端帧率优化 / Legit Pure-Client FPS Optimizer[/b]：自适应帧率预算器按帧时间 EMA 平滑阶梯限制非敌方动态点光源、粒子上限、碎屑与拖尾（[b]绝不裁剪敌方预警[/b]）；高频微小伤害数字智能聚合（始终保留暴击与自身承伤）；纯客户端加速回收卡死特效与闲置对象池（绝不触碰服务端 Actor 生命周期）；支持一键切换[b]均衡清晰 / 联机混战 / 极限帧率[/b]三套预设。
+[/list]
+
+[h2]快捷键与控制台 / Hotkeys & Console[/h2]
+[list]
+[*] [b]F3[/b]：打开 / 关闭梦境明眸设置工作台（亦可在暂停菜单 / 主菜单中点击「梦境明眸」打开）
+[*] [b]Shift + F3[/b]：战中一键暂停 / 恢复清晰度管线（方便即时前后对比）
+[*] [b]控制台命令[/b]：[code]sod_sight[/code]、[code]sod_sight_preset[/code]、[code]sod_sight_perf[/code]、[code]sod_sight_save[/code]
+[/list]
+
+[h2]联机安全与兼容性 / Co-op Safety & Compatibility[/h2]
+[list]
+[*] 严格锁定 [code]isAlteringGameplay = false[/code]，不修改任何角色数值、伤害、掉落、成就或服务端状态，不触发 [MOD] 大厅标记，可自由加入任意跨平台公开房。
+[*] 自动检测 [b]TransparentEffects[/b]：若同时订阅，可在面板一键开启「仅危机预警 / 准星 / 帧率模式」，避免重复变暗。
+[*] 预设 HUD 锚点与 [b]DreamMeter（梦境战策）[/b]、[b]Dreamtrace（梦痕档案）[/b] 零重叠、零快捷键冲突。
+[/list]
