@@ -2306,7 +2306,7 @@ namespace ShapeOfDreamsSkillControl.Tests
                 v8Default.HybridAllyHealThreshold = 0.25f;
                 v8Default.Normalize();
 
-                AssertEqual(11, v8Default.ConfigVersion, "ConfigVersion must migrate to 11.");
+                AssertEqual(12, v8Default.ConfigVersion, "ConfigVersion must migrate to 12.");
                 AssertEqual(
                     "MassCleanse,Cleanse,MassProtection,Protection,Heal,Shield,Sanctuary,Baptism",
                     v8Default.FriendlySkillKeywords,
@@ -4256,10 +4256,11 @@ namespace ShapeOfDreamsSkillControl.Tests
         {
             Test("ModConfig_V11Migration_AndApplyExperienceTierPresets", delegate
             {
-                // 1) Default new config starts in L2 Standard with all granular hints enabled
+                // 1) Default new config starts in L2 Standard with all granular hints enabled and EnableSkillControl=false (Zero-[MOD] Cross-Play safe)
                 ModConfig fresh = new ModConfig();
                 fresh.Normalize();
-                AssertEqual(11, fresh.ConfigVersion, "Fresh config must migrate to ConfigVersion 11.");
+                AssertEqual(12, fresh.ConfigVersion, "Fresh config must migrate to ConfigVersion 12.");
+                AssertTrue(!fresh.EnableSkillControl, "Fresh install must default EnableSkillControl to false (Cross-Play safe).");
                 AssertEqual(ExperienceTiers.Standard, fresh.ExperienceTier, "Default ExperienceTier must be Standard.");
                 AssertEqual(ExperienceTiers.Standard, fresh.TooltipDetailLevel, "Default TooltipDetailLevel must be Standard.");
                 AssertTrue(!fresh.ExpandAdvancedSettings, "Advanced settings must start collapsed in Standard.");
@@ -4267,10 +4268,11 @@ namespace ShapeOfDreamsSkillControl.Tests
                     && fresh.ShowTooltipCostRoi && fresh.ShowTooltipHoldDetailsHint,
                     "All new v11 granular hint toggles must default true.");
 
-                // 2) v9 -> v11 migration preserves user's custom toggles while initializing tier + new hint fields
+                // 2) v9 -> v12 migration preserves user's custom toggles (incl. saved EnableSkillControl=true) while initializing tier + new hint fields
                 ModConfig v9 = new ModConfig
                 {
                     ConfigVersion = 9,
+                    EnableSkillControl = true,
                     ExperienceTier = "invalid_tier",
                     TooltipDetailLevel = null,
                     HudMode = HudModes.Support,
@@ -4278,12 +4280,25 @@ namespace ShapeOfDreamsSkillControl.Tests
                     ShowChaosRewardPreview = false,
                 };
                 v9.Normalize();
-                AssertEqual(11, v9.ConfigVersion, "v9 must migrate to v11.");
+                AssertEqual(12, v9.ConfigVersion, "v9 must migrate to v12.");
+                AssertTrue(v9.EnableSkillControl, "v9/v11 -> v12 migration must preserve user's saved EnableSkillControl=true.");
                 AssertEqual(ExperienceTiers.Standard, v9.ExperienceTier, "Invalid ExperienceTier must normalize to Standard.");
                 AssertEqual(ExperienceTiers.Standard, v9.TooltipDetailLevel, "Null TooltipDetailLevel must inherit normalized ExperienceTier.");
-                AssertEqual(HudModes.Support, v9.HudMode, "v9 -> v11 migration must NOT overwrite user's existing HudMode.");
-                AssertTrue(!v9.ShowBuildDiagnostics, "v9 -> v11 migration must NOT overwrite user's existing toggles.");
-                AssertTrue(v9.ShowChaosRewardPreview, "v9 -> v11 migration must initialize newly introduced hint toggles to true.");
+                AssertEqual(HudModes.Support, v9.HudMode, "v9 -> v12 migration must NOT overwrite user's existing HudMode.");
+                AssertTrue(!v9.ShowBuildDiagnostics, "v9 -> v12 migration must NOT overwrite user's existing toggles.");
+                AssertTrue(v9.ShowChaosRewardPreview, "v9 -> v12 migration must initialize newly introduced hint toggles to true.");
+
+                // 2b) Disjoint patch partition verification: ReadOnly vs SkillControl
+                Type[] scPatches = ShapeOfDreamsSkillControl.GetSkillControlPatchTypes();
+                Type[] roPatches = ShapeOfDreamsSkillControl.GetReadOnlyPatchTypes();
+                Type[] allPatches = ShapeOfDreamsSkillControl.GetAllPatchTypes();
+                AssertEqual(4, scPatches.Length, "Exactly 4 AutoCast patches belong in SkillControl group.");
+                HashSet<Type> roSet = new HashSet<Type>(roPatches);
+                for (int pi = 0; pi < scPatches.Length; pi++)
+                {
+                    AssertTrue(!roSet.Contains(scPatches[pi]), "AutoCast patch must NOT exist in ReadOnly patch set: " + scPatches[pi].Name);
+                }
+                AssertEqual(roPatches.Length + scPatches.Length, allPatches.Length, "AllPatchTypes must equal ReadOnly + SkillControl.");
 
                 // 3) ApplyExperienceTier(Lite)
                 fresh.ApplyExperienceTier(ExperienceTiers.Lite);

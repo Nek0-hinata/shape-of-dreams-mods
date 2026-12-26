@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using HarmonyLib;
 using Newtonsoft.Json;
 using TMPro;
@@ -15,6 +16,9 @@ namespace ShapeOfDreamsSkillControl
         private const string ConfigFileName = "config.json";
         private const float ResetConfirmWindowSeconds = 3f;
 
+        private static MethodInfo _isHostingCrossPlayMethod;
+        private static bool _isHostingCrossPlayResolved;
+
         internal static ShapeOfDreamsSkillControl Instance { get; private set; }
 
         internal ModConfig Config { get; private set; }
@@ -27,7 +31,19 @@ namespace ShapeOfDreamsSkillControl
         internal ModUi Ui { get; private set; }
         internal string Status { get; private set; }
 
+        private Harmony _skillControlHarmony;
+        private bool _skillControlPatched;
         private float _resetConfirmUntil;
+
+        internal bool IsSkillControlPatched
+        {
+            get { return _skillControlPatched; }
+        }
+
+        internal bool IsAlteringGameplayActive
+        {
+            get { return Config != null && Config.EnableSkillControl; }
+        }
 
         private string DataFolder
         {
@@ -48,15 +64,21 @@ namespace ShapeOfDreamsSkillControl
             }
         }
 
-        internal static Type[] GetAllPatchTypes()
+        internal static Type[] GetSkillControlPatchTypes()
         {
-            List<Type> list = new List<Type>
+            return new Type[]
             {
-                // Skill Control
                 typeof(BismuthAutoCastPatch),
                 typeof(ParanoiaAutoCastPatch),
                 typeof(AutoCastQueuePatch),
                 typeof(MassCleanseInstancePatch),
+            };
+        }
+
+        internal static Type[] GetReadOnlyPatchTypes()
+        {
+            List<Type> list = new List<Type>
+            {
                 // Telemetry
                 typeof(ActorDealDamagePatch),
                 typeof(ProcessDealtDamagePhasePatch),
@@ -107,10 +129,63 @@ namespace ShapeOfDreamsSkillControl
             return list.ToArray();
         }
 
+        internal static Type[] GetAllPatchTypes()
+        {
+            List<Type> list = new List<Type>();
+            HashSet<Type> seen = new HashSet<Type>();
+            Type[] sc = GetSkillControlPatchTypes();
+            for (int i = 0; i < sc.Length; i++)
+            {
+                if (sc[i] != null && seen.Add(sc[i])) list.Add(sc[i]);
+            }
+            Type[] ro = GetReadOnlyPatchTypes();
+            for (int i = 0; i < ro.Length; i++)
+            {
+                if (ro[i] != null && seen.Add(ro[i])) list.Add(ro[i]);
+            }
+            return list.ToArray();
+        }
+
+        internal static bool IsHostingCrossPlayLobby()
+        {
+            try
+            {
+                if (!_isHostingCrossPlayResolved)
+                {
+                    _isHostingCrossPlayResolved = true;
+                    _isHostingCrossPlayMethod = typeof(DewMod).GetMethod(
+                        "IsHostingCrossPlayLobby",
+                        BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+                }
+                if (_isHostingCrossPlayMethod != null && _isHostingCrossPlayMethod.GetParameters().Length == 0)
+                {
+                    object result = _isHostingCrossPlayMethod.Invoke(null, null);
+                    if (result is bool) return (bool)result;
+                }
+            }
+            catch
+            {
+            }
+            return false;
+        }
+
+        internal static bool IsHostingLobby()
+        {
+            try
+            {
+                LobbyManager lm = ManagerBase<LobbyManager>.softInstance;
+                return lm != null && lm.isLobbyLeader;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         private void Awake()
         {
             Instance = this;
-            if (instance != null) instance.isAlteringGameplay = true;
+            if (instance != null) instance.isAlteringGameplay = false;
 
             Config = LoadConfig();
             Loc.Initialize(DataFolder, delegate { return Config == null ? "auto" : Config.LanguageOverride; });
@@ -129,12 +204,15 @@ namespace ShapeOfDreamsSkillControl
             RegisterConsoleCommand(typeof(ShapeOfDreamsSkillControl).GetMethod("CmdSaveConfig"), "sod_skill_control_save", "Save settings.");
 
             Status = string.Format(Loc.T("{0} 战斗遥测与反事实预测引擎已启动。", "{0} telemetry & counterfactual prediction engine ready."), VersionText);
-            int failures = ApplyPatchesSafely();
+            int failures = ApplyPatchesSafely(harmony, GetReadOnlyPatchTypes());
+            failures += SyncGameplayAlteringState(false);
             bool uiReady = Ui.Initialize();
             Debug.Log(string.Format(
-                "[ShapeOfDreamsSkillControl] v{0} loaded. UI={1}, patchFailures={2}, lang={3}, keys={4}, game={5}, unity={6}.",
+                "[ShapeOfDreamsSkillControl] v{0} loaded. UI={1}, isAlteringGameplay={2}, autoCastPatched={3}, patchFailures={4}, lang={5}, keys={6}, game={7}, unity={8}.",
                 typeof(ShapeOfDreamsSkillControl).Assembly.GetName().Version,
                 uiReady ? "ready" : "failed",
+                IsAlteringGameplayActive,
+                _skillControlPatched,
                 failures,
                 Loc.CurrentLanguage(),
                 Loc.EmbeddedKeyCount,
@@ -150,6 +228,12 @@ namespace ShapeOfDreamsSkillControl
             if (Sync != null) Sync.Dispose();
             TelemetryRuntime.Shutdown();
             NativeExpressionEvaluator.ClearResourceCache();
+            if (_skillControlHarmony != null)
+            {
+                try { _skillControlHarmony.UnpatchAll(_skillControlHarmony.Id); }
+                catch { }
+                _skillControlPatched = false;
+            }
             if (harmony != null) harmony.UnpatchAll(harmony.Id);
             if (Instance == this) Instance = null;
             if (Diagnostics != null) Diagnostics.Dispose();
@@ -331,16 +415,93 @@ namespace ShapeOfDreamsSkillControl
             return false;
         }
 
-        private int ApplyPatchesSafely()
+        internal int SyncGameplayAlteringState(bool notifyStatus)
         {
-            Type[] patchTypes = GetAllPatchTypes();
+            bool wantActive = Config != null && Config.EnableSkillControl;
+            int failures = 0;
+
+            if (wantActive && !_skillControlPatched)
+            {
+                if (_skillControlHarmony == null)
+                {
+                    string baseId = harmony != null && !string.IsNullOrEmpty(harmony.Id)
+                        ? harmony.Id
+                        : "com.yemengqi.shapeofdreams.skillcontrol";
+                    _skillControlHarmony = new Harmony(baseId + ".skillcontrol");
+                }
+                failures = ApplyPatchesSafely(_skillControlHarmony, GetSkillControlPatchTypes());
+                _skillControlPatched = true;
+            }
+            else if (!wantActive && _skillControlPatched)
+            {
+                if (_skillControlHarmony != null)
+                {
+                    try { _skillControlHarmony.UnpatchAll(_skillControlHarmony.Id); }
+                    catch { }
+                }
+                _skillControlPatched = false;
+                if (AutoCast != null) AutoCast.ClearTransientState();
+            }
+
+            if (instance != null)
+            {
+                instance.isAlteringGameplay = wantActive;
+            }
+
+            if (notifyStatus)
+            {
+                bool hostingCrossPlay = IsHostingCrossPlayLobby();
+                bool hostingLobby = IsHostingLobby();
+                if (wantActive)
+                {
+                    if (hostingCrossPlay)
+                    {
+                        SetStatus(Loc.T(
+                            "已启用自动施法（[MOD] 标记），当前正主持跨平台大厅：已暂缓生效，请重建非跨平台大厅。",
+                            "Auto-cast enabled ([MOD] tag), paused in active Cross-Play lobby — recreate a non-Cross-Play lobby to engage."));
+                    }
+                    else if (hostingLobby)
+                    {
+                        SetStatus(Loc.T(
+                            "已启用自动施法（isAlteringGameplay = true，[MOD] 标记）；请重建大厅以同步跨平台/MOD 状态。",
+                            "Auto-cast enabled (isAlteringGameplay = true, [MOD] tag). Recreate lobby to refresh [MOD]/Cross-Play status."));
+                    }
+                    else
+                    {
+                        SetStatus(Loc.T(
+                            "已启用自动施法（[MOD] 标记，下一次建房生效，无需重载 Mod）。",
+                            "Auto-cast enabled ([MOD] tag; applies to next hosted lobby, no mod reload needed)."));
+                    }
+                }
+                else
+                {
+                    if (hostingLobby)
+                    {
+                        SetStatus(Loc.T(
+                            "已关闭自动施法并卸载改写补丁（零 [MOD] 跨平台安全）；重建大厅后恢复跨平台状态。",
+                            "Auto-cast disabled & hooks unpatched (Cross-Play safe, zero [MOD]). Recreate lobby to restore Cross-Play eligibility."));
+                    }
+                    else
+                    {
+                        SetStatus(Loc.T(
+                            "已关闭自动施法并卸载改写补丁（跨平台安全 · 无 [MOD] 标记）。",
+                            "Auto-cast disabled & hooks unpatched (Cross-Play safe · Zero [MOD] tag)."));
+                    }
+                }
+            }
+            return failures;
+        }
+
+        private static int ApplyPatchesSafely(Harmony targetHarmony, Type[] patchTypes)
+        {
+            if (targetHarmony == null || patchTypes == null) return 0;
             int failures = 0;
             for (int i = 0; i < patchTypes.Length; i++)
             {
                 Type patchType = patchTypes[i];
                 try
                 {
-                    harmony.CreateClassProcessor(patchType).Patch();
+                    targetHarmony.CreateClassProcessor(patchType).Patch();
                 }
                 catch (Exception ex)
                 {

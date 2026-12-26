@@ -638,6 +638,12 @@ namespace ShapeOfDreamsSkillControl
                         Loc.T("快捷键已设为 {0}（注意：该键与存档管理 Mod 快捷键 F5/F8/F9 重叠）。", "Hotkey set to {0} (Note: overlaps Save Manager hotkey F5/F8/F9)."),
                         k.ToString()));
                 }
+                else if (k == KeyCode.F3 || k == KeyCode.F4 || k == KeyCode.F10)
+                {
+                    _mod.SetStatus(string.Format(
+                        Loc.T("快捷键已设为 {0}（注意：该键与套件其他 Mod 快捷键 F3/F4/F10 重叠）。", "Hotkey set to {0} (Note: overlaps companion suite hotkey F3/F4/F10)."),
+                        k.ToString()));
+                }
                 else if (k == KeyCode.F12)
                 {
                     _mod.SetStatus(Loc.T("快捷键已设为 F12（注意：可能与 Steam 截图键冲突）。", "Hotkey set to F12 (Note: may overlap Steam screenshot key)."));

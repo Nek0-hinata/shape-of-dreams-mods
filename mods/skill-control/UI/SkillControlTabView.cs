@@ -11,15 +11,19 @@ namespace ShapeOfDreamsSkillControl
     /// </summary>
     internal sealed class SkillControlTabView
     {
+        private readonly CombatInsightWindow _host;
         private readonly ShapeOfDreamsSkillControl _mod;
         private readonly TextMeshProUGUI _skillStats;
         private readonly Button _clearSkillBtn;
         private readonly Transform _content;
         private readonly List<Action> _refreshBindings = new List<Action>();
+        private TextMeshProUGUI _modeBadgeText;
+        private Image _modeBadgeBg;
         private bool _suppress;
 
         public SkillControlTabView(CombatInsightWindow host, Transform pageRoot)
         {
+            _host = host;
             _mod = host.Mod;
 
             GameObject skillTop = UiFactory.Card("SkillTop", pageRoot, UiTheme.SurfaceCardAlt, false);
@@ -47,6 +51,7 @@ namespace ShapeOfDreamsSkillControl
                 Loc.T("观察自动施法", "Seen"), ac.AutoCastsSeen,
                 Loc.T("改写目标", "Rewritten"), ac.TargetsRewritten,
                 Loc.T("最近", "Last"), string.IsNullOrEmpty(ac.LastRewrite) ? "-" : ac.LastRewrite);
+            RefreshModeBanner();
         }
 
         public void RebuildControls()
@@ -54,8 +59,22 @@ namespace ShapeOfDreamsSkillControl
             UiFactory.SetButtonText(_clearSkillBtn, Loc.T("清零计数", "Clear"));
             UiFactory.ClearChildrenImmediateSafe(_content);
             _refreshBindings.Clear();
+            _modeBadgeText = null;
+            _modeBadgeBg = null;
 
             ModConfig cfg = _mod.Config;
+
+            GameObject modeCard = UiFactory.Card("ModeStatusCard", _content, UiTheme.SurfaceCardAlt, false);
+            _modeBadgeBg = modeCard.GetComponent<Image>();
+            VerticalLayoutGroup mvl = modeCard.AddComponent<VerticalLayoutGroup>();
+            mvl.spacing = 4f;
+            mvl.padding = new RectOffset(12, 12, 9, 9);
+            mvl.childControlWidth = true;
+            mvl.childControlHeight = true;
+            mvl.childForceExpandWidth = true;
+            mvl.childForceExpandHeight = false;
+            _modeBadgeText = UiFactory.Text("ModeBadgeText", modeCard.transform, string.Empty, 12.5f, TextAlignmentOptions.MidlineLeft, UiTheme.Text, false, true);
+            UiFactory.SetLayout(_modeBadgeText.gameObject, -1f, -1f, 1f, 0f);
 
             GameObject card = UiFactory.Card("ToggleCard", _content, UiTheme.SurfaceCard, false);
             VerticalLayoutGroup cvl = card.AddComponent<VerticalLayoutGroup>();
@@ -72,7 +91,13 @@ namespace ShapeOfDreamsSkillControl
             GameObject colB = UiFactory.Vertical("ColB", twoCols.transform, 6f, null, TextAnchor.UpperLeft);
             UiFactory.SetLayout(colB, -1f, -1f, 0.5f, 0f);
 
-            AddToggle(colA.transform, Loc.T("启用自动施法目标控制", "Enable auto-cast control"), delegate { return cfg.EnableSkillControl; }, delegate(bool v) { cfg.EnableSkillControl = v; });
+            AddToggle(colA.transform, Loc.T("启用自动施法目标控制", "Enable auto-cast control"), delegate { return cfg.EnableSkillControl; }, delegate(bool v)
+            {
+                cfg.EnableSkillControl = v;
+                _mod.SyncGameplayAlteringState(true);
+                RefreshModeBanner();
+                if (_host != null) _host.UpdateStatusText();
+            });
             AddToggle(colA.transform, Loc.T("仅在房主/服务端改写", "Server-only rewrite"), delegate { return cfg.AutoCastServerOnly; }, delegate(bool v) { cfg.AutoCastServerOnly = v; });
             AddToggle(colA.transform, Loc.T("群体净化强制对自身释放", "Force MassCleanse to self"), delegate { return cfg.ForceMassCleanseToSelf; }, delegate(bool v) { cfg.ForceMassCleanseToSelf = v; });
 
@@ -104,6 +129,7 @@ namespace ShapeOfDreamsSkillControl
             AddInput(inputCard.transform, Loc.T("禁止改写关键词（逗号分隔）", "Never-rewrite keywords (CSV)"), delegate { return cfg.NeverRewriteKeywords; }, delegate(string v) { cfg.NeverRewriteKeywords = v; });
 
             RefreshControlsFromConfig();
+            RefreshModeBanner();
         }
 
         public void RefreshControlsFromConfig()
@@ -114,6 +140,37 @@ namespace ShapeOfDreamsSkillControl
                 for (int i = 0; i < _refreshBindings.Count; i++) _refreshBindings[i]();
             }
             finally { _suppress = false; }
+            RefreshModeBanner();
+        }
+
+        private void RefreshModeBanner()
+        {
+            if (_modeBadgeText == null || _mod == null || _mod.Config == null) return;
+            bool active = _mod.Config.EnableSkillControl;
+            if (!active)
+            {
+                _modeBadgeText.color = UiTheme.Positive;
+                _modeBadgeText.text = Loc.T(
+                    "跨平台安全 · 无 [MOD] 标记（isAlteringGameplay = false）：自动施法补丁未注入；全部 DPS、因果归因、升级军师与悬浮窗分析正常生效。",
+                    "Cross-Play Safe · Zero [MOD] Tag (isAlteringGameplay = false): Auto-cast hooks unpatched; all DPS, attribution, advisor & tooltip analytics stay active.");
+                if (_modeBadgeBg != null) _modeBadgeBg.color = UiTheme.SurfaceCardAlt;
+            }
+            else if (ShapeOfDreamsSkillControl.IsHostingCrossPlayLobby())
+            {
+                _modeBadgeText.color = UiTheme.Gold;
+                _modeBadgeText.text = Loc.T(
+                    "修改玩法 · [MOD] 标记（当前跨平台大厅已暂停改写）：请重建非跨平台大厅使自动施法生效。",
+                    "Gameplay-Altering · [MOD] Tag (paused in active Cross-Play lobby): Recreate a non-Cross-Play lobby for auto-cast rewrites to engage.");
+                if (_modeBadgeBg != null) _modeBadgeBg.color = UiTheme.SelfDamageBg;
+            }
+            else
+            {
+                _modeBadgeText.color = UiTheme.Gold;
+                _modeBadgeText.text = Loc.T(
+                    "修改玩法 · [MOD] 标记（isAlteringGameplay = true）：自动施法补丁已激活；建房将显示 [MOD] 图标并限制跨平台建房（切换后重建大厅生效，无需重载 Mod）。",
+                    "Gameplay-Altering · [MOD] Tag (isAlteringGameplay = true): Auto-cast hooks active; hosted lobbies show [MOD] and disable Cross-Play hosting (recreate lobby if already hosting).");
+                if (_modeBadgeBg != null) _modeBadgeBg.color = UiTheme.SelfDamageBg;
+            }
         }
 
         private void AddToggle(Transform parent, string label, Func<bool> getter, Action<bool> setter)

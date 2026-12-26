@@ -11,7 +11,7 @@ namespace ShapeOfDreamsSkillControl
         public string TooltipDetailLevel = ExperienceTiers.Standard;
         public bool ExpandAdvancedSettings;
 
-        public bool EnableSkillControl = true;
+        public bool EnableSkillControl;
         public bool AutoCastServerOnly = true;
         public bool ForceMassCleanseToSelf = true;
         public bool PreferSelfForCleanse = true;
@@ -215,6 +215,12 @@ namespace ShapeOfDreamsSkillControl
                 ShowTooltipCostRoi = true;
                 ShowTooltipHoldDetailsHint = true;
                 ConfigVersion = 11;
+            }
+            if (ConfigVersion < 12)
+            {
+                // Fresh installs default EnableSkillControl=false (Zero-[MOD] Cross-Play safe);
+                // existing saved configs preserve their explicit EnableSkillControl preference.
+                ConfigVersion = 12;
             }
 
             if (string.IsNullOrWhiteSpace(LanguageOverride)

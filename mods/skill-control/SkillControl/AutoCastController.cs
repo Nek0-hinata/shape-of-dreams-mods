@@ -728,8 +728,15 @@ namespace ShapeOfDreamsSkillControl
                     && expected.IndexOf("MassCleanse", StringComparison.OrdinalIgnoreCase) >= 0);
         }
 
+        public void ClearTransientState()
+        {
+            _pendingTargets.Clear();
+            if (_scopeStack != null) _scopeStack.Clear();
+        }
+
         private static bool CanRewriteOnThisPeer(ModConfig config)
         {
+            if (ShapeOfDreamsSkillControl.IsHostingCrossPlayLobby()) return false;
             if (!config.AutoCastServerOnly) return true;
             try { return NetworkServer.active || !NetworkClient.active; }
             catch { return true; }
